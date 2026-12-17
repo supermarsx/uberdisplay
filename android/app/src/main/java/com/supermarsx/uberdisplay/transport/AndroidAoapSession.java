@@ -32,11 +32,13 @@ final class AndroidAoapSession implements Closeable {
         private final ParcelFileDescriptor descriptor;
         final AoapTransferInputStream input;
         final FileOutputStream output;
+        final BoundedHostWire wire;
 
         Link(ParcelFileDescriptor descriptor) {
             this.descriptor = descriptor;
             input = new AoapTransferInputStream(new FileInputStream(descriptor.getFileDescriptor()));
             output = new FileOutputStream(descriptor.getFileDescriptor());
+            wire = new BoundedHostWire(input, output);
         }
 
         // The PFD owns the supplied FileDescriptor. Closing the accessory on
