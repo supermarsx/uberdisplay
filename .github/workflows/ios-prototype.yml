@@ -1,7 +1,7 @@
 name: iOS receiver prototype
 on:
   push:
-    branches: [prototype/ios-viewer]
+    branches: [prototype/ios-viewer, prototype/ios-local-presentation]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-prototype.yml'

@@ -3,7 +3,7 @@
 This Swift package is not yet a signed app or an iPhone/iPad build. The
 portable parser and receipt handling are tested on Linux. The Apple-only
 CoreMedia and Network adapters still need native type checking and runtime
-testing; there is no working UI or hardware playback claim.
+testing. The separate local presentation prototype below is not an app or a hardware playback claim.
 
 The first network smoke should be manual host-to-viewer TCP on a trusted
 local network, with Windows H.264-only, no discovery and no port forwarding.
@@ -19,3 +19,20 @@ FrameDone only acknowledges decoder acceptance, not displayed pixels.
 The caller must stop on backgrounding, closing the session, or user cancel.
 Wi-Fi and supported wired Ethernet use the same local IP path. Direct Apple
 USB, HEVC negotiation and optical latency are separate and unverified.
+
+## Offline sample surface
+
+`LocalH264SampleView` is an iOS-only UIKit view for a caller-supplied local
+`H264Session.Sample`. It submits to `AVSampleBufferDisplayLayer` only when
+the renderer is ready, and owns no additional frame queue. Feed one local
+sample at a time: after `.retry`, retain that same sample and wait before
+trying again; after `.needsIDR`, skip non-IDRs. Call `reset()` for a new
+stream, stop, background, or decoder failure. The iOS 17+ flush must
+complete before another IDR can be submitted.
+
+The surface uses immediate display pacing because it has no synchronized
+host timebase. Submission is not proof of decode or display. It sends no
+protocol acknowledgments, does not construct or start the LAN listener,
+and is not an end-to-end app. The standalone app/project, foreground lifecycle,
+explicit pairing, iOS local network permission and simulator/device visual
+validation are still separate work.
