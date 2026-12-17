@@ -8,6 +8,7 @@ public enum AVC {
         public let sequenceParameterSets: [[UInt8]]
         public let pictureParameterSets: [[UInt8]]
         public let containsIDR: Bool
+        public let containsPicture: Bool
     }
 
     public static func convert(_ bytes: [UInt8]) throws -> AccessUnit {
@@ -16,6 +17,7 @@ public enum AVC {
         sample.reserveCapacity(bytes.count)
         var sps: [[UInt8]] = [], pps: [[UInt8]] = []
         var idr = false
+        var picture = false
         var count = 0
 
         func append(_ range: Range<Int>) throws {
@@ -27,6 +29,7 @@ public enum AVC {
             }
             count += 1
             idr = idr || type == 5
+            picture = picture || (1...5).contains(type)
             if type == 7 || type == 8 {
                 guard range.count <= 65535, sps.count + pps.count < 64 else {
                     throw Failure.invalidAccessUnit
@@ -63,6 +66,6 @@ public enum AVC {
         guard let start else { throw Failure.invalidAccessUnit }
         try append(start..<(bytes.count - zeroRun))
         return AccessUnit(sample: sample, sequenceParameterSets: sps,
-                          pictureParameterSets: pps, containsIDR: idr)
+                          pictureParameterSets: pps, containsIDR: idr, containsPicture: picture)
     }
 }

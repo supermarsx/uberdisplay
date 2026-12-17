@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(CoreMedia)
+import CoreMedia
+#endif
 @testable import UberDisplayWire
 
 final class WindowsH264FixtureTests: XCTestCase {
@@ -41,6 +44,22 @@ final class WindowsH264FixtureTests: XCTestCase {
         }
         XCTAssertEqual(received.map(\.presentationTicks100ns), expected.map { Optional($0.0) })
         XCTAssertEqual(received.map(\.annexB), frames)
+        var session = H264Session()
+        try session.configure(.init(width: 320, height: 240, encoderID: 17, codec: 1))
+        let samples = try received.compactMap { try session.consume($0) }
+        XCTAssertEqual(samples.count, 6)
+        #if canImport(CoreMedia)
+        var coreMedia = CoreMediaH264()
+        for (index, plan) in samples.enumerated() {
+            let buffer = try coreMedia.makeSample(plan)
+            XCTAssertEqual(CMSampleBufferGetNumSamples(buffer), 1)
+            XCTAssertEqual(CMSampleBufferGetTotalSampleSize(buffer), plan.avcc.count)
+            let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
+            XCTAssertEqual(pts.value, Int64(expected[index].0))
+            XCTAssertEqual(pts.timescale, 10_000_000)
+        }
+        #endif
+        XCTAssertEqual(samples.map(\.presentationTicks100ns), expected.map { Optional(Int64($0.0)) })
         let converted = try received.map { try AVC.convert($0.annexB) }
         XCTAssertEqual(converted.map(\.containsIDR), [true, false, false, false, false, false])
         XCTAssertEqual(converted[0].sequenceParameterSets.count, 1)
