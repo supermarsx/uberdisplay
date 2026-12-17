@@ -1,0 +1,42 @@
+name: Android real HEVC marker diagnostic
+on:
+  push:
+    branches: [diagnostics/android-hevc-marker]
+permissions:
+  contents: read
+jobs:
+  marker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Generate two independent synthetic HEVC access units
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          dest=android/app/src/androidTest/assets
+          mkdir -p "$dest"
+          for color in black white; do
+            ffmpeg -hide_banner -loglevel error -f lavfi -i "color=c=$color:s=128x96:r=30" -frames:v 1 -pix_fmt yuv420p -c:v libx265 -preset ultrafast -x265-params 'pools=1:frame-threads=1:repeat-headers=1:keyint=1:log-level=error' -f hevc "$dest/$color.hevc"
+            ffmpeg -hide_banner -loglevel error -i "$dest/$color.hevc" -frames:v 1 -f null -
+          done
+      - name: Enable KVM on the disposable runner
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 360
+          script: cd android && bash ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.supermarsx.uberdisplay.HevcMarkerInstrumentedTest
