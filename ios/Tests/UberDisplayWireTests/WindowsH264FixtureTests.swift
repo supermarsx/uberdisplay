@@ -41,5 +41,21 @@ final class WindowsH264FixtureTests: XCTestCase {
         }
         XCTAssertEqual(received.map(\.presentationTicks100ns), expected.map { Optional($0.0) })
         XCTAssertEqual(received.map(\.annexB), frames)
+        let converted = try received.map { try AVC.convert($0.annexB) }
+        XCTAssertEqual(converted.map(\.containsIDR), [true, false, false, false, false, false])
+        XCTAssertEqual(converted[0].sequenceParameterSets.count, 1)
+        XCTAssertEqual(converted[0].pictureParameterSets.count, 1)
+        for (index, accessUnit) in converted.enumerated() {
+            var offset = 0
+            var types: [UInt8] = []
+            while offset < accessUnit.sample.count {
+                let length = accessUnit.sample[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+                offset += 4
+                types.append(accessUnit.sample[offset] & 31)
+                offset += length
+            }
+            XCTAssertEqual(offset, accessUnit.sample.count)
+            XCTAssertEqual(types, index == 0 ? [9, 7, 8, 6, 6, 5, 5] : [9, 1, 1])
+        }
     }
 }
