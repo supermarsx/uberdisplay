@@ -25,7 +25,7 @@ jobs:
         run: |
           $env:UBERDISPLAY_MF_TRACE = Join-Path $env:RUNNER_TEMP "uberdisplay-mf-trace.txt"
           $failed = 0
-          foreach ($case in @("standalone_windows_mf_startup","standalone_windows_dxgi_factory")) {
+          foreach ($case in @("standalone_windows_mf_startup","standalone_windows_dxgi_factory","standalone_windows_encoder_catalog")) {
             cargo +1.100.1 test --test native_media_env $case -- --ignored --exact --test-threads=1
             if ($LASTEXITCODE -ne 0) { $failed = 1 }
           }
