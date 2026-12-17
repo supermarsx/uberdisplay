@@ -8,7 +8,7 @@ use windows::core::GUID;
 use windows::Win32::Media::MediaFoundation::{
     IMFActivate, IMFMediaBuffer, IMFMediaType, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
     MFCreateSample, MFCreateDXGISurfaceBuffer, MFShutdown, MFStartup, MFTEnumEx,
-    MFT_OUTPUT_DATA_BUFFER, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
+    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
     MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_REGISTER_TYPE_INFO, MFT_CATEGORY_VIDEO_ENCODER,
     MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
@@ -349,24 +349,31 @@ fn get_output_buffer_len(transform: &IMFTransform) -> u32 {
 
 #[cfg(windows)]
 fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<u8>, String> {
-    let sample = unsafe { MFCreateSample() }
-        .map_err(|err| format!("MFCreateSample failed: 0x{:08x}", err.code().0))?;
-    let buffer = unsafe { MFCreateMemoryBuffer(output_buffer_len.max(1024)) }
-        .map_err(|err| format!("MFCreateMemoryBuffer failed: 0x{:08x}", err.code().0))?;
-    unsafe {
-        sample
-            .AddBuffer(&buffer)
+    let stream = unsafe { transform.GetOutputStreamInfo(0) }
+        .map_err(|err| format!("MF GetOutputStreamInfo failed: 0x{:08x}", err.code().0))?;
+    let sample = if stream.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0 {
+        None
+    } else {
+        let sample = unsafe { MFCreateSample() }
+            .map_err(|err| format!("MFCreateSample failed: 0x{:08x}", err.code().0))?;
+        let buffer = unsafe { MFCreateMemoryBuffer(output_buffer_len.max(stream.cbSize).max(1024)) }
+            .map_err(|err| format!("MFCreateMemoryBuffer failed: 0x{:08x}", err.code().0))?;
+        unsafe { sample.AddBuffer(&buffer) }
             .map_err(|err| format!("MF AddBuffer failed: 0x{:08x}", err.code().0))?;
-    }
-
+        Some(sample)
+    };
     let mut output = MFT_OUTPUT_DATA_BUFFER {
         dwStreamID: 0,
-        pSample: ManuallyDrop::new(Some(sample)),
+        pSample: ManuallyDrop::new(sample),
         dwStatus: 0,
         pEvents: ManuallyDrop::new(None),
     };
     let mut status = 0u32;
     let output_result = unsafe { transform.ProcessOutput(0, std::slice::from_mut(&mut output), &mut status) };
+    // The raw Windows struct has no Drop; release returned events and sample
+    // references on both success and failure, once per output call.
+    let sample = unsafe { ManuallyDrop::take(&mut output.pSample) };
+    drop(unsafe { ManuallyDrop::take(&mut output.pEvents) });
     if let Err(err) = output_result {
         if err.code() == MF_E_TRANSFORM_NEED_MORE_INPUT {
             return Ok(Vec::new());
@@ -374,16 +381,11 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
         return Err(format!("MF ProcessOutput failed: 0x{:08x}", err.code().0));
     }
 
-    let sample = unsafe {
-        let ptr = &output.pSample as *const ManuallyDrop<Option<windows::Win32::Media::MediaFoundation::IMFSample>>
-            as *const Option<windows::Win32::Media::MediaFoundation::IMFSample>;
-        (*ptr).clone()
-    };
     let Some(sample) = sample else {
         return Ok(Vec::new());
     };
-    let buffer = unsafe { sample.GetBufferByIndex(0) }
-        .map_err(|err| format!("MF GetBuffer failed: 0x{:08x}", err.code().0))?;
+    let buffer = unsafe { sample.ConvertToContiguousBuffer() }
+        .map_err(|err| format!("MF ConvertToContiguousBuffer failed: 0x{:08x}", err.code().0))?;
     unsafe {
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut max_len = 0u32;
@@ -407,7 +409,6 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
 #[cfg(windows)]
 impl MfEncoder {
     fn encode_mf_frame(&mut self) -> Option<(Vec<u8>, u64)> {
-        let transform = self.transform.as_ref()?;
         let buffer = if self.use_dxgi_surface {
             match capture::capture_dxgi_surface(
                 self.width,
@@ -458,6 +459,11 @@ impl MfEncoder {
                 }
             }
         };
+        self.encode_buffer(buffer)
+    }
+
+    fn encode_buffer(&mut self, buffer: IMFMediaBuffer) -> Option<(Vec<u8>, u64)> {
+        let transform = self.transform.as_ref()?;
         let sample = match unsafe { MFCreateSample() } {
             Ok(sample) => sample,
             Err(err) => {
@@ -562,4 +568,55 @@ fn set_attribute_ratio(
 fn estimate_timestamp_100ns(frame_index: u64, fps: u32) -> u64 {
     let fps = fps.max(1) as u64;
     frame_index.saturating_mul(10_000_000 / fps)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn nal_types(encoded: &[u8], codec: CodecId) -> Vec<u8> {
+        (0..encoded.len().saturating_sub(3))
+            .filter(|&i| encoded[i..].starts_with(&[0, 0, 1]))
+            .map(|i| match codec {
+                CodecId::H264 => encoded[i + 3] & 0x1f,
+                CodecId::H265 => (encoded[i + 3] >> 1) & 0x3f,
+                _ => unreachable!(),
+            })
+            .collect()
+    }
+
+    fn verify_transform(codec: CodecId) {
+        let (width, height) = (320, 240);
+        let area = (width * height) as usize;
+        let mut encoder = MfEncoder::new(codec, width, height, 1_000, 30, 30, None)
+            .expect("codec transform must configure on this Windows runner");
+        let mut encoded = Vec::new();
+        for n in 0..60 {
+            let mut nv12 = vec![128; area * 3 / 2];
+            nv12[..area].fill(if n % 2 == 0 { 32 } else { 196 });
+            let sample = create_nv12_sample_with_data(width, height, &nv12).unwrap();
+            let (bytes, _) = encoder.encode_buffer(sample)
+                .unwrap_or_else(|| panic!("transform failed: {:?}", encoder.last_error));
+            encoded.extend(bytes);
+        }
+        let types = nal_types(&encoded, codec);
+        eprintln!("{:?} encoded {} bytes; NAL types {:?}", codec, encoded.len(), types);
+        assert!(match codec {
+            CodecId::H264 => types.iter().any(|&nal| matches!(nal, 1 | 5)),
+            CodecId::H265 => types.iter().any(|&nal| nal <= 31),
+            _ => false,
+        }, "no coded picture found in expected Annex B stream");
+    }
+
+    #[test]
+    #[ignore = "requires a Windows host with an H.264 transform"]
+    fn synthetic_video_emits_real_nals_h264() {
+        verify_transform(CodecId::H264);
+    }
+
+    #[test]
+    #[ignore = "requires a Windows host with an HEVC transform"]
+    fn synthetic_video_emits_real_nals_hevc() {
+        verify_transform(CodecId::H265);
+    }
 }
