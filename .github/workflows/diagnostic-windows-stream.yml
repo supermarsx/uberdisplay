@@ -18,7 +18,8 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
       - name: Compile real Windows capture, transport and encoder modules
         run: cargo +1.100.1 check --all-targets
-      - name: Verify native host test suite
-        run: cargo +1.100.1 test --all-targets
+      - name: Verify native host test suite serially
+        run: cargo +1.100.1 test --all-targets -- --test-threads=1 --nocapture
       - name: Encode disposable H.264 and HEVC test pictures
-        run: cargo +1.100.1 test --bin uberdisplay_pc synthetic_video_emits_real_nals -- --ignored --nocapture
+        if: ${{ !cancelled() }}
+        run: cargo +1.100.1 test --bin uberdisplay_pc synthetic_video_emits_real_nals -- --ignored --nocapture --test-threads=1
