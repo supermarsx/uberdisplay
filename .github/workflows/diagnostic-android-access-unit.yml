@@ -1,0 +1,21 @@
+name: Android decoder input diagnostic
+on:
+  push:
+    branches: [diagnostics/android-access-unit-clock]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash ./gradlew testDebugUnitTest assembleDebug
