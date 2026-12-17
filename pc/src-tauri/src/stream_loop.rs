@@ -53,6 +53,10 @@ fn report_worker_error(error: &str) {
     });
 }
 
+fn remaining_capture_period(fps: u32, elapsed: Duration) -> Duration {
+    Duration::from_secs_f64(1.0 / f64::from(fps.clamp(1, 250))).saturating_sub(elapsed)
+}
+
 pub fn start_streaming(
     codec_id: CodecId,
     encoder_id: i32,
@@ -115,13 +119,14 @@ pub fn start_streaming(
                 awaiting_ack = false;
             }
 
+            let capture_started = Instant::now();
             let (payload, timestamp_100ns) = match encoder.encode_frame() {
                 Ok(Some((payload, timestamp))) => {
                     mf_failures = 0;
                     (payload, Some(timestamp))
                 }
                 Ok(None) => {
-                    thread::sleep(Duration::from_millis((1000 / fps.max(1)).max(4) as u64));
+                    thread::sleep(remaining_capture_period(fps, capture_started.elapsed()));
                     continue;
                 }
                 Err(error) => {
@@ -130,7 +135,7 @@ pub fn start_streaming(
                         report_worker_error(&error);
                         break;
                     }
-                    thread::sleep(Duration::from_millis((1000 / fps.max(1)).max(4) as u64));
+                    thread::sleep(remaining_capture_period(fps, capture_started.elapsed()));
                     continue;
                 }
             };
@@ -188,7 +193,7 @@ pub fn start_streaming(
             }
             // Encoded output is in decode order, not necessarily PTS order.
             // Pace captures independently of media presentation timestamps.
-            thread::sleep(Duration::from_millis((1000 / fps.max(1)).max(4) as u64));
+            thread::sleep(remaining_capture_period(fps, capture_started.elapsed()));
         }
 
     }).map(|_| ()).map_err(|error| error.to_string())
@@ -215,5 +220,19 @@ mod tests {
         assert!(reserve_worker(&state).is_err());
         *state.lock().unwrap() = WorkerState::Idle;
         assert!(reserve_worker(&state).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod capture_pace_tests {
+    use super::*;
+
+    #[test]
+    fn only_sleeps_for_unused_capture_time() {
+        let delay = remaining_capture_period(60, Duration::from_millis(8));
+        assert_eq!(delay, Duration::from_nanos(8_666_667));
+        assert_eq!(remaining_capture_period(60, Duration::from_millis(20)), Duration::ZERO);
+        assert_eq!(remaining_capture_period(0, Duration::ZERO), Duration::from_secs(1));
+        assert_eq!(remaining_capture_period(1000, Duration::ZERO), Duration::from_millis(4));
     }
 }
