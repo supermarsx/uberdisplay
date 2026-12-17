@@ -414,6 +414,8 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
     let Some(sample) = sample else {
         return Ok(Vec::new());
     };
+    #[cfg(test)]
+    let output_time = unsafe { sample.GetSampleTime() };
     let buffer = unsafe { sample.ConvertToContiguousBuffer() }
         .map_err(|err| format!("MF ConvertToContiguousBuffer failed: 0x{:08x}", err.code().0))?;
     unsafe {
@@ -432,6 +434,13 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
         buffer
             .Unlock()
             .map_err(|err| format!("MF buffer unlock failed: 0x{:08x}", err.code().0))?;
+        #[cfg(test)]
+        if !payload.is_empty() {
+            record_mf_stage(format_args!(
+                "MF_CLOCK output_time={output_time:?} bytes={}",
+                payload.len()
+            ));
+        }
         Ok(payload)
     }
 }
@@ -514,6 +523,8 @@ impl MfEncoder {
             self.last_error = Some(format!("MF ProcessInput failed: 0x{:08x}", err.code().0));
             return None;
         }
+        #[cfg(test)]
+        record_mf_stage(format_args!("MF_CLOCK submitted_time={timestamp}"));
         match drain_output(transform, self.output_buffer_len) {
             Ok(payload) => {
                 if !payload.is_empty() {
