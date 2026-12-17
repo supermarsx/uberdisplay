@@ -39,7 +39,8 @@ fn record_mf_stage(args: std::fmt::Arguments<'_>) {
 
 #[cfg(all(test, windows))]
 std::thread_local! {
-    static TRY_MF_LOW_LATENCY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MF_LOW_LATENCY_OVERRIDE: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
 }
 
 pub struct MfEncoder {
@@ -218,6 +219,15 @@ fn init_media_foundation(
 }
 
 #[cfg(windows)]
+fn use_low_latency() -> bool {
+    #[cfg(test)]
+    if let Some(value) = MF_LOW_LATENCY_OVERRIDE.with(std::cell::Cell::get) {
+        return value;
+    }
+    true
+}
+
+#[cfg(windows)]
 fn init_transform(
     codec_id: CodecId,
     width: i32,
@@ -282,15 +292,21 @@ fn init_transform(
         return Ok((None, 0, false));
     };
 
-    #[cfg(test)]
-    if TRY_MF_LOW_LATENCY.with(std::cell::Cell::get) {
+    if use_low_latency() {
         use windows::Win32::Media::MediaFoundation::MF_LOW_LATENCY;
         let option = unsafe {
             transform
                 .GetAttributes()
                 .and_then(|attributes| attributes.SetUINT32(&MF_LOW_LATENCY, 1))
         };
+        // Optional capability: a provider that cannot set it may still be
+        // usable. Stop labelling pictures with capture time regardless.
+        #[cfg(test)]
         record_mf_stage(format_args!("MF_AB option=MF_LOW_LATENCY result={option:?}"));
+        #[cfg(not(test))]
+        if let Err(err) = option {
+            eprintln!("Media Foundation encoder did not enable low latency: {err}");
+        }
     }
 
     // Microsoft H.264 and HEVC transforms require output before input.
@@ -676,6 +692,18 @@ mod tests {
                 assert!(presentation_times.insert(pts), "duplicate picture PTS: {pts}");
                 first_output_at.get_or_insert(n);
                 first_pts.get_or_insert(pts);
+                if codec == CodecId::H264
+                    && use_low_latency()
+                    && presentation_times.len() <= 6
+                    && bytes.len() <= 4096
+                {
+                    use std::fmt::Write as _;
+                    let mut hex = String::with_capacity(bytes.len() * 2);
+                    for byte in &bytes {
+                        write!(&mut hex, "{byte:02x}").unwrap();
+                    }
+                    eprintln!("MF_AB_H264_MARKER index={} pts={pts} bytes={hex}", presentation_times.len() - 1);
+                }
                 encoded.extend(bytes);
             } else {
                 assert!(encoder.last_error.is_none(), "transform failed: {:?}", encoder.last_error);
@@ -688,7 +716,7 @@ mod tests {
         let p50 = buffered_ticks[buffered_ticks.len() / 2];
         eprintln!(
             "MF_AB codec={codec:?} low_latency={} emitted={} first_submit={} first_pts={} reordered={reordered} buffer_p50_100ns={p50}",
-            TRY_MF_LOW_LATENCY.with(std::cell::Cell::get),
+            use_low_latency(),
             presentation_times.len(),
             first_output_at.unwrap(),
             first_pts.unwrap()
@@ -705,10 +733,10 @@ mod tests {
     #[test]
     #[ignore = "requires a Windows host with an H.264 transform"]
     fn synthetic_video_emits_real_nals_h264() {
+        MF_LOW_LATENCY_OVERRIDE.with(|mode| mode.set(Some(false)));
         verify_transform(CodecId::H264);
-        TRY_MF_LOW_LATENCY.with(|enabled| enabled.set(true));
+        MF_LOW_LATENCY_OVERRIDE.with(|mode| mode.set(None));
         verify_transform(CodecId::H264);
-        TRY_MF_LOW_LATENCY.with(|enabled| enabled.set(false));
     }
 
     #[test]
