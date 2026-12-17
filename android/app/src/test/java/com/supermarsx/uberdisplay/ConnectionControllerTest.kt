@@ -5,6 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ConnectionControllerTest {
+    @get:org.junit.Rule
+    val androidLog = AndroidLogRule()
+
     @Test
     fun startTcpMovesToWaiting() {
         val controller = ConnectionController()
