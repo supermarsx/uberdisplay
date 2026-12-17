@@ -25,6 +25,16 @@ jobs:
         run: |
           $env:UBERDISPLAY_MF_TRACE = Join-Path $env:RUNNER_TEMP "uberdisplay-mf-trace.txt"
           $failed = 0
+          foreach ($target in @("standalone", "desktop-test-binary")) {
+            $selector = if ($target -eq "standalone") { @("--test", "native_media_env") } else { @("--bin", "uberdisplay_pc") }
+            foreach ($mode in @("full_startup", "lite_startup")) {
+              Add-Content -Path $env:UBERDISPLAY_MF_TRACE -Value "$target ${mode}"
+              cargo +1.100.1 test @selector "bootstrap::$mode" -- --ignored --exact --nocapture --test-threads=1
+              $exitCode = $LASTEXITCODE
+              Add-Content -Path $env:UBERDISPLAY_MF_TRACE -Value "$target ${mode}: exit=$exitCode"
+              if ($exitCode -ne 0) { $failed = 1 }
+            }
+          }
           foreach ($case in @("standalone_windows_mf_startup","standalone_windows_dxgi_factory","standalone_windows_encoder_catalog")) {
             cargo +1.100.1 test --test native_media_env $case -- --ignored --exact --test-threads=1
             if ($LASTEXITCODE -ne 0) { $failed = 1 }

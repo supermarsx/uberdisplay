@@ -78,3 +78,6 @@ fn standalone_windows_encoder_catalog() {
         CoUninitialize();
     }
 }
+
+#[path = "support/mf_bootstrap.rs"]
+mod bootstrap;

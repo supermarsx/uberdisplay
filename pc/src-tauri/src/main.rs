@@ -657,3 +657,7 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/mf_bootstrap.rs"]
+mod bootstrap;
