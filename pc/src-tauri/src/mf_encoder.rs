@@ -9,7 +9,7 @@ use windows::Win32::Media::MediaFoundation::{
     IMFActivate, IMFMediaBuffer, IMFMediaType, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
     MFCreateSample, MFCreateDXGISurfaceBuffer, MFShutdown, MFStartup, MFTEnumEx,
     MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
-    MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_REGISTER_TYPE_INFO, MFT_CATEGORY_VIDEO_ENCODER,
     MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
@@ -295,8 +295,6 @@ fn init_transform(
         transform
             .SetInputType(0, &input_type, 0)
             .map_err(|err| format!("MF SetInputType failed: 0x{:08x}", err.code().0))?;
-        let _ = transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-        let _ = transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
         let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
         let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
     }
@@ -512,8 +510,8 @@ impl MfEncoder {
         let _ = unsafe { sample.SetSampleTime(timestamp as i64) };
         let frame_duration = (10_000_000u64 / self.fps.max(1) as u64) as i64;
         let _ = unsafe { sample.SetSampleDuration(frame_duration) };
-        if unsafe { transform.ProcessInput(0, &sample, 0) }.is_err() {
-            self.last_error = Some("MF ProcessInput failed".to_string());
+        if let Err(err) = unsafe { transform.ProcessInput(0, &sample, 0) } {
+            self.last_error = Some(format!("MF ProcessInput failed: 0x{:08x}", err.code().0));
             return None;
         }
         match drain_output(transform, self.output_buffer_len) {
