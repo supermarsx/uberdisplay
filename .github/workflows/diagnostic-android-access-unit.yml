@@ -20,3 +20,14 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/wrapper-validation@v4
       - run: bash ./gradlew testDebugUnitTest assembleDebug
+      - name: Show failing JVM test messages
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          for report in sorted(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")):
+              for case in ET.parse(report).getroot().findall("testcase"):
+                  failure = case.find("failure")
+                  if failure is not None:
+                      print(case.get("classname"), case.get("name"), failure.get("message"))
+          PY

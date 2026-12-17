@@ -29,11 +29,12 @@ class SimplePacketWriterTest {
     @Test
     fun writesPenPacket() {
         val bytes = SimplePacketWriter().write(
-            Packet.Pen(flags = 1, x = 10, y = 20, pressure = 512, rotation = 0, tilt = 0)
+            Packet.Pen(flags = 1, x = 10, y = 20, pressure = 512, rotation = -6, tilt = 300)
         )
-        assertEquals(11, bytes.size)
-        assertEquals(ProtocolDataTypes.PEN.toByte(), bytes[0])
-        assertEquals(1.toByte(), bytes[1])
+        org.junit.Assert.assertArrayEquals(
+            byteArrayOf(ProtocolDataTypes.PEN.toByte(), 1, 10, 0, 20, 0, 0, 2, -6, -1, 44, 1),
+            bytes
+        )
     }
 
     @Test
