@@ -1,7 +1,7 @@
 name: Android decoder input diagnostic
 on:
   push:
-    branches: [diagnostics/android-access-unit-clock]
+    branches: [diagnostics/android-access-unit-official-wrapper]
 permissions:
   contents: read
 jobs:
@@ -18,4 +18,5 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/wrapper-validation@v4
       - run: bash ./gradlew testDebugUnitTest assembleDebug
