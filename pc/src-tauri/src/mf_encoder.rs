@@ -378,7 +378,7 @@ fn get_output_buffer_len(transform: &IMFTransform) -> u32 {
 }
 
 #[cfg(windows)]
-fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<u8>, String> {
+fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Option<(Vec<u8>, u64)>, String> {
     let stream = unsafe { transform.GetOutputStreamInfo(0) }
         .map_err(|err| format!("MF GetOutputStreamInfo failed: 0x{:08x}", err.code().0))?;
     let sample = if stream.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0 {
@@ -406,16 +406,14 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
     drop(unsafe { ManuallyDrop::take(&mut output.pEvents) });
     if let Err(err) = output_result {
         if err.code() == MF_E_TRANSFORM_NEED_MORE_INPUT {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         return Err(format!("MF ProcessOutput failed: 0x{:08x}", err.code().0));
     }
 
     let Some(sample) = sample else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    #[cfg(test)]
-    let output_time = unsafe { sample.GetSampleTime() };
     let buffer = unsafe { sample.ConvertToContiguousBuffer() }
         .map_err(|err| format!("MF ConvertToContiguousBuffer failed: 0x{:08x}", err.code().0))?;
     unsafe {
@@ -434,14 +432,18 @@ fn drain_output(transform: &IMFTransform, output_buffer_len: u32) -> Result<Vec<
         buffer
             .Unlock()
             .map_err(|err| format!("MF buffer unlock failed: 0x{:08x}", err.code().0))?;
-        #[cfg(test)]
-        if !payload.is_empty() {
-            record_mf_stage(format_args!(
-                "MF_CLOCK output_time={output_time:?} bytes={}",
-                payload.len()
-            ));
+        if payload.is_empty() {
+            return Ok(None);
         }
-        Ok(payload)
+        // An encoder can buffer and reorder pictures. Only the sample's PTS
+        // belongs to these bytes; the latest capture can be several frames ahead.
+        let output_time = sample.GetSampleTime()
+            .map_err(|err| format!("MF output sample has no presentation time: 0x{:08x}", err.code().0))?;
+        let pts = u64::try_from(output_time)
+            .map_err(|_| format!("MF output sample has negative presentation time: {output_time}"))?;
+        #[cfg(test)]
+        record_mf_stage(format_args!("MF_CLOCK output_time={pts} bytes={}", payload.len()));
+        Ok(Some((payload, pts)))
     }
 }
 
@@ -516,9 +518,16 @@ impl MfEncoder {
         }
         let timestamp = estimate_timestamp_100ns(self.frame_index, self.fps);
         self.frame_index = self.frame_index.wrapping_add(1);
-        let _ = unsafe { sample.SetSampleTime(timestamp as i64) };
+        let time = i64::try_from(timestamp).ok()?;
+        if let Err(err) = unsafe { sample.SetSampleTime(time) } {
+            self.last_error = Some(format!("MF SetSampleTime failed: 0x{:08x}", err.code().0));
+            return None;
+        }
         let frame_duration = (10_000_000u64 / self.fps.max(1) as u64) as i64;
-        let _ = unsafe { sample.SetSampleDuration(frame_duration) };
+        if let Err(err) = unsafe { sample.SetSampleDuration(frame_duration) } {
+            self.last_error = Some(format!("MF SetSampleDuration failed: 0x{:08x}", err.code().0));
+            return None;
+        }
         if let Err(err) = unsafe { transform.ProcessInput(0, &sample, 0) } {
             self.last_error = Some(format!("MF ProcessInput failed: 0x{:08x}", err.code().0));
             return None;
@@ -526,12 +535,7 @@ impl MfEncoder {
         #[cfg(test)]
         record_mf_stage(format_args!("MF_CLOCK submitted_time={timestamp}"));
         match drain_output(transform, self.output_buffer_len) {
-            Ok(payload) => {
-                if !payload.is_empty() {
-                    self.last_error = None;
-                }
-                Some((payload, timestamp))
-            }
+            Ok(output) => output,
             Err(err) => {
                 self.last_error = Some(err);
                 None
@@ -634,14 +638,27 @@ mod tests {
             .expect("codec transform must configure on this Windows runner");
         record_mf_stage(format_args!("MF_STAGE encoder opened"));
         let mut encoded = Vec::new();
+        let mut presentation_times = std::collections::BTreeSet::new();
+        let mut first_output_at = None;
+        let mut first_pts = None;
         for n in 0..60 {
             let mut nv12 = vec![128; area * 3 / 2];
             nv12[..area].fill(if n % 2 == 0 { 32 } else { 196 });
             let sample = create_nv12_sample_with_data(width, height, &nv12).unwrap();
-            let (bytes, _) = encoder.encode_buffer(sample)
-                .unwrap_or_else(|| panic!("transform failed: {:?}", encoder.last_error));
-            encoded.extend(bytes);
+            if let Some((bytes, pts)) = encoder.encode_buffer(sample) {
+                assert!(!bytes.is_empty());
+                assert!(pts <= estimate_timestamp_100ns(n, 30), "future PTS");
+                assert!(presentation_times.insert(pts), "duplicate picture PTS: {pts}");
+                first_output_at.get_or_insert(n);
+                first_pts.get_or_insert(pts);
+                encoded.extend(bytes);
+            } else {
+                assert!(encoder.last_error.is_none(), "transform failed: {:?}", encoder.last_error);
+            }
         }
+        eprintln!("{codec:?} emitted {} pictures; first output at submit {:?}, PTS {:?}",
+            presentation_times.len(), first_output_at, first_pts);
+        assert!(presentation_times.len() > 1, "not enough timestamped pictures");
         let types = nal_types(&encoded, codec);
         eprintln!("{:?} encoded {} bytes; NAL types {:?}", codec, encoded.len(), types);
         assert!(match codec {
