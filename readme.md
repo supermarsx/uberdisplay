@@ -17,7 +17,8 @@ includes the Android app (`android/`), SonarPen SDK samples
 ## Objectives
 - Provide a low-latency Android mirror client with touch, pen, and keyboard
   input back to the host.
-- Support USB (AOAP) and Wi-Fi transports using a stable, documented protocol.
+- Support Wi-Fi, wired Ethernet, and direct Android USB with a documented protocol.
+  See [connection modes](connection-modes.md) for what works and what still needs testing.
 - Maintain a clear separation between Android client, PC host app, and driver
   components as the project evolves.
 
