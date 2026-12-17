@@ -1,12 +1,12 @@
 # UberDisplay
 
-![license](https://img.shields.io/github/license/supermarsx/uberdisplay)
-![stars](https://img.shields.io/github/stars/supermarsx/uberdisplay)
-![forks](https://img.shields.io/github/forks/supermarsx/uberdisplay)
-![watchers](https://img.shields.io/github/watchers/supermarsx/uberdisplay)
-![issues](https://img.shields.io/github/issues/supermarsx/uberdisplay)
-![status](https://img.shields.io/badge/status-spec%20%2B%20reference-blue)
-![platform](https://img.shields.io/badge/platform-android%20%7C%20pc-lightgrey)
+[![Project status: in development](https://img.shields.io/badge/status-in%20development-7c3aed?style=flat-square)](spec.md)
+[![Targets: Android and PC](https://img.shields.io/badge/targets-Android%20%2B%20PC-2563eb?style=flat-square)](spec.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-15803d?style=flat-square)](license.md)
+
+[![GitHub stars](https://img.shields.io/github/stars/supermarsx/uberdisplay?label=stars&style=flat-square)](https://github.com/supermarsx/uberdisplay/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/supermarsx/uberdisplay?label=forks&style=flat-square)](https://github.com/supermarsx/uberdisplay/forks)
+[![Open issues](https://img.shields.io/github/issues/supermarsx/uberdisplay?label=issues&style=flat-square)](https://github.com/supermarsx/uberdisplay/issues)
 
 UberDisplay is a multi-component system that turns an Android device into an
 external display and input surface for a host computer. This repository
