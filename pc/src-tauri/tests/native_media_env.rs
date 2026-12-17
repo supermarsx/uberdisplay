@@ -1,5 +1,13 @@
 #![cfg(windows)]
 
+// Compile the actual product modules without the desktop app entry point.
+#[path = "../src/capture/mod.rs"]
+mod capture;
+#[path = "../src/codec.rs"]
+mod codec;
+#[path = "../src/mf_encoder.rs"]
+mod mf_encoder;
+
 use std::io::Write;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
 use windows::Win32::Media::MediaFoundation::{MFShutdown, MFStartup, MF_VERSION};
