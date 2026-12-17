@@ -433,7 +433,6 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
         keyframe_interval,
         display_target_id,
     )?;
-    session_state::update_lifecycle(app_state::SessionLifecycle::Streaming);
     let _ = host_log::append_log(&app_handle, "Start session requested");
     Ok(())
 }
@@ -598,13 +597,12 @@ fn set_session_input_permissions(
 
 #[tauri::command]
 fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
-    stream_loop::stop_streaming();
     let lifecycle = if host_transport::is_connected() {
         app_state::SessionLifecycle::Configured
     } else {
         app_state::SessionLifecycle::Idle
     };
-    session_state::update_lifecycle(lifecycle);
+    stream_loop::stop_streaming(lifecycle);
     let _ = host_log::append_log(&app_handle, "Stop session requested");
     Ok(())
 }

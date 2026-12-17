@@ -103,37 +103,25 @@ impl MfEncoder {
         }
     }
 
-    pub fn encode_frame(&mut self) -> (Vec<u8>, Option<u64>) {
+    /// A delayed Media Foundation transform can legitimately emit no frame yet.
+    /// Only actual encoded output is ever eligible for transmission.
+    pub fn encode_frame(&mut self) -> Result<Option<(Vec<u8>, u64)>, String> {
         #[cfg(windows)]
-        if let Some((payload, timestamp)) = self.encode_mf_frame() {
-            if !payload.is_empty() {
-                return (payload, Some(timestamp));
-            }
-        }
-
-        // Placeholder until Media Foundation pipeline is implemented.
-        // Size approximates bitrate/fps to keep pacing behavior realistic.
-        let fps = self.fps.max(1);
-        let bitrate_bytes = ((self.bitrate_kbps as u64 * 1000) / 8 / fps as u64)
-            .clamp(128, 512 * 1024);
-        let pixel_area = (self.width.max(1) as u64) * (self.height.max(1) as u64);
-        let resolution_bytes = (pixel_area / 80).clamp(256, 512 * 1024);
-        let mut bytes_per_frame = bitrate_bytes.max(resolution_bytes);
-        #[cfg(windows)]
-        if !self.encoder_available {
-            bytes_per_frame = (bytes_per_frame / 2).max(128);
-        }
-        if self.codec_id == CodecId::H265 {
-            bytes_per_frame = bytes_per_frame.saturating_mul(9) / 10;
-        }
-        self.frame_index = self.frame_index.wrapping_add(1);
-        if self.keyframe_interval > 0
-            && self.frame_index % self.keyframe_interval as u64 == 0
         {
-            bytes_per_frame = bytes_per_frame.saturating_mul(2).min(768 * 1024);
+            if !self.encoder_available {
+                return Err("No Media Foundation encoder is available for this codec".into());
+            }
+            self.last_error = None;
+            let output = self.encode_mf_frame();
+            if let Some(error) = self.last_error.take() {
+                return Err(error);
+            }
+            Ok(output.filter(|(payload, _)| !payload.is_empty()))
         }
-        let timestamp = estimate_timestamp_100ns(self.frame_index, self.fps);
-        (vec![0u8; bytes_per_frame as usize], Some(timestamp))
+        #[cfg(not(windows))]
+        {
+            Err("Desktop video encoding is only implemented on Windows".into())
+        }
     }
 }
 
@@ -444,9 +432,15 @@ impl MfEncoder {
                 self.width,
                 self.height,
                 self.display_target_id.as_deref(),
-            )
-            .ok();
-            match create_nv12_sample_with_data(self.width, self.height, nv12.as_deref()) {
+            );
+            let nv12 = match nv12 {
+                Ok(data) => data,
+                Err(err) => {
+                    self.last_error = Some(err);
+                    return None;
+                }
+            };
+            match create_nv12_sample_with_data(self.width, self.height, &nv12) {
                 Ok(buffer) => buffer,
                 Err(err) => {
                     self.last_error = Some(err);
@@ -488,26 +482,19 @@ impl MfEncoder {
         }
     }
 
-    pub fn take_last_error(&mut self) -> Option<String> {
-        self.last_error.take()
-    }
-}
-
-#[cfg(not(windows))]
-impl MfEncoder {
-    pub fn take_last_error(&mut self) -> Option<String> {
-        None
-    }
 }
 
 #[cfg(windows)]
 fn create_nv12_sample_with_data(
     width: i32,
     height: i32,
-    data: Option<&[u8]>,
+    data: &[u8],
 ) -> Result<IMFMediaBuffer, String> {
     let frame_size = (width.max(1) as usize) * (height.max(1) as usize);
     let buffer_len = frame_size + (frame_size / 2);
+    if data.len() != buffer_len {
+        return Err(format!("Unexpected NV12 size: got {}, expected {buffer_len}", data.len()));
+    }
     let buffer = unsafe { MFCreateMemoryBuffer(buffer_len as u32) }
         .map_err(|err| format!("MFCreateMemoryBuffer failed: 0x{:08x}", err.code().0))?;
     unsafe {
@@ -517,17 +504,11 @@ fn create_nv12_sample_with_data(
         buffer
             .Lock(&mut ptr, Some(&mut max_len), Some(&mut current_len))
             .map_err(|err| format!("MF buffer lock failed: 0x{:08x}", err.code().0))?;
-        if !ptr.is_null() {
-            if let Some(source) = data {
-                let copy_len = source.len().min(buffer_len);
-                std::ptr::copy_nonoverlapping(source.as_ptr(), ptr, copy_len);
-                if copy_len < buffer_len {
-                    std::ptr::write_bytes(ptr.add(copy_len), 0u8, buffer_len - copy_len);
-                }
-            } else {
-                std::ptr::write_bytes(ptr, 0u8, buffer_len);
-            }
+        if ptr.is_null() || (max_len as usize) < buffer_len {
+            let _ = buffer.Unlock();
+            return Err("Media Foundation returned an invalid buffer".into());
         }
+        std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, buffer_len);
         buffer
             .Unlock()
             .map_err(|err| format!("MF buffer unlock failed: 0x{:08x}", err.code().0))?;
