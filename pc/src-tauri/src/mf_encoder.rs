@@ -11,9 +11,9 @@ use windows::Win32::Media::MediaFoundation::{
     MFT_OUTPUT_DATA_BUFFER, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
     MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_REGISTER_TYPE_INFO, MFT_CATEGORY_VIDEO_ENCODER,
-    MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12, MFVideoFormat_ARGB32,
+    MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+    MF_MT_INTERLACE_MODE, MF_MT_MPEG2_PROFILE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
     MFVideoInterlace_Progressive, MF_VERSION,
 };
 #[cfg(windows)]
@@ -128,6 +128,7 @@ impl MfEncoder {
 #[cfg(windows)]
 impl Drop for MfEncoder {
     fn drop(&mut self) {
+    drop(self.transform.take());
     if self.mf_started {
         unsafe {
             let _ = MFShutdown();
@@ -174,8 +175,17 @@ fn init_media_foundation(
     let mf_started = true;
 
     let (transform, output_buffer_len, use_dxgi_surface) =
-        init_transform(codec_id, width, height, bitrate_kbps, fps).unwrap_or((None, 0, false));
-    let encoder_available = transform.is_some();
+        match init_transform(codec_id, width, height, bitrate_kbps, fps) {
+            Ok((Some(transform), length, use_dxgi_surface)) => (Some(transform), length, use_dxgi_surface),
+            result => {
+                unsafe {
+                    let _ = MFShutdown();
+                    CoUninitialize();
+                }
+                return Err(result.err().unwrap_or_else(|| format!("No Media Foundation encoder for {:?}", codec_id)));
+            }
+        };
+    let encoder_available = true;
     Ok(MfInit {
         com_initialized,
         mf_started,
@@ -201,7 +211,7 @@ fn init_transform(
     };
 
     let output_type = MFT_REGISTER_TYPE_INFO {
-        guidMajorType: MFVideoFormat_NV12,
+        guidMajorType: MFMediaType_Video,
         guidSubtype: output_guid,
     };
 
@@ -243,24 +253,18 @@ fn init_transform(
         return Ok((None, 0, false));
     };
 
-    let mut use_dxgi_surface = false;
-    let input_type = build_input_type(MFVideoFormat_ARGB32, width, height, fps)?;
-    let input_result = unsafe { transform.SetInputType(0, &input_type, 0) };
-    if input_result.is_ok() {
-        use_dxgi_surface = true;
-    } else {
-        let nv12_input = build_input_type(MFVideoFormat_NV12, width, height, fps)?;
-        unsafe {
-            transform
-                .SetInputType(0, &nv12_input, 0)
-                .map_err(|err| format!("MF SetInputType failed: 0x{:08x}", err.code().0))?;
-        }
-    }
+    // Microsoft H.264 and HEVC transforms require output before input.
+    // NV12 is a documented input format for both reference encoders.
     let output_type = build_output_type(codec_id, width, height, fps, bitrate_kbps)?;
+    let input_type = build_input_type(MFVideoFormat_NV12, width, height, fps)?;
+    let use_dxgi_surface = false;
     unsafe {
         transform
             .SetOutputType(0, &output_type, 0)
             .map_err(|err| format!("MF SetOutputType failed: 0x{:08x}", err.code().0))?;
+        transform
+            .SetInputType(0, &input_type, 0)
+            .map_err(|err| format!("MF SetInputType failed: 0x{:08x}", err.code().0))?;
         let _ = transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
         let _ = transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
         let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
@@ -320,6 +324,12 @@ fn build_output_type(
         media_type
             .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             .map_err(|err| format!("MF Set interlace failed: 0x{:08x}", err.code().0))?;
+        if matches!(codec_id, CodecId::H265) {
+            // eAVEncH265VProfile_Main_420_8 (8-bit Main profile).
+            media_type
+                .SetUINT32(&MF_MT_MPEG2_PROFILE, 1)
+                .map_err(|err| format!("MF Set HEVC profile failed: 0x{:08x}", err.code().0))?;
+        }
         media_type
             .SetUINT32(&MF_MT_AVG_BITRATE, bitrate_kbps.saturating_mul(1000))
             .map_err(|err| format!("MF Set bitrate failed: 0x{:08x}", err.code().0))?;

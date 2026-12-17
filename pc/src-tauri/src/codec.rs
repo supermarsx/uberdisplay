@@ -54,19 +54,35 @@ pub fn codec_mask(codec_id: CodecId) -> u32 {
     }
 }
 
+#[cfg(any(windows, test))]
+fn probed_streaming_mask(can_configure: impl Fn(CodecId) -> bool) -> u32 {
+    [CodecId::H264, CodecId::H265]
+        .into_iter()
+        .filter(|&codec| can_configure(codec))
+        .fold(0, |mask, codec| mask | codec_mask(codec))
+}
+
+// Probe the exact implementation that will stream, on its own COM thread.
+// The cached mask is host availability at 720p, not proof of output on the
+// requested display or at a different resolution. Worker init rechecks that.
 pub fn host_codec_mask() -> u32 {
     #[cfg(windows)]
     {
-        CODEC_MASK_H265
-            | CODEC_MASK_AV1
-            | CODEC_MASK_H264
-            | CODEC_MASK_VP9
-            | CODEC_MASK_EVC
-            | CODEC_MASK_LCEVC
+        static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *MASK.get_or_init(|| {
+            std::thread::Builder::new()
+                .name("uberdisplay-codec-probe".into())
+                .spawn(|| probed_streaming_mask(|codec| {
+                    crate::mf_encoder::MfEncoder::new(codec, 1280, 720, 4_000, 30, 60, None).is_ok()
+                }))
+                .ok()
+                .and_then(|thread| thread.join().ok())
+                .unwrap_or(0)
+        })
     }
     #[cfg(not(windows))]
     {
-        CODEC_MASK_H264
+        0
     }
 }
 
@@ -90,4 +106,24 @@ pub fn select_codec(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_mask_reports_only_probed_h264_and_hevc_encoders() {
+        assert_eq!(probed_streaming_mask(|_| true), CODEC_MASK_H264 | CODEC_MASK_H265);
+        assert_eq!(probed_streaming_mask(|codec| codec == CodecId::H265), CODEC_MASK_H265);
+        assert_eq!(probed_streaming_mask(|_| false), 0);
+    }
+
+    #[test]
+    fn negotiates_hevc_when_probed_and_falls_back_to_h264_when_client_needs_it() {
+        let host = probed_streaming_mask(|_| true);
+        assert_eq!(select_codec(host, host | CODEC_MASK_AV1, None), Some(CodecId::H265));
+        assert_eq!(select_codec(host, CODEC_MASK_H264 | CODEC_MASK_AV1, Some(CodecId::Av1)), Some(CodecId::H264));
+        assert!(select_codec(host, CODEC_MASK_AV1, None).is_none());
+    }
 }

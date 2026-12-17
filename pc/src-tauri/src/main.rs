@@ -526,8 +526,7 @@ fn tcp_connect_and_configure(
         result.configure_bytes.clone(),
     );
     session_state::update_lifecycle(app_state::SessionLifecycle::Configured);
-    let backend = encoder::select_backend(None);
-    session_state::update_backend(backend);
+    session_state::update_backend(encoder::EncoderBackend::MediaFoundation);
     Ok(result.selection)
 }
 
