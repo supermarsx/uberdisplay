@@ -27,6 +27,16 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 #[cfg(windows)]
 use std::mem::ManuallyDrop;
 
+#[cfg(all(test, windows))]
+fn record_mf_stage(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("UBERDISPLAY_MF_TRACE") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{args}");
+        }
+    }
+}
+
 pub struct MfEncoder {
     pub codec_id: CodecId,
     pub width: i32,
@@ -161,7 +171,7 @@ fn init_media_foundation(
     fps: u32,
 ) -> Result<MfInit, String> {
     #[cfg(test)]
-    eprintln!("MF_STAGE before COM");
+    record_mf_stage(format_args!("MF_STAGE before COM"));
     let com_result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let com_initialized = com_result.is_ok();
     if !com_initialized {
@@ -169,7 +179,7 @@ fn init_media_foundation(
     }
 
     #[cfg(test)]
-    eprintln!("MF_STAGE before startup");
+    record_mf_stage(format_args!("MF_STAGE before startup"));
     if let Err(err) = unsafe { MFStartup(MF_VERSION, 0) } {
         unsafe {
             CoUninitialize();
@@ -177,7 +187,7 @@ fn init_media_foundation(
         return Err(format!("Media Foundation startup failed: 0x{:08x}", err.code().0));
     }
     #[cfg(test)]
-    eprintln!("MF_STAGE after startup");
+    record_mf_stage(format_args!("MF_STAGE after startup"));
     let mf_started = true;
 
     let (transform, output_buffer_len, use_dxgi_surface) =
@@ -225,7 +235,7 @@ fn init_transform(
     let mut count = 0u32;
     let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT;
     #[cfg(test)]
-    eprintln!("MF_STAGE before enum for {:?}", codec_id);
+    record_mf_stage(format_args!("MF_STAGE before enum for {:?}", codec_id));
     unsafe {
         MFTEnumEx(
             MFT_CATEGORY_VIDEO_ENCODER,
@@ -238,7 +248,7 @@ fn init_transform(
     }
     .map_err(|err| format!("MFEnumEx failed: 0x{:08x}", err.code().0))?;
     #[cfg(test)]
-    eprintln!("MF_STAGE after enum count={count}");
+    record_mf_stage(format_args!("MF_STAGE after enum count={count}"));
     if count == 0 || activate.is_null() {
         return Ok((None, 0, false));
     }
@@ -250,7 +260,7 @@ fn init_transform(
             if let Some(activate_item) = item.take() {
                 if transform.is_none() {
                     #[cfg(test)]
-                    eprintln!("MF_STAGE before activation");
+                    record_mf_stage(format_args!("MF_STAGE before activation"));
                     if let Ok(instance) = activate_item.ActivateObject::<IMFTransform>() {
                         transform = Some(instance);
                     }
@@ -262,7 +272,7 @@ fn init_transform(
     }
 
     #[cfg(test)]
-    eprintln!("MF_STAGE after activation");
+    record_mf_stage(format_args!("MF_STAGE after activation"));
     let Some(transform) = transform else {
         return Ok((None, 0, false));
     };
@@ -270,18 +280,18 @@ fn init_transform(
     // Microsoft H.264 and HEVC transforms require output before input.
     // NV12 is a documented input format for both reference encoders.
     #[cfg(test)]
-    eprintln!("MF_STAGE before types");
+    record_mf_stage(format_args!("MF_STAGE before types"));
     let output_type = build_output_type(codec_id, width, height, fps, bitrate_kbps)?;
     let input_type = build_input_type(MFVideoFormat_NV12, width, height, fps)?;
     let use_dxgi_surface = false;
     unsafe {
         #[cfg(test)]
-        eprintln!("MF_STAGE before setting output");
+        record_mf_stage(format_args!("MF_STAGE before setting output"));
         transform
             .SetOutputType(0, &output_type, 0)
             .map_err(|err| format!("MF SetOutputType failed: 0x{:08x}", err.code().0))?;
         #[cfg(test)]
-        eprintln!("MF_STAGE before setting input");
+        record_mf_stage(format_args!("MF_STAGE before setting input"));
         transform
             .SetInputType(0, &input_type, 0)
             .map_err(|err| format!("MF SetInputType failed: 0x{:08x}", err.code().0))?;
@@ -292,7 +302,7 @@ fn init_transform(
     }
 
     #[cfg(test)]
-    eprintln!("MF_STAGE before output size");
+    record_mf_stage(format_args!("MF_STAGE before output size"));
     let output_buffer_len = get_output_buffer_len(&transform);
     Ok((Some(transform), output_buffer_len, use_dxgi_surface))
 }
@@ -608,10 +618,12 @@ mod tests {
     }
 
     fn verify_transform(codec: CodecId) {
+        record_mf_stage(format_args!("MF_STAGE encoder test entered: {codec:?}"));
         let (width, height) = (320, 240);
         let area = (width * height) as usize;
         let mut encoder = MfEncoder::new(codec, width, height, 1_000, 30, 30, None)
             .expect("codec transform must configure on this Windows runner");
+        record_mf_stage(format_args!("MF_STAGE encoder opened"));
         let mut encoded = Vec::new();
         for n in 0..60 {
             let mut nv12 = vec![128; area * 3 / 2];

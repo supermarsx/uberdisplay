@@ -1,0 +1,38 @@
+name: Isolate standalone Windows media APIs
+on:
+  push:
+    branches: [diagnostics/windows-native-api-trace]
+permissions:
+  contents: read
+jobs:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: pc/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Compare standalone APIs with the product encoder
+        shell: pwsh
+        run: |
+          $env:UBERDISPLAY_MF_TRACE = Join-Path $env:RUNNER_TEMP "uberdisplay-mf-trace.txt"
+          $failed = 0
+          foreach ($case in @("standalone_windows_mf_startup","standalone_windows_dxgi_factory")) {
+            cargo +1.100.1 test --test native_media_env $case -- --ignored --exact --test-threads=1
+            if ($LASTEXITCODE -ne 0) { $failed = 1 }
+          }
+          foreach ($case in @("mf_encoder::tests::synthetic_video_emits_real_nals_h264","mf_encoder::tests::synthetic_video_emits_real_nals_hevc")) {
+            cargo +1.100.1 test --bin uberdisplay_pc $case -- --ignored --exact --nocapture --test-threads=1
+            if ($LASTEXITCODE -ne 0) { $failed = 1 }
+          }
+          if (Test-Path $env:UBERDISPLAY_MF_TRACE) { Get-Content $env:UBERDISPLAY_MF_TRACE }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ID=1000; StartTime=(Get-Date).AddMinutes(-20)} -ErrorAction SilentlyContinue | Select-Object -First 5 -ExpandProperty Message
+          exit $failed
