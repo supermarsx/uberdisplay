@@ -7,9 +7,12 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.supermarsx.uberdisplay.media.DecoderController
+import com.supermarsx.uberdisplay.protocol.ProtocolDataTypes
+import com.supermarsx.uberdisplay.protocol.StreamChunkParser
+import com.supermarsx.uberdisplay.transport.TransportOutbox
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import com.supermarsx.uberdisplay.protocol.CodecConstants
-import com.supermarsx.uberdisplay.protocol.Packet
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,7 +28,10 @@ class HevcMarkerInstrumentedTest {
         val gotDark = AtomicBoolean(false)
         val gotLight = AtomicBoolean(false)
         val thread = HandlerThread("uberdisplay-test-images").apply { start() }
-        val controller = DecoderController()
+        val controller = AppServices.decoderController
+        val parser = StreamChunkParser()
+        val replies = TransportOutbox.tcpQueue
+        replies.drain()
         val reader = ImageReader.newInstance(128, 96, ImageFormat.YUV_420_888, 4)
         try {
             reader.setOnImageAvailableListener({ source ->
@@ -38,23 +44,38 @@ class HevcMarkerInstrumentedTest {
                 }
             }, Handler(thread.looper))
             controller.setSurface(reader.surface)
-            controller.onConfigure(Packet.Configure(
-                width = 128, height = 96, hostWidth = 128, hostHeight = 96,
-                encoderId = 1, codecId = CodecConstants.CODEC_ID_H265
-            ))
+            val config = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN)
+                .put(ProtocolDataTypes.CONFIGURE.toByte()).putInt(128).putInt(96)
+                .putInt(128).putInt(96).putInt(7).put(CodecConstants.CODEC_ID_H265.toByte())
+                .put(0.toByte()).put(0.toByte()).put(0.toByte()).array()
+            sendFragmented(parser, config)
             assertTrue("HEVC decoder failed to start", controller.getStatus().decoderStarted)
             for (i in 0 until 90) {
-                controller.onFrame(if (i % 2 == 0) dark else light, i * 333_333L)
+                val au = if (i % 2 == 0) dark else light
+                val frame = ByteBuffer.allocate(10 + au.size).order(ByteOrder.LITTLE_ENDIAN)
+                    .put(ProtocolDataTypes.FRAME.toByte()).put(0x80.toByte())
+                    .putLong(i * 333_333L).put(au).array()
+                sendFragmented(parser, frame)
                 if (gotDark.get() && gotLight.get()) break
                 SystemClock.sleep(15)
             }
             assertTrue("No decoded dark pixels arrived", gotDark.get())
             assertTrue("No decoded light pixels arrived", gotLight.get())
+            assertTrue("No FrameDone was queued", replies.size() > 0)
         } finally {
-            controller.release()
+            controller.setSurface(null)
+            replies.drain()
             thread.quitSafely()
             thread.join(2000)
             reader.close()
         }
+    }
+    private fun sendFragmented(parser: StreamChunkParser, payload: ByteArray) {
+        val framed = ByteBuffer.allocate(4 + payload.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(payload.size).put(payload).array()
+        // Split both the length prefix and the payload.
+        parser.appendChunk(0, framed.copyOfRange(0, 2))
+        parser.appendChunk(0, framed.copyOfRange(2, 8))
+        parser.appendChunk(0, framed.copyOfRange(8, framed.size))
     }
 }
