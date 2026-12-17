@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 // Compile the actual product modules without the desktop app entry point.
-#[path = "../src/capture/mod.rs"]
+#[path = "../src/capture.rs"]
 mod capture;
 #[path = "../src/codec.rs"]
 mod codec;
