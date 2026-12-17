@@ -19,7 +19,7 @@ pub struct EncoderCapability {
 
 #[cfg(windows)]
 fn detect_gpu_vendors() -> Vec<GpuVendor> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_DESC1};
 
     let mut vendors = Vec::new();
     let factory: IDXGIFactory1 = match unsafe { CreateDXGIFactory1() } {
@@ -33,10 +33,10 @@ fn detect_gpu_vendors() -> Vec<GpuVendor> {
             Err(_) => break,
         };
         index += 1;
-        let desc = match unsafe { adapter.GetDesc1() } {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
+        let mut desc = DXGI_ADAPTER_DESC1::default();
+        if unsafe { adapter.GetDesc1(&mut desc) }.is_err() {
+            continue;
+        }
         let vendor_id = desc.VendorId;
         let vendor = match vendor_id {
             0x10DE => GpuVendor::Nvidia,

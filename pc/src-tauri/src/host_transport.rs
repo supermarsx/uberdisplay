@@ -109,8 +109,7 @@ pub fn disconnect() -> Result<(), String> {
     *lock = None;
     connected_flag().store(false, Ordering::SeqCst);
     reconnect_enabled_flag().store(false, Ordering::SeqCst);
-    crate::stream_loop::stop_streaming();
-    crate::session_state::reset_stats();
+    crate::stream_loop::stop_streaming(SessionLifecycle::Idle);
     Ok(())
 }
 
@@ -181,13 +180,11 @@ fn start_reader(mut stream: TcpStream) {
             *lock = None;
         }
         connected_flag().store(false, Ordering::SeqCst);
-        crate::stream_loop::stop_streaming();
-        crate::session_state::reset_stats();
         if reconnect_enabled_flag().load(Ordering::SeqCst) {
-            session_state::update_lifecycle(SessionLifecycle::Error);
+            crate::stream_loop::stop_streaming(SessionLifecycle::Error);
             attempt_reconnect();
         } else {
-            session_state::update_lifecycle(SessionLifecycle::Idle);
+            crate::stream_loop::stop_streaming(SessionLifecycle::Idle);
         }
     });
 }
