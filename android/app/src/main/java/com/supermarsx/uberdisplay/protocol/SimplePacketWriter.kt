@@ -34,7 +34,7 @@ class SimplePacketWriter : PacketWriter {
     }
 
     private fun writePen(packet: Packet.Pen): ByteArray {
-        val buffer = ByteBuffer.allocate(11).order(ByteOrder.LITTLE_ENDIAN)
+        val buffer = ByteBuffer.allocate(2 + 5 * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(ProtocolDataTypes.PEN.toByte())
         buffer.put(packet.flags.toByte())
         buffer.putShort(clampToShort(packet.x))

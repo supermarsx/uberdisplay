@@ -5,6 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TcpSenderQueueTest {
+    @get:org.junit.Rule
+    val androidLog = AndroidLogRule()
+
     @Test
     fun drainsQueuedItems() {
         val queue = TcpSenderQueue()

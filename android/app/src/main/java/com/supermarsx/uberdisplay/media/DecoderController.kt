@@ -3,6 +3,7 @@ package com.supermarsx.uberdisplay.media
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.view.Surface
+import java.nio.ByteBuffer
 import com.supermarsx.uberdisplay.Diagnostics
 import com.supermarsx.uberdisplay.protocol.CodecConstants
 import com.supermarsx.uberdisplay.protocol.Packet
@@ -30,7 +31,7 @@ class DecoderController {
 
     private var decoder: MediaCodec? = null
     private val lock = Any()
-    private var presentationTimeUs = 0L
+    private val clock = DecoderTimestamps()
 
     fun setSurface(surface: Surface?) {
         synchronized(lock) {
@@ -64,10 +65,10 @@ class DecoderController {
         }
     }
 
-    fun onFrame(data: ByteArray) {
+    fun onFrame(data: ByteArray, timestamp100ns: Long? = null) {
         if (data.isEmpty()) return
         synchronized(lock) {
-            feedDecoder(data)
+            feedDecoder(data, timestamp100ns)
         }
     }
 
@@ -89,7 +90,7 @@ class DecoderController {
             codec.configure(format, currentSurface, null, 0)
             codec.start()
             decoder = codec
-            presentationTimeUs = 0L
+            clock.reset()
             status = status.copy(decoderStarted = true)
             Diagnostics.logInfo("decoder_init mime=$mime ${status.width}x${status.height}")
         } catch (e: Exception) {
@@ -98,17 +99,20 @@ class DecoderController {
         }
     }
 
-    private fun feedDecoder(data: ByteArray) {
+    private fun feedDecoder(data: ByteArray, timestamp100ns: Long?) {
         val codec = decoder ?: return
         try {
             val inputIndex = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
             if (inputIndex >= 0) {
-                val inputBuffer = codec.getInputBuffer(inputIndex) ?: return
-                inputBuffer.clear()
-                val copyLen = data.size.coerceAtMost(inputBuffer.capacity())
-                inputBuffer.put(data, 0, copyLen)
-                codec.queueInputBuffer(inputIndex, 0, copyLen, presentationTimeUs, 0)
-                presentationTimeUs += FRAME_DURATION_US
+                val inputBuffer = codec.getInputBuffer(inputIndex)
+                if (inputBuffer == null || !putCompleteAccessUnit(inputBuffer, data)) {
+                    // Recreating the decoder returns the borrowed slot without
+                    // ever queuing a partial compressed picture.
+                    Diagnostics.logError("decoder_rejected_access_unit size=${data.size}")
+                    initDecoder()
+                    return
+                }
+                codec.queueInputBuffer(inputIndex, 0, data.size, clock.next(timestamp100ns), 0)
             }
             drainOutput(codec)
         } catch (e: MediaCodec.CodecException) {
@@ -155,7 +159,6 @@ class DecoderController {
     companion object {
         private const val INPUT_TIMEOUT_US = 5_000L
         private const val OUTPUT_TIMEOUT_US = 0L
-        private const val FRAME_DURATION_US = 16_667L
 
         fun codecIdToMime(codecId: Int): String {
             return when (codecId) {
@@ -168,5 +171,32 @@ class DecoderController {
                 else -> "video/avc"
             }
         }
+    }
+}
+
+internal fun putCompleteAccessUnit(buffer: ByteBuffer, data: ByteArray): Boolean {
+    if (data.size > buffer.capacity()) return false
+    buffer.clear()
+    buffer.put(data)
+    return true
+}
+
+internal class DecoderTimestamps {
+    private var previousUs: Long? = null
+
+    fun reset() {
+        previousUs = null
+    }
+
+    fun next(timestamp100ns: Long?): Long {
+        val prior = previousUs
+        val wireUs = timestamp100ns?.takeIf { it >= 0 }?.div(10)
+        val next = if (prior == null) {
+            wireUs ?: 0L
+        } else {
+            wireUs?.coerceAtLeast(prior + 1) ?: (prior + 16_667L)
+        }
+        previousUs = next
+        return next
     }
 }

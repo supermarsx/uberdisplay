@@ -207,4 +207,3 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
-}

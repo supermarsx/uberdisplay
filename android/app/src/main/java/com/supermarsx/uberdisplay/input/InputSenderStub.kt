@@ -26,7 +26,8 @@ class InputSenderStub : InputSender {
         val x = normalize(event.x, viewWidth)
         val y = normalize(event.y, viewHeight)
         val pressure = (event.pressure.coerceIn(0f, 1f) * 32767).toInt()
-        val rotation = (event.getAxisValue(MotionEvent.AXIS_ROTATION) * 32767).toInt()
+        // Android exposes stylus orientation, not barrel rotation. Keep the wire field neutral.
+        val rotation = 0
         val tilt = (event.getAxisValue(MotionEvent.AXIS_TILT) * 32767).toInt()
         val packet = Packet.Pen(
             flags = flags,

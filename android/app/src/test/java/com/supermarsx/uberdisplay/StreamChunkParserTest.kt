@@ -8,6 +8,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class StreamChunkParserTest {
+    @get:org.junit.Rule
+    val androidLog = AndroidLogRule()
+
     @Test
     fun acceptsChunkWithConfigurePacket() {
         val packet = ByteBuffer.allocate(1 + 12).order(ByteOrder.LITTLE_ENDIAN)

@@ -35,8 +35,7 @@ class ConnectionController(
     }
 
     fun markConnected() {
-        sessionManager.start()
-        transition(ConnectionState.CONNECTED)
+        if (transition(ConnectionState.CONNECTED)) sessionManager.start()
     }
 
     fun markError() {
@@ -51,15 +50,17 @@ class ConnectionController(
         transition(ConnectionState.WAITING)
     }
 
-    private fun transition(next: ConnectionState) {
+    private fun transition(next: ConnectionState): Boolean {
         val prev = tracker.state
         if (tracker.transition(next)) {
             store.setState(next)
             Log.i("ConnectionController", "state $prev -> $next")
             Diagnostics.logInfo("connection_state $prev -> $next")
+            return true
         } else {
             Log.w("ConnectionController", "invalid transition $prev -> $next")
             Diagnostics.logError("invalid_transition $prev -> $next")
+            return false
         }
     }
 }

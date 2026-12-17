@@ -24,7 +24,7 @@ class StreamChunkParser {
                     AppServices.decoderController.onConfigure(packet)
                 }
                 if (packet is Packet.Frame) {
-                    AppServices.decoderController.onFrame(packet.data)
+                    AppServices.decoderController.onFrame(packet.data, packet.timestamp100ns)
                     sendFrameDone()
                 }
             }

@@ -11,6 +11,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class ActionMenuSenderTest {
+    @get:org.junit.Rule
+    val androidLog = AndroidLogRule()
+
     @Test
     fun sendTapProducesInputKeyFrames() {
         val writer = FramedPacketWriter()
