@@ -33,3 +33,18 @@ jobs:
         working-directory: ios
         run: |
           xcodebuild build -scheme UberDisplayWire -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/uberdisplay-ios" CODE_SIGNING_ALLOWED=NO
+      - name: Run synthetic XCTest in the iOS Simulator
+        if: github.ref == 'refs/heads/prototype/ios-local-presentation'
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[]
+              | select(.key | contains(".iOS-"))
+              | .value[] | select(.isAvailable and (.name | startswith("iPhone")))]
+            | first | .udid // empty')
+          if [[ -z "$device" ]]; then
+            echo "No iPhone simulator runtime is available on the hosted runner." >&2
+            exit 1
+          fi
+          xcodebuild test -scheme UberDisplayWire -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/uberdisplay-ios-tests" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
