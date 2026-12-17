@@ -37,6 +37,11 @@ fn record_mf_stage(args: std::fmt::Arguments<'_>) {
     }
 }
 
+#[cfg(all(test, windows))]
+std::thread_local! {
+    static TRY_MF_LOW_LATENCY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub struct MfEncoder {
     pub codec_id: CodecId,
     pub width: i32,
@@ -276,6 +281,17 @@ fn init_transform(
     let Some(transform) = transform else {
         return Ok((None, 0, false));
     };
+
+    #[cfg(test)]
+    if TRY_MF_LOW_LATENCY.with(std::cell::Cell::get) {
+        use windows::Win32::Media::MediaFoundation::MF_LOW_LATENCY;
+        let option = unsafe {
+            transform
+                .GetAttributes()
+                .and_then(|attributes| attributes.SetUINT32(&MF_LOW_LATENCY, 1))
+        };
+        record_mf_stage(format_args!("MF_AB option=MF_LOW_LATENCY result={option:?}"));
+    }
 
     // Microsoft H.264 and HEVC transforms require output before input.
     // NV12 is a documented input format for both reference encoders.
@@ -641,13 +657,22 @@ mod tests {
         let mut presentation_times = std::collections::BTreeSet::new();
         let mut first_output_at = None;
         let mut first_pts = None;
+        let mut previous_pts = None;
+        let mut buffered_ticks = Vec::new();
+        let mut reordered = 0;
         for n in 0..60 {
             let mut nv12 = vec![128; area * 3 / 2];
             nv12[..area].fill(if n % 2 == 0 { 32 } else { 196 });
             let sample = create_nv12_sample_with_data(width, height, &nv12).unwrap();
             if let Some((bytes, pts)) = encoder.encode_buffer(sample) {
                 assert!(!bytes.is_empty());
-                assert!(pts <= estimate_timestamp_100ns(n, 30), "future PTS");
+                let input_time = estimate_timestamp_100ns(n, 30);
+                assert!(pts <= input_time, "future PTS");
+                buffered_ticks.push(input_time - pts);
+                if previous_pts.is_some_and(|previous| pts < previous) {
+                    reordered += 1;
+                }
+                previous_pts = Some(pts);
                 assert!(presentation_times.insert(pts), "duplicate picture PTS: {pts}");
                 first_output_at.get_or_insert(n);
                 first_pts.get_or_insert(pts);
@@ -659,6 +684,15 @@ mod tests {
         eprintln!("{codec:?} emitted {} pictures; first output at submit {:?}, PTS {:?}",
             presentation_times.len(), first_output_at, first_pts);
         assert!(presentation_times.len() > 1, "not enough timestamped pictures");
+        buffered_ticks.sort_unstable();
+        let p50 = buffered_ticks[buffered_ticks.len() / 2];
+        eprintln!(
+            "MF_AB codec={codec:?} low_latency={} emitted={} first_submit={} first_pts={} reordered={reordered} buffer_p50_100ns={p50}",
+            TRY_MF_LOW_LATENCY.with(std::cell::Cell::get),
+            presentation_times.len(),
+            first_output_at.unwrap(),
+            first_pts.unwrap()
+        );
         let types = nal_types(&encoded, codec);
         eprintln!("{:?} encoded {} bytes; NAL types {:?}", codec, encoded.len(), types);
         assert!(match codec {
@@ -672,6 +706,9 @@ mod tests {
     #[ignore = "requires a Windows host with an H.264 transform"]
     fn synthetic_video_emits_real_nals_h264() {
         verify_transform(CodecId::H264);
+        TRY_MF_LOW_LATENCY.with(|enabled| enabled.set(true));
+        verify_transform(CodecId::H264);
+        TRY_MF_LOW_LATENCY.with(|enabled| enabled.set(false));
     }
 
     #[test]
