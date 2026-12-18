@@ -325,6 +325,25 @@ fn main() -> ExitCode {
             printer.print(packet);
         }
     })));
+    // Mouse / touchpad events follow the same rule: printed always, injected unless --dry-run.
+    uberdisplay_pc::input_config::set_defaults_unsaved(uberdisplay_pc::input_config::InputSettings {
+        mouse: true,
+        ..uberdisplay_pc::input_config::defaults()
+    });
+    host_transport::refresh_permissions();
+    let mouse_dry_run = args.dry_run;
+    host_transport::set_mouse_observer(Some(Box::new(move |event| {
+        println!(
+            "mouse  buttons=0b{:05b} dx={} dy={} wheel={} hwheel={}{}{}",
+            event.buttons,
+            event.dx,
+            event.dy,
+            event.wheel_v,
+            event.wheel_h,
+            if event.flags & uberdisplay_pc::mouse_inject::FLAG_PRECISE_SCROLL != 0 { " precise" } else { "" },
+            if mouse_dry_run { " (dry run: not injected)" } else { "" }
+        );
+    })));
     install_ctrl_handler();
 
     let rect = pointer_inject::target_rect();
@@ -382,6 +401,7 @@ fn main() -> ExitCode {
     host_transport::set_keyboard_observer(None);
     host_transport::set_touch_observer(None);
     host_transport::set_pen_observer(None);
+    host_transport::set_mouse_observer(None);
 
     println!(
         "{} {} key event(s) and {} pointer frame(s) injected.",
