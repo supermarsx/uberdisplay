@@ -54,15 +54,21 @@ pub fn codec_mask(codec_id: CodecId) -> u32 {
     }
 }
 
+/// Codecs this host can really encode. Advertising anything else would let a session
+/// negotiate a codec no frame can be produced for.
 pub fn host_codec_mask() -> u32 {
     #[cfg(windows)]
     {
-        CODEC_MASK_H265
-            | CODEC_MASK_AV1
-            | CODEC_MASK_H264
-            | CODEC_MASK_VP9
-            | CODEC_MASK_EVC
-            | CODEC_MASK_LCEVC
+        static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *MASK.get_or_init(|| {
+            let mut mask = 0;
+            for codec in [CodecId::H264, CodecId::H265] {
+                if crate::mf_encoder::codec_available(codec) {
+                    mask |= codec_mask(codec);
+                }
+            }
+            mask
+        })
     }
     #[cfg(not(windows))]
     {
@@ -90,4 +96,35 @@ pub fn select_codec(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_only_advertises_codecs_it_can_encode() {
+        let mask = host_codec_mask();
+        let encodable = CODEC_MASK_H264 | CODEC_MASK_H265;
+        assert_eq!(mask & !encodable, 0, "mask {mask:#b}");
+        #[cfg(windows)]
+        assert_ne!(mask & CODEC_MASK_H264, 0, "Windows ships an H.264 encoder");
+    }
+
+    #[test]
+    fn preferred_codec_wins_when_both_sides_have_it() {
+        let both = CODEC_MASK_H264 | CODEC_MASK_H265;
+        assert_eq!(select_codec(both, both, Some(CodecId::H264)), Some(CodecId::H264));
+        assert_eq!(select_codec(both, both, None), Some(CodecId::H265));
+    }
+
+    #[test]
+    fn falls_back_to_what_the_client_decodes() {
+        let host = CODEC_MASK_H264 | CODEC_MASK_H265;
+        assert_eq!(
+            select_codec(host, CODEC_MASK_H264, Some(CodecId::H265)),
+            Some(CodecId::H264)
+        );
+        assert_eq!(select_codec(host, CODEC_MASK_AV1, None), None);
+    }
 }
