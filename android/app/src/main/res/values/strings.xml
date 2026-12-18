@@ -49,7 +49,7 @@
     <string name="settings_category_sonarpen">SonarPen</string>
     <string name="sonarpen_status_title">SonarPen status</string>
     <string name="sonarpen_status_unknown">Unknown</string>
-    <string name="sonarpen_calibrate">Calibrate SonarPen</string>
+    <string name="sonarpen_calibrate">Test and calibrate SonarPen</string>
     <string name="settings_category_diagnostics">Diagnostics</string>
     <string name="diagnostics_enabled_title">Enable diagnostics</string>
     <string name="diagnostics_enabled_summary">Allow basic logs for troubleshooting.</string>
@@ -95,4 +95,34 @@
     <string name="session_resume">Resume Session</string>
     <string name="tcp_status_placeholder">TCP: 0 (STOPPED)</string>
     <string name="tcp_status_summary">TCP: %1$d (%2$s)</string>
+    <string name="sonarpen_calibrate_summary">Test pressure and the shortcut button locally. Remote pen input is not enabled.</string>
+    <string name="sonarpen_pressure_curve">Test pressure sensitivity</string>
+    <string name="sonarpen_touch_size">Use touch size to reject accidental touches</string>
+    <string name="sonarpen_touch_size_summary">Applies in the SonarPen test on this device.</string>
+    <string name="sonarpen_pen_only">Pen-only test surface</string>
+    <string name="sonarpen_pen_only_summary">Filter non-pen touches in the test area.</string>
+    <string name="sonarpen_test_privacy">Start the local test to use the microphone for pen pressure. The test stops when you leave this screen. Pen events are not sent to your PC.</string>
+    <string name="sonarpen_test_idle">Test stopped. Plug in your SonarPen and tap Start test.</string>
+    <string name="sonarpen_start_test">Start test</string>
+    <string name="sonarpen_stop_test">Stop test</string>
+    <string name="sonarpen_open_calibration">Open official calibration app</string>
+    <string name="sonarpen_calibration_unavailable">The SonarPen Calibrate app isn’t available on this device. The local test can still use automatic calibration.</string>
+    <string name="sonarpen_test_starting">Starting the pen audio connection…</string>
+    <string name="sonarpen_test_waiting">Waiting for the pen. Check the connector and press the tip.</string>
+    <string name="sonarpen_test_calibrating">Calibrating. Follow the test prompts and press the tip.</string>
+    <string name="sonarpen_test_detected">Pen detected. Try drawing or pressing the shortcut button.</string>
+    <string name="sonarpen_test_error">Couldn’t open the pen audio connection. Check the connector and microphone permission.</string>
+    <string name="sonarpen_test_volume_error">The pen SDK couldn’t set audio volume. Check the device’s audio settings.</string>
+    <string name="sonarpen_test_pressure">Pressure: %1$d%%</string>
+    <string name="sonarpen_test_button_count">Shortcut presses: %1$d</string>
+    <string name="sonarpen_test_surface">SonarPen pressure test area</string>
+    <string name="sonarpen_test_surface_hint">Draw here and vary your pressure.</string>
+    <string-array name="sonarpen_pressure_entries">
+        <item>Low</item>
+        <item>Medium</item>
+    </string-array>
+    <string-array name="sonarpen_pressure_values">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
 </resources>

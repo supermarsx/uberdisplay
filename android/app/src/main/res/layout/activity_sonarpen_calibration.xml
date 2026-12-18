@@ -1,39 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="24dp">
+    android:fillViewport="true">
 
-    <TextView
-        android:id="@+id/sonarpenTitle"
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/sonarpen_calibration_title"
-        android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent" />
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <TextView
-        android:id="@+id/sonarpenPermissionStatus"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:text="@string/sonarpen_permission_needed"
-        app:layout_constraintTop_toBottomOf="@id/sonarpenTitle"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        android:layout_marginTop="12dp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/sonarpen_test_privacy" />
 
-    <Button
-        android:id="@+id/sonarpenRequestPermission"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:text="@string/sonarpen_request_permission"
-        app:layout_constraintTop_toBottomOf="@id/sonarpenPermissionStatus"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        android:layout_marginTop="24dp" />
+        <TextView
+            android:id="@+id/sonarpenTestStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/sonarpen_test_idle" />
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+        <Button
+            android:id="@+id/sonarpenToggleTest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/sonarpen_start_test" />
+
+        <TextView
+            android:id="@+id/sonarpenPressureLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <ProgressBar
+            android:id="@+id/sonarpenPressureBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/sonarpenButtonCount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/sonarpen_test_surface_hint" />
+
+        <com.supermarsx.uberdisplay.sonarpen.SonarPenTestView
+            android:id="@+id/sonarpenTestPad"
+            android:layout_width="match_parent"
+            android:layout_height="160dp"
+            android:layout_marginVertical="8dp"
+            android:background="?android:attr/colorBackground"
+            android:contentDescription="@string/sonarpen_test_surface" />
+
+        <Button
+            android:id="@+id/sonarpenOpenCalibration"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/sonarpen_open_calibration" />
+
+    </LinearLayout>
+</ScrollView>

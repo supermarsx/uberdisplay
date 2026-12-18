@@ -31,3 +31,15 @@ Record the build, physical link, active interface, codec, resolution,
 first-frame delay, frame pacing, and whether input and reconnect worked.
 An emulator loopback validates the decoder and packet flow, not a cable,
 a Wi-Fi connection, an extended Windows display, or physical latency.
+
+## Android SonarPen settings
+
+In **Settings → SonarPen**, choose pressure sensitivity, touch-size filtering,
+and an optional pen-only test surface. **Test and calibrate SonarPen** opens a
+local pressure and shortcut-button preview. Microphone access is used only after
+you explicitly start the test; leaving the screen stops it. The screen can open
+the official SonarPen Calibrate app when installed. Microphone permission alone
+does not indicate that a pen is connected.
+
+Physical pen and adapter behavior still need hardware verification. The local
+test sends no input to the host; Windows Ink and remote pen input are not supported.

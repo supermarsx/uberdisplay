@@ -26,4 +26,4 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
       - name: Run JVM tests and build the debug APK
-        run: bash ./gradlew testDebugUnitTest assembleDebug
+        run: bash ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest
