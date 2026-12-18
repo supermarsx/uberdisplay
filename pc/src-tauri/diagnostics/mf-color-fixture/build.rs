@@ -2,7 +2,7 @@
 fn main() {
     let source = "../../src/mf_encoder.rs";
     println!("cargo:rerun-if-changed={source}");
-    let source = std::fs::read_to_string(source).expect("production MF source");
+    let source = std::fs::read_to_string(source).expect("production MF source").replace("\r\n", "\n");
     let needle = "    set_sdr_color_attributes(&media_type)?;";
     assert_eq!(source.matches(needle).count(), 2);
     let source = source.replacen(needle, "    if !matches!(std::env::var(\"UBERDISPLAY_MF_FIXTURE_MODE\").as_deref(), Ok(\"baseline\")) { set_sdr_color_attributes(&media_type)?; } // diagnostic input mode", 1);
