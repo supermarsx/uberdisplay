@@ -186,55 +186,10 @@ fn capture_bgra_gdi(width: i32, height: i32, target_id: Option<&str>) -> Result<
 }
 
 #[cfg(windows)]
-fn bgra_to_nv12(bgra: &[u8], width: i32, height: i32) -> Vec<u8> {
-    let w = width as usize;
-    let h = height as usize;
-    let mut y_plane = vec![0u8; w * h];
-    let mut uv_plane = vec![0u8; w * h / 2];
-
-    for y in 0..h {
-        for x in 0..w {
-            let idx = (y * w + x) * 4;
-            let b = bgra[idx] as i32;
-            let g = bgra[idx + 1] as i32;
-            let r = bgra[idx + 2] as i32;
-            let y_val = clamp_u8(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
-            y_plane[y * w + x] = y_val;
-        }
-    }
-
-    for y in (0..h).step_by(2) {
-        for x in (0..w).step_by(2) {
-            let mut u_sum = 0i32;
-            let mut v_sum = 0i32;
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let idx = ((y + dy) * w + (x + dx)) * 4;
-                    let b = bgra[idx] as i32;
-                    let g = bgra[idx + 1] as i32;
-                    let r = bgra[idx + 2] as i32;
-                    let u_val = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
-                    let v_val = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-                    u_sum += u_val;
-                    v_sum += v_val;
-                }
-            }
-            let uv_index = (y / 2) * w + x;
-            uv_plane[uv_index] = clamp_u8(u_sum / 4);
-            uv_plane[uv_index + 1] = clamp_u8(v_sum / 4);
-        }
-    }
-
-    let mut output = Vec::with_capacity(y_plane.len() + uv_plane.len());
-    output.extend_from_slice(&y_plane);
-    output.extend_from_slice(&uv_plane);
-    output
-}
-
+#[path = "sdr_nv12.rs"]
+mod sdr_nv12;
 #[cfg(windows)]
-fn clamp_u8(value: i32) -> u8 {
-    value.clamp(0, 255) as u8
-}
+use sdr_nv12::bgra_to_nv12;
 
 #[cfg(windows)]
 fn select_output(adapter: &IDXGIAdapter, target_id: Option<&str>) -> Result<IDXGIOutput1, String> {

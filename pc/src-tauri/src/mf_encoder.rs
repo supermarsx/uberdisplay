@@ -293,6 +293,7 @@ fn build_input_type(subtype: GUID, width: i32, height: i32, fps: u32) -> Result<
             .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
             .map_err(|err| format!("MF Set interlace failed: 0x{:08x}", err.code().0))?;
     }
+    set_sdr_color_attributes(&media_type)?;
     Ok(media_type)
 }
 
@@ -334,7 +335,29 @@ fn build_output_type(
             .SetUINT32(&MF_MT_AVG_BITRATE, bitrate_kbps.saturating_mul(1000))
             .map_err(|err| format!("MF Set bitrate failed: 0x{:08x}", err.code().0))?;
     }
+    set_sdr_color_attributes(&media_type)?;
     Ok(media_type)
+}
+
+#[cfg(windows)]
+fn set_sdr_color_attributes(media_type: &IMFMediaType) -> Result<(), String> {
+    use windows::Win32::Media::MediaFoundation::{
+        MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES,
+        MF_MT_YUV_MATRIX, MFNominalRange_16_235, MFVideoPrimaries_BT709, MFVideoTransFunc_sRGB,
+        MFVideoTransferMatrix_BT709,
+    };
+    // Capture assumes SDR sRGB RGB values; BT.709 specifies the YUV matrix and the
+    // shared RGB primaries, not the transfer curve. No HDR or ICC conversion is implied.
+    for (name, attribute, value) in [
+        ("matrix", MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0),
+        ("primaries", MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0),
+        ("transfer", MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_sRGB.0),
+        ("range", MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0),
+    ] {
+        unsafe { media_type.SetUINT32(&attribute, value as u32) }
+            .map_err(|error| format!("MF Set color {name} failed: 0x{:08x}", error.code().0))?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
