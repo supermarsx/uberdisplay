@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/penTestToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="@color/ud_text"
+        app:title="@string/pen_test_title"
+        app:titleTextAppearance="@style/TextAppearance.UD.Headline" />
+
+    <!-- Side by side on wide screens, stacked on narrow ones (set in code). -->
+    <LinearLayout
+        android:id="@+id/penTestBody"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/page_padding"
+        android:paddingBottom="16dp">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/penTestSurfaceCard"
+            style="@style/Widget.UD.Card"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="3">
+
+            <com.supermarsx.uberdisplay.input.PenTestView
+                android:id="@+id/penTestSurface"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <ScrollView
+            android:id="@+id/penTestPanel"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_weight="2">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/penTestStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:text="@string/pen_test_hint"
+                    android:textAppearance="@style/TextAppearance.UD.Body" />
+
+                <TextView
+                    android:id="@+id/penTestReadout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFeatureSettings="tnum"
+                    android:lineSpacingMultiplier="1.25"
+                    android:textAppearance="@style/TextAppearance.UD.Subtitle"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/penTestCalibrate"
+                    style="@style/Widget.UD.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/pen_test_calibrate" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/penTestClear"
+                    style="@style/Widget.UD.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/pen_test_clear" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/penTestResetOffset"
+                    style="@style/Widget.UD.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/pen_test_reset_offset" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/penTestSettings"
+                    style="@style/Widget.UD.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/guide_pen_settings" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

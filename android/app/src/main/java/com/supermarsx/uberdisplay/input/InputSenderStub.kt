@@ -45,6 +45,17 @@ class InputSenderStub : InputSender {
         )
     }
 
+    /** Sends an already-normalized pen sample (see spec.md, Pen packet). */
+    fun sendPenRaw(flags: Int, x: Int, y: Int, pressure: Int, rotation: Int, tilt: Int) {
+        val packet = Packet.Pen(flags, x, y, pressure, rotation, tilt)
+        senderQueue.enqueue(writer.write(packet))
+    }
+
+    fun sendTouchPoints(points: List<Packet.TouchPoint>) {
+        if (points.isEmpty()) return
+        senderQueue.enqueue(writer.write(Packet.Touch(points = points)))
+    }
+
     override fun sendKey(keyCode: Int, down: Boolean) {
         val packet = Packet.Keyboard(keyCode = keyCode, down = down)
         val bytes = writer.write(packet)
