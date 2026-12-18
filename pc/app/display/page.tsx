@@ -1,0 +1,396 @@
+"use client";
+
+// Display & codec: stream defaults, which display a session captures, and virtual displays.
+
+import { useCallback, useEffect, useState } from "react";
+import { useToast } from "../components/Toast";
+import { Card, EmptyState, Field, Loading, PageHeader } from "../components/ui";
+import { useHost } from "../lib/host";
+import { invoke } from "../lib/tauri";
+import type { DisplayInfo, HostSettings } from "../lib/types";
+
+const codecOptions = [
+  "H.264 High",
+  "H.265 HEVC",
+  "H.266",
+  "AV1",
+  "VP9",
+  "EVC (xevd/xeve)",
+  "MPEG-5 LCEVC",
+];
+
+export default function DisplayPage() {
+  const { status, platform, backend, refreshStatus } = useHost();
+  const toast = useToast();
+  const [form, setForm] = useState<HostSettings>(status.settings);
+  const [dirty, setDirty] = useState(false);
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [virtualDisplays, setVirtualDisplays] = useState<DisplayInfo[]>([]);
+  const [displaysLoading, setDisplaysLoading] = useState(true);
+  const [displayTarget, setDisplayTarget] = useState("auto");
+  const [virtualDisplayLabel, setVirtualDisplayLabel] = useState("UberDisplay");
+  const [virtualDisplayCount, setVirtualDisplayCount] = useState(1);
+  const [linuxConfig, setLinuxConfig] = useState({
+    baseDisplay: 99,
+    width: 2560,
+    height: 1600,
+    depth: 24,
+  });
+
+  // Follow the saved settings until the user starts editing.
+  useEffect(() => {
+    if (!dirty) {
+      setForm(status.settings);
+    }
+  }, [status.settings, dirty]);
+
+  const edit = (patch: Partial<HostSettings>) => {
+    setForm((prev) => ({ ...prev, ...patch }));
+    setDirty(true);
+  };
+
+  const loadDisplays = useCallback(async () => {
+    try {
+      const data = await invoke<DisplayInfo[]>("list_displays");
+      setDisplays(data ?? []);
+    } catch (_error) {
+      setDisplays([]);
+    }
+  }, []);
+
+  const loadVirtualDisplays = useCallback(async () => {
+    try {
+      const data = await invoke<DisplayInfo[]>("list_virtual_displays");
+      const count = await invoke<number>("virtual_display_count");
+      setVirtualDisplays(data ?? []);
+      setVirtualDisplayCount(Math.max(1, count || 1));
+    } catch (_error) {
+      setVirtualDisplays([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadDisplays(), loadVirtualDisplays()]).finally(() => {
+      if (!cancelled) {
+        setDisplaysLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadDisplays, loadVirtualDisplays]);
+
+  const handleSave = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    try {
+      const payload = {
+        codec: form.codec,
+        quality: Number(form.quality),
+        refreshCapHz: Number(form.refreshCapHz),
+        keyframeInterval: Number(form.keyframeInterval),
+        inputMode: form.inputMode,
+      };
+      const saved = await invoke<HostSettings>("update_settings", { settings: payload });
+      setForm(saved);
+      setDirty(false);
+      refreshStatus();
+      toast("Preferences saved.", "success");
+    } catch (err) {
+      toast("Unable to save preferences.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleReset = async () => {
+    try {
+      const saved = await invoke<HostSettings>("reset_settings");
+      setForm(saved);
+      setDirty(false);
+      refreshStatus();
+      toast("Preferences reset.", "success");
+    } catch (err) {
+      toast("Unable to reset preferences.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleDisplayTargetSave = async () => {
+    try {
+      const payload = displayTarget === "auto" ? null : displayTarget;
+      await invoke("set_session_display_target", { displayId: payload });
+      toast("Display target updated.", "success");
+    } catch (err) {
+      toast("Unable to update display target.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleCreateVirtualDisplay = async () => {
+    try {
+      await invoke("create_virtual_display", { label: virtualDisplayLabel });
+      toast("Virtual display creation requested.", "success");
+      loadVirtualDisplays();
+      loadDisplays();
+    } catch (err) {
+      toast("Unable to create virtual display.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleRemoveVirtualDisplay = async (displayId: string) => {
+    try {
+      await invoke("remove_virtual_display", { displayId });
+      toast("Virtual display removal requested.", "success");
+      loadVirtualDisplays();
+      loadDisplays();
+    } catch (err) {
+      toast("Unable to remove virtual display.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleSetVirtualDisplayCount = async () => {
+    try {
+      await invoke("set_virtual_display_count", { count: virtualDisplayCount });
+      toast(`Virtual display count set to ${virtualDisplayCount}.`, "success");
+      loadVirtualDisplays();
+      loadDisplays();
+    } catch (err) {
+      toast("Unable to update virtual display count.", "error");
+      console.error(err);
+    }
+  };
+
+  const handleLinuxConfigApply = async () => {
+    try {
+      await invoke("set_linux_vdd_config", {
+        baseDisplay: linuxConfig.baseDisplay,
+        width: linuxConfig.width,
+        height: linuxConfig.height,
+        depth: linuxConfig.depth,
+      });
+      toast("Linux VDD config applied.", "success");
+    } catch (err) {
+      toast("Unable to apply Linux VDD config.", "error");
+      console.error(err);
+    }
+  };
+
+  const displaysSupported = platform === "windows" || platform === "linux";
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Display & codec"
+        title="Tune the stream"
+        lede="Codec and quality defaults for new sessions, and the display a session captures."
+      >
+        <button className="button" type="button" onClick={handleReset}>
+          Reset defaults
+        </button>
+        <button className="button primary" type="submit" form="stream-defaults">
+          Save changes
+        </button>
+      </PageHeader>
+
+      <div className="grid">
+        <Card
+          className="span-12 wide-6"
+          title="Stream defaults"
+          subtitle={dirty ? "Unsaved changes" : "Applied when a session starts; negotiation can override the codec"}
+        >
+          <form id="stream-defaults" className="form-grid" onSubmit={handleSave}>
+            <Field
+              label="Video encoder (codec)"
+              hint="The codec the host prefers. If the tablet or this PC cannot do it, the best one both support is used."
+            >
+              <select className="input" value={form.codec} onChange={(event) => edit({ codec: event.target.value })}>
+                {codecOptions.map((codec) => (
+                  <option key={codec} value={codec}>
+                    {codec}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Quality (10 to 100)" hint="Higher quality uses more bitrate.">
+              <input
+                className="input"
+                type="number"
+                min={10}
+                max={100}
+                value={form.quality}
+                onChange={(event) => edit({ quality: Number(event.target.value) })}
+              />
+            </Field>
+            <Field
+              label="Frame rate limit (fps)"
+              hint="The most frames per second the host sends. 120 is the default; never more than the captured display's refresh rate."
+            >
+              <input
+                className="input"
+                type="number"
+                min={30}
+                max={240}
+                value={form.refreshCapHz}
+                onChange={(event) => edit({ refreshCapHz: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Keyframe interval (frames)" hint="Shorter intervals recover faster after loss.">
+              <input
+                className="input"
+                type="number"
+                min={15}
+                max={300}
+                value={form.keyframeInterval}
+                onChange={(event) => edit({ keyframeInterval: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Input mode" hint="Shown on the host and sent to clients.">
+              <input className="input" value={form.inputMode} onChange={(event) => edit({ inputMode: event.target.value })} />
+            </Field>
+          </form>
+        </Card>
+
+        {!displaysSupported && backend !== "loading" && (
+          <div className="span-12 wide-6">
+            <EmptyState title="Display targets are not available here">
+              Choosing a capture display and creating virtual displays is supported on Windows and Linux hosts.
+              {platform !== "unknown" ? ` This host reports ${platform}.` : " This window has no host backend."}
+            </EmptyState>
+          </div>
+        )}
+
+        {displaysSupported && (
+          <Card className="span-5 wide-6" title="Display target" subtitle="Assign sessions to a display output">
+            <div className="form-grid">
+              <Field label="Target display" wide>
+                <select className="input" value={displayTarget} onChange={(event) => setDisplayTarget(event.target.value)}>
+                  <option value="auto">Auto (Primary)</option>
+                  {displays.map((display) => (
+                    <option key={display.id} value={display.id}>
+                      {display.name || display.id} ({display.width}x{display.height}@{display.refreshHz}Hz)
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="actions">
+              <button className="button" type="button" onClick={handleDisplayTargetSave}>
+                Apply
+              </button>
+            </div>
+          </Card>
+        )}
+
+        {displaysSupported && (
+          <Card className="span-7 wide-6" title="Virtual displays" subtitle="Create or remove virtual outputs">
+            <div className="form-grid">
+              <Field label="Label" hint="Used when requesting new outputs.">
+                <input
+                  className="input"
+                  value={virtualDisplayLabel}
+                  onChange={(event) => setVirtualDisplayLabel(event.target.value)}
+                />
+              </Field>
+              <Field label="Display count" hint="Windows uses SETDISPLAYCOUNT, Linux starts Xvfb.">
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={virtualDisplayCount}
+                  onChange={(event) => setVirtualDisplayCount(Number(event.target.value))}
+                />
+              </Field>
+            </div>
+            <div className="actions">
+              <button className="button" type="button" onClick={handleCreateVirtualDisplay}>
+                Create
+              </button>
+              <button className="button" type="button" onClick={handleSetVirtualDisplayCount}>
+                Apply count
+              </button>
+            </div>
+            {displaysLoading ? (
+              <Loading>Looking for virtual displays</Loading>
+            ) : virtualDisplays.length === 0 ? (
+              <EmptyState title="No virtual displays detected">Install the driver and create a display.</EmptyState>
+            ) : (
+              <ul className="rows">
+                {virtualDisplays.map((display) => (
+                  <li key={display.id}>
+                    <div className="row-main">
+                      <span className="row-title">{display.name || display.id}</span>
+                      <span className="row-meta">
+                        {display.width} x {display.height} @ {display.refreshHz} Hz
+                        {display.active ? " • Active" : ""}
+                      </span>
+                    </div>
+                    <button
+                      className="button small quiet danger"
+                      type="button"
+                      onClick={() => handleRemoveVirtualDisplay(display.id)}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
+
+        {platform === "linux" && (
+          <Card className="span-12 wide-6" title="Linux virtual display" subtitle="Xvfb base display and resolution">
+            <div className="form-grid">
+              <Field label="Base display">
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={linuxConfig.baseDisplay}
+                  onChange={(event) => setLinuxConfig({ ...linuxConfig, baseDisplay: Number(event.target.value) })}
+                />
+              </Field>
+              <Field label="Width">
+                <input
+                  className="input"
+                  type="number"
+                  min={320}
+                  value={linuxConfig.width}
+                  onChange={(event) => setLinuxConfig({ ...linuxConfig, width: Number(event.target.value) })}
+                />
+              </Field>
+              <Field label="Height">
+                <input
+                  className="input"
+                  type="number"
+                  min={240}
+                  value={linuxConfig.height}
+                  onChange={(event) => setLinuxConfig({ ...linuxConfig, height: Number(event.target.value) })}
+                />
+              </Field>
+              <Field label="Depth">
+                <input
+                  className="input"
+                  type="number"
+                  min={16}
+                  max={32}
+                  value={linuxConfig.depth}
+                  onChange={(event) => setLinuxConfig({ ...linuxConfig, depth: Number(event.target.value) })}
+                />
+              </Field>
+            </div>
+            <div className="actions">
+              <button className="button" type="button" onClick={handleLinuxConfigApply}>
+                Apply Linux config
+              </button>
+            </div>
+            <p className="note">Linux-only: restarts Xvfb instances if already running.</p>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

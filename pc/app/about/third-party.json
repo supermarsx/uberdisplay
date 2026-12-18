@@ -1,0 +1,2992 @@
+{
+  "project": {
+    "name": "UberDisplay Host",
+    "version": "0.1.0",
+    "license": "MIT License",
+    "licenseText": "MIT License\n\nCopyright (c) 2026 supermarsx\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+    "links": [
+      {
+        "label": "Documentation",
+        "url": "https://supermarsx.github.io/uberdisplay/"
+      },
+      {
+        "label": "Source code",
+        "url": "https://github.com/supermarsx/uberdisplay"
+      }
+    ]
+  },
+  "rust": {
+    "target": "x86_64-pc-windows-msvc",
+    "root": {
+      "name": "uberdisplay_pc",
+      "version": "0.1.0"
+    },
+    "direct": [
+      {
+        "name": "serde",
+        "version": "1.0.228",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/serde-rs/serde",
+        "local": false,
+        "kind": "runtime"
+      },
+      {
+        "name": "serde_json",
+        "version": "1.0.149",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/serde-rs/json",
+        "local": false,
+        "kind": "runtime"
+      },
+      {
+        "name": "tauri",
+        "version": "1.8.3",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "local": false,
+        "kind": "runtime"
+      },
+      {
+        "name": "tauri-build",
+        "version": "1.5.6",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri/tree/dev/core/tauri-build",
+        "local": false,
+        "kind": "build"
+      },
+      {
+        "name": "thiserror",
+        "version": "1.0.69",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/thiserror",
+        "local": false,
+        "kind": "runtime"
+      },
+      {
+        "name": "windows",
+        "version": "0.54.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false,
+        "kind": "runtime"
+      },
+      {
+        "name": "windows-service",
+        "version": "0.6.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/mullvad/windows-service-rs",
+        "local": false,
+        "kind": "runtime"
+      }
+    ],
+    "transitive": [
+      {
+        "name": "adler2",
+        "version": "2.0.1",
+        "license": "0BSD OR MIT OR Apache-2.0",
+        "url": "https://github.com/oyvindln/adler2",
+        "local": false
+      },
+      {
+        "name": "aho-corasick",
+        "version": "1.1.4",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/aho-corasick",
+        "local": false
+      },
+      {
+        "name": "alloc-no-stdlib",
+        "version": "2.0.4",
+        "license": "BSD-3-Clause",
+        "url": "https://github.com/dropbox/rust-alloc-no-stdlib",
+        "local": false
+      },
+      {
+        "name": "alloc-stdlib",
+        "version": "0.2.2",
+        "license": "BSD-3-Clause",
+        "url": "https://github.com/dropbox/rust-alloc-no-stdlib",
+        "local": false
+      },
+      {
+        "name": "anyhow",
+        "version": "1.0.100",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/anyhow",
+        "local": false
+      },
+      {
+        "name": "autocfg",
+        "version": "1.5.0",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/cuviper/autocfg",
+        "local": false
+      },
+      {
+        "name": "base64",
+        "version": "0.21.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/marshallpierce/rust-base64",
+        "local": false
+      },
+      {
+        "name": "base64",
+        "version": "0.22.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/marshallpierce/rust-base64",
+        "local": false
+      },
+      {
+        "name": "bitflags",
+        "version": "1.3.2",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/bitflags/bitflags",
+        "local": false
+      },
+      {
+        "name": "block-buffer",
+        "version": "0.10.4",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/RustCrypto/utils",
+        "local": false
+      },
+      {
+        "name": "brotli",
+        "version": "7.0.0",
+        "license": "BSD-3-Clause AND MIT",
+        "url": "https://github.com/dropbox/rust-brotli",
+        "local": false
+      },
+      {
+        "name": "brotli-decompressor",
+        "version": "4.0.3",
+        "license": "BSD-3-Clause/MIT",
+        "url": "https://github.com/dropbox/rust-brotli-decompressor",
+        "local": false
+      },
+      {
+        "name": "bstr",
+        "version": "1.12.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/BurntSushi/bstr",
+        "local": false
+      },
+      {
+        "name": "bytemuck",
+        "version": "1.24.0",
+        "license": "Zlib OR Apache-2.0 OR MIT",
+        "url": "https://github.com/Lokathor/bytemuck",
+        "local": false
+      },
+      {
+        "name": "byteorder",
+        "version": "1.5.0",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/byteorder",
+        "local": false
+      },
+      {
+        "name": "bytes",
+        "version": "1.11.0",
+        "license": "MIT",
+        "url": "https://github.com/tokio-rs/bytes",
+        "local": false
+      },
+      {
+        "name": "cargo_toml",
+        "version": "0.15.3",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://gitlab.com/crates.rs/cargo_toml",
+        "local": false
+      },
+      {
+        "name": "cc",
+        "version": "1.2.53",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/cc-rs",
+        "local": false
+      },
+      {
+        "name": "cfb",
+        "version": "0.7.3",
+        "license": "MIT",
+        "url": "https://github.com/mdsteele/rust-cfb",
+        "local": false
+      },
+      {
+        "name": "cfg-if",
+        "version": "1.0.4",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/cfg-if",
+        "local": false
+      },
+      {
+        "name": "chrono",
+        "version": "0.4.43",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/chronotope/chrono",
+        "local": false
+      },
+      {
+        "name": "color_quant",
+        "version": "1.1.0",
+        "license": "MIT",
+        "url": "https://github.com/image-rs/color_quant.git",
+        "local": false
+      },
+      {
+        "name": "convert_case",
+        "version": "0.4.0",
+        "license": "MIT",
+        "url": "https://github.com/rutrum/convert-case",
+        "local": false
+      },
+      {
+        "name": "cpufeatures",
+        "version": "0.2.17",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/RustCrypto/utils",
+        "local": false
+      },
+      {
+        "name": "crc32fast",
+        "version": "1.5.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/srijs/rust-crc32fast",
+        "local": false
+      },
+      {
+        "name": "crossbeam-channel",
+        "version": "0.5.15",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/crossbeam-rs/crossbeam",
+        "local": false
+      },
+      {
+        "name": "crossbeam-deque",
+        "version": "0.8.6",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/crossbeam-rs/crossbeam",
+        "local": false
+      },
+      {
+        "name": "crossbeam-epoch",
+        "version": "0.9.18",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/crossbeam-rs/crossbeam",
+        "local": false
+      },
+      {
+        "name": "crossbeam-utils",
+        "version": "0.8.21",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/crossbeam-rs/crossbeam",
+        "local": false
+      },
+      {
+        "name": "crypto-common",
+        "version": "0.1.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/RustCrypto/traits",
+        "local": false
+      },
+      {
+        "name": "cssparser",
+        "version": "0.27.2",
+        "license": "MPL-2.0",
+        "url": "https://github.com/servo/rust-cssparser",
+        "local": false
+      },
+      {
+        "name": "cssparser-macros",
+        "version": "0.6.1",
+        "license": "MPL-2.0",
+        "url": "https://github.com/servo/rust-cssparser",
+        "local": false
+      },
+      {
+        "name": "ctor",
+        "version": "0.2.9",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/mmastrac/rust-ctor",
+        "local": false
+      },
+      {
+        "name": "darling",
+        "version": "0.21.3",
+        "license": "MIT",
+        "url": "https://github.com/TedDriggs/darling",
+        "local": false
+      },
+      {
+        "name": "darling_core",
+        "version": "0.21.3",
+        "license": "MIT",
+        "url": "https://github.com/TedDriggs/darling",
+        "local": false
+      },
+      {
+        "name": "darling_macro",
+        "version": "0.21.3",
+        "license": "MIT",
+        "url": "https://github.com/TedDriggs/darling",
+        "local": false
+      },
+      {
+        "name": "deranged",
+        "version": "0.5.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/jhpratt/deranged",
+        "local": false
+      },
+      {
+        "name": "derive_more",
+        "version": "0.99.20",
+        "license": "MIT",
+        "url": "https://github.com/JelteF/derive_more",
+        "local": false
+      },
+      {
+        "name": "digest",
+        "version": "0.10.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/RustCrypto/traits",
+        "local": false
+      },
+      {
+        "name": "dirs-next",
+        "version": "2.0.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/xdg-rs/dirs",
+        "local": false
+      },
+      {
+        "name": "dirs-sys-next",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/xdg-rs/dirs/tree/master/dirs-sys",
+        "local": false
+      },
+      {
+        "name": "displaydoc",
+        "version": "0.2.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/yaahc/displaydoc",
+        "local": false
+      },
+      {
+        "name": "dtoa",
+        "version": "1.0.11",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/dtoa",
+        "local": false
+      },
+      {
+        "name": "dtoa-short",
+        "version": "0.3.5",
+        "license": "MPL-2.0",
+        "url": "https://github.com/upsuper/dtoa-short",
+        "local": false
+      },
+      {
+        "name": "dunce",
+        "version": "1.0.5",
+        "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+        "url": "https://gitlab.com/kornelski/dunce",
+        "local": false
+      },
+      {
+        "name": "dyn-clone",
+        "version": "1.0.20",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/dyn-clone",
+        "local": false
+      },
+      {
+        "name": "embed-resource",
+        "version": "2.5.2",
+        "license": "MIT",
+        "url": "https://github.com/nabijaczleweli/rust-embed-resource",
+        "local": false
+      },
+      {
+        "name": "encoding_rs",
+        "version": "0.8.35",
+        "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+        "url": "https://github.com/hsivonen/encoding_rs",
+        "local": false
+      },
+      {
+        "name": "equivalent",
+        "version": "1.0.2",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/indexmap-rs/equivalent",
+        "local": false
+      },
+      {
+        "name": "fastrand",
+        "version": "2.3.0",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/smol-rs/fastrand",
+        "local": false
+      },
+      {
+        "name": "fdeflate",
+        "version": "0.3.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/image-rs/fdeflate",
+        "local": false
+      },
+      {
+        "name": "filetime",
+        "version": "0.2.27",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/alexcrichton/filetime",
+        "local": false
+      },
+      {
+        "name": "find-msvc-tools",
+        "version": "0.1.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/cc-rs",
+        "local": false
+      },
+      {
+        "name": "flate2",
+        "version": "1.1.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/flate2-rs",
+        "local": false
+      },
+      {
+        "name": "fluent-uri",
+        "version": "0.1.4",
+        "license": "MIT",
+        "url": "https://github.com/yescallop/fluent-uri-rs",
+        "local": false
+      },
+      {
+        "name": "fnv",
+        "version": "1.0.7",
+        "license": "Apache-2.0 / MIT",
+        "url": "https://github.com/servo/rust-fnv",
+        "local": false
+      },
+      {
+        "name": "form_urlencoded",
+        "version": "1.2.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/rust-url",
+        "local": false
+      },
+      {
+        "name": "futf",
+        "version": "0.1.5",
+        "license": "MIT / Apache-2.0",
+        "url": "https://github.com/servo/futf",
+        "local": false
+      },
+      {
+        "name": "futures-core",
+        "version": "0.3.31",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/futures-rs",
+        "local": false
+      },
+      {
+        "name": "futures-macro",
+        "version": "0.3.31",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/futures-rs",
+        "local": false
+      },
+      {
+        "name": "futures-task",
+        "version": "0.3.31",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/futures-rs",
+        "local": false
+      },
+      {
+        "name": "futures-util",
+        "version": "0.3.31",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/futures-rs",
+        "local": false
+      },
+      {
+        "name": "fxhash",
+        "version": "0.2.1",
+        "license": "Apache-2.0/MIT",
+        "url": "https://github.com/cbreeden/fxhash",
+        "local": false
+      },
+      {
+        "name": "generic-array",
+        "version": "0.14.7",
+        "license": "MIT",
+        "url": "https://github.com/fizyk20/generic-array.git",
+        "local": false
+      },
+      {
+        "name": "getrandom",
+        "version": "0.1.16",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/getrandom",
+        "local": false
+      },
+      {
+        "name": "getrandom",
+        "version": "0.2.17",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/getrandom",
+        "local": false
+      },
+      {
+        "name": "getrandom",
+        "version": "0.3.4",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/getrandom",
+        "local": false
+      },
+      {
+        "name": "glob",
+        "version": "0.3.3",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/glob",
+        "local": false
+      },
+      {
+        "name": "globset",
+        "version": "0.4.18",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/ripgrep/tree/master/crates/globset",
+        "local": false
+      },
+      {
+        "name": "hashbrown",
+        "version": "0.12.3",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/hashbrown",
+        "local": false
+      },
+      {
+        "name": "hashbrown",
+        "version": "0.16.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/hashbrown",
+        "local": false
+      },
+      {
+        "name": "heck",
+        "version": "0.5.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/withoutboats/heck",
+        "local": false
+      },
+      {
+        "name": "hex",
+        "version": "0.4.3",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/KokaKiwi/rust-hex",
+        "local": false
+      },
+      {
+        "name": "html5ever",
+        "version": "0.26.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/html5ever",
+        "local": false
+      },
+      {
+        "name": "http",
+        "version": "0.2.12",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/hyperium/http",
+        "local": false
+      },
+      {
+        "name": "http-range",
+        "version": "0.1.5",
+        "license": "MIT",
+        "url": "https://github.com/bancek/rust-http-range.git",
+        "local": false
+      },
+      {
+        "name": "ico",
+        "version": "0.4.0",
+        "license": "MIT",
+        "url": "https://github.com/mdsteele/rust-ico",
+        "local": false
+      },
+      {
+        "name": "icu_collections",
+        "version": "2.1.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_locale_core",
+        "version": "2.1.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_normalizer",
+        "version": "2.1.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_normalizer_data",
+        "version": "2.1.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_properties",
+        "version": "2.1.2",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_properties_data",
+        "version": "2.1.2",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "icu_provider",
+        "version": "2.1.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "ident_case",
+        "version": "1.0.1",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/TedDriggs/ident_case",
+        "local": false
+      },
+      {
+        "name": "idna",
+        "version": "1.1.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/rust-url/",
+        "local": false
+      },
+      {
+        "name": "idna_adapter",
+        "version": "1.2.1",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/hsivonen/idna_adapter",
+        "local": false
+      },
+      {
+        "name": "ignore",
+        "version": "0.4.25",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore",
+        "local": false
+      },
+      {
+        "name": "image",
+        "version": "0.24.9",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/image-rs/image",
+        "local": false
+      },
+      {
+        "name": "indexmap",
+        "version": "1.9.3",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/bluss/indexmap",
+        "local": false
+      },
+      {
+        "name": "indexmap",
+        "version": "2.13.0",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/indexmap-rs/indexmap",
+        "local": false
+      },
+      {
+        "name": "infer",
+        "version": "0.13.0",
+        "license": "MIT",
+        "url": "https://github.com/bojand/infer",
+        "local": false
+      },
+      {
+        "name": "instant",
+        "version": "0.1.13",
+        "license": "BSD-3-Clause",
+        "url": "https://github.com/sebcrozet/instant",
+        "local": false
+      },
+      {
+        "name": "itoa",
+        "version": "0.4.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/itoa",
+        "local": false
+      },
+      {
+        "name": "itoa",
+        "version": "1.0.17",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/itoa",
+        "local": false
+      },
+      {
+        "name": "json-patch",
+        "version": "2.0.0",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/idubrov/json-patch",
+        "local": false
+      },
+      {
+        "name": "jsonptr",
+        "version": "0.4.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/chanced/jsonptr",
+        "local": false
+      },
+      {
+        "name": "kuchikiki",
+        "version": "0.8.2",
+        "license": "MIT",
+        "url": "https://github.com/brave/kuchikiki",
+        "local": false
+      },
+      {
+        "name": "lazy_static",
+        "version": "1.5.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang-nursery/lazy-static.rs",
+        "local": false
+      },
+      {
+        "name": "libc",
+        "version": "0.2.180",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/libc",
+        "local": false
+      },
+      {
+        "name": "litemap",
+        "version": "0.8.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "lock_api",
+        "version": "0.4.14",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/Amanieu/parking_lot",
+        "local": false
+      },
+      {
+        "name": "log",
+        "version": "0.4.29",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/log",
+        "local": false
+      },
+      {
+        "name": "mac",
+        "version": "0.1.1",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/reem/rust-mac.git",
+        "local": false
+      },
+      {
+        "name": "markup5ever",
+        "version": "0.11.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/html5ever",
+        "local": false
+      },
+      {
+        "name": "matches",
+        "version": "0.1.10",
+        "license": "MIT",
+        "url": "https://github.com/SimonSapin/rust-std-candidates",
+        "local": false
+      },
+      {
+        "name": "memchr",
+        "version": "2.7.6",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/memchr",
+        "local": false
+      },
+      {
+        "name": "miniz_oxide",
+        "version": "0.8.9",
+        "license": "MIT OR Zlib OR Apache-2.0",
+        "url": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
+        "local": false
+      },
+      {
+        "name": "new_debug_unreachable",
+        "version": "1.0.6",
+        "license": "MIT",
+        "url": "https://github.com/mbrubeck/rust-debug-unreachable",
+        "local": false
+      },
+      {
+        "name": "nodrop",
+        "version": "0.1.14",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/bluss/arrayvec",
+        "local": false
+      },
+      {
+        "name": "num-conv",
+        "version": "0.1.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/jhpratt/num-conv",
+        "local": false
+      },
+      {
+        "name": "num-traits",
+        "version": "0.2.19",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-num/num-traits",
+        "local": false
+      },
+      {
+        "name": "once_cell",
+        "version": "1.21.3",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/matklad/once_cell",
+        "local": false
+      },
+      {
+        "name": "open",
+        "version": "3.2.0",
+        "license": "MIT",
+        "url": "https://github.com/Byron/open-rs",
+        "local": false
+      },
+      {
+        "name": "os_info",
+        "version": "3.14.0",
+        "license": "MIT",
+        "url": "https://github.com/stanislav-tkach/os_info",
+        "local": false
+      },
+      {
+        "name": "parking_lot",
+        "version": "0.12.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/Amanieu/parking_lot",
+        "local": false
+      },
+      {
+        "name": "parking_lot_core",
+        "version": "0.9.12",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/Amanieu/parking_lot",
+        "local": false
+      },
+      {
+        "name": "percent-encoding",
+        "version": "2.3.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/rust-url/",
+        "local": false
+      },
+      {
+        "name": "phf",
+        "version": "0.10.1",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf",
+        "version": "0.11.3",
+        "license": "MIT",
+        "url": "https://github.com/rust-phf/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf",
+        "version": "0.8.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_codegen",
+        "version": "0.10.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_codegen",
+        "version": "0.8.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_generator",
+        "version": "0.10.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_generator",
+        "version": "0.11.3",
+        "license": "MIT",
+        "url": "https://github.com/rust-phf/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_generator",
+        "version": "0.8.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_macros",
+        "version": "0.11.3",
+        "license": "MIT",
+        "url": "https://github.com/rust-phf/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_macros",
+        "version": "0.8.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_shared",
+        "version": "0.10.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_shared",
+        "version": "0.11.3",
+        "license": "MIT",
+        "url": "https://github.com/rust-phf/rust-phf",
+        "local": false
+      },
+      {
+        "name": "phf_shared",
+        "version": "0.8.0",
+        "license": "MIT",
+        "url": "https://github.com/sfackler/rust-phf",
+        "local": false
+      },
+      {
+        "name": "pin-project-lite",
+        "version": "0.2.16",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/taiki-e/pin-project-lite",
+        "local": false
+      },
+      {
+        "name": "pin-utils",
+        "version": "0.1.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang-nursery/pin-utils",
+        "local": false
+      },
+      {
+        "name": "png",
+        "version": "0.17.16",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/image-rs/image-png",
+        "local": false
+      },
+      {
+        "name": "potential_utf",
+        "version": "0.1.4",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "powerfmt",
+        "version": "0.2.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/jhpratt/powerfmt",
+        "local": false
+      },
+      {
+        "name": "ppv-lite86",
+        "version": "0.2.21",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/cryptocorrosion/cryptocorrosion",
+        "local": false
+      },
+      {
+        "name": "precomputed-hash",
+        "version": "0.1.1",
+        "license": "MIT",
+        "url": "https://github.com/emilio/precomputed-hash",
+        "local": false
+      },
+      {
+        "name": "proc-macro-hack",
+        "version": "0.5.20+deprecated",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/proc-macro-hack",
+        "local": false
+      },
+      {
+        "name": "proc-macro2",
+        "version": "1.0.105",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/proc-macro2",
+        "local": false
+      },
+      {
+        "name": "quote",
+        "version": "1.0.43",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/quote",
+        "local": false
+      },
+      {
+        "name": "rand",
+        "version": "0.7.3",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand",
+        "version": "0.8.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand_chacha",
+        "version": "0.2.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand_chacha",
+        "version": "0.3.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand_core",
+        "version": "0.5.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand_core",
+        "version": "0.6.4",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "rand_pcg",
+        "version": "0.2.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-random/rand",
+        "local": false
+      },
+      {
+        "name": "raw-window-handle",
+        "version": "0.5.2",
+        "license": "MIT OR Apache-2.0 OR Zlib",
+        "url": "https://github.com/rust-windowing/raw-window-handle",
+        "local": false
+      },
+      {
+        "name": "ref-cast",
+        "version": "1.0.25",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/ref-cast",
+        "local": false
+      },
+      {
+        "name": "ref-cast-impl",
+        "version": "1.0.25",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/ref-cast",
+        "local": false
+      },
+      {
+        "name": "regex",
+        "version": "1.12.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/regex",
+        "local": false
+      },
+      {
+        "name": "regex-automata",
+        "version": "0.4.13",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/regex",
+        "local": false
+      },
+      {
+        "name": "regex-syntax",
+        "version": "0.8.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/rust-lang/regex",
+        "local": false
+      },
+      {
+        "name": "rustc_version",
+        "version": "0.4.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/djc/rustc-version-rs",
+        "local": false
+      },
+      {
+        "name": "same-file",
+        "version": "1.0.6",
+        "license": "Unlicense/MIT",
+        "url": "https://github.com/BurntSushi/same-file",
+        "local": false
+      },
+      {
+        "name": "schemars",
+        "version": "0.9.0",
+        "license": "MIT",
+        "url": "https://github.com/GREsau/schemars",
+        "local": false
+      },
+      {
+        "name": "schemars",
+        "version": "1.2.0",
+        "license": "MIT",
+        "url": "https://github.com/GREsau/schemars",
+        "local": false
+      },
+      {
+        "name": "scopeguard",
+        "version": "1.2.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/bluss/scopeguard",
+        "local": false
+      },
+      {
+        "name": "selectors",
+        "version": "0.22.0",
+        "license": "MPL-2.0",
+        "url": "https://github.com/servo/servo",
+        "local": false
+      },
+      {
+        "name": "semver",
+        "version": "1.0.27",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/semver",
+        "local": false
+      },
+      {
+        "name": "serde_core",
+        "version": "1.0.228",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/serde-rs/serde",
+        "local": false
+      },
+      {
+        "name": "serde_derive",
+        "version": "1.0.228",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/serde-rs/serde",
+        "local": false
+      },
+      {
+        "name": "serde_repr",
+        "version": "0.1.20",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/serde-repr",
+        "local": false
+      },
+      {
+        "name": "serde_spanned",
+        "version": "0.6.9",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "serde_with",
+        "version": "3.16.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/jonasbb/serde_with/",
+        "local": false
+      },
+      {
+        "name": "serde_with_macros",
+        "version": "3.16.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/jonasbb/serde_with/",
+        "local": false
+      },
+      {
+        "name": "serialize-to-javascript",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/chippers/serialize-to-javascript",
+        "local": false
+      },
+      {
+        "name": "serialize-to-javascript-impl",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/chippers/serialize-to-javascript",
+        "local": false
+      },
+      {
+        "name": "servo_arc",
+        "version": "0.1.1",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/servo/servo",
+        "local": false
+      },
+      {
+        "name": "sha2",
+        "version": "0.10.9",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/RustCrypto/hashes",
+        "local": false
+      },
+      {
+        "name": "shlex",
+        "version": "1.3.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/comex/rust-shlex",
+        "local": false
+      },
+      {
+        "name": "simd-adler32",
+        "version": "0.3.8",
+        "license": "MIT",
+        "url": "https://github.com/mcountryman/simd-adler32",
+        "local": false
+      },
+      {
+        "name": "siphasher",
+        "version": "0.3.11",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/jedisct1/rust-siphash",
+        "local": false
+      },
+      {
+        "name": "siphasher",
+        "version": "1.0.1",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/jedisct1/rust-siphash",
+        "local": false
+      },
+      {
+        "name": "slab",
+        "version": "0.4.11",
+        "license": "MIT",
+        "url": "https://github.com/tokio-rs/slab",
+        "local": false
+      },
+      {
+        "name": "smallvec",
+        "version": "1.15.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/rust-smallvec",
+        "local": false
+      },
+      {
+        "name": "stable_deref_trait",
+        "version": "1.2.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/storyyeller/stable_deref_trait",
+        "local": false
+      },
+      {
+        "name": "state",
+        "version": "0.5.3",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/SergioBenitez/state",
+        "local": false
+      },
+      {
+        "name": "string_cache",
+        "version": "0.8.9",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/string-cache",
+        "local": false
+      },
+      {
+        "name": "string_cache_codegen",
+        "version": "0.5.4",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/string-cache",
+        "local": false
+      },
+      {
+        "name": "strsim",
+        "version": "0.11.1",
+        "license": "MIT",
+        "url": "https://github.com/rapidfuzz/strsim-rs",
+        "local": false
+      },
+      {
+        "name": "syn",
+        "version": "1.0.109",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/syn",
+        "local": false
+      },
+      {
+        "name": "syn",
+        "version": "2.0.114",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/syn",
+        "local": false
+      },
+      {
+        "name": "synstructure",
+        "version": "0.13.2",
+        "license": "MIT",
+        "url": "https://github.com/mystor/synstructure",
+        "local": false
+      },
+      {
+        "name": "sys-locale",
+        "version": "0.3.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/1Password/sys-locale",
+        "local": false
+      },
+      {
+        "name": "tao",
+        "version": "0.16.10",
+        "license": "Apache-2.0",
+        "url": "https://github.com/tauri-apps/tao",
+        "local": false
+      },
+      {
+        "name": "tar",
+        "version": "0.4.44",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/alexcrichton/tar-rs",
+        "local": false
+      },
+      {
+        "name": "tauri-codegen",
+        "version": "1.4.6",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri/tree/dev/core/tauri-codegen",
+        "local": false
+      },
+      {
+        "name": "tauri-macros",
+        "version": "1.4.7",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "local": false
+      },
+      {
+        "name": "tauri-runtime",
+        "version": "0.14.6",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "local": false
+      },
+      {
+        "name": "tauri-runtime-wry",
+        "version": "0.14.11",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "local": false
+      },
+      {
+        "name": "tauri-utils",
+        "version": "1.6.2",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "local": false
+      },
+      {
+        "name": "tauri-winres",
+        "version": "0.1.1",
+        "license": "MIT",
+        "url": "https://github.com/tauri-apps/winres",
+        "local": false
+      },
+      {
+        "name": "tempfile",
+        "version": "3.24.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/Stebalien/tempfile",
+        "local": false
+      },
+      {
+        "name": "tendril",
+        "version": "0.4.3",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/servo/tendril",
+        "local": false
+      },
+      {
+        "name": "thin-slice",
+        "version": "0.1.1",
+        "license": "MPL-2.0",
+        "url": "https://github.com/heycam/thin-slice",
+        "local": false
+      },
+      {
+        "name": "thiserror-impl",
+        "version": "1.0.69",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/dtolnay/thiserror",
+        "local": false
+      },
+      {
+        "name": "time",
+        "version": "0.3.45",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/time-rs/time",
+        "local": false
+      },
+      {
+        "name": "time-core",
+        "version": "0.1.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/time-rs/time",
+        "local": false
+      },
+      {
+        "name": "time-macros",
+        "version": "0.2.25",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/time-rs/time",
+        "local": false
+      },
+      {
+        "name": "tinystr",
+        "version": "0.8.2",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "tokio",
+        "version": "1.49.0",
+        "license": "MIT",
+        "url": "https://github.com/tokio-rs/tokio",
+        "local": false
+      },
+      {
+        "name": "toml",
+        "version": "0.7.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "toml",
+        "version": "0.8.23",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "toml_datetime",
+        "version": "0.6.11",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "toml_edit",
+        "version": "0.19.15",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "toml_edit",
+        "version": "0.22.27",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "toml_write",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/toml-rs/toml",
+        "local": false
+      },
+      {
+        "name": "typenum",
+        "version": "1.19.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/paholg/typenum",
+        "local": false
+      },
+      {
+        "name": "unicode-ident",
+        "version": "1.0.22",
+        "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+        "url": "https://github.com/dtolnay/unicode-ident",
+        "local": false
+      },
+      {
+        "name": "unicode-segmentation",
+        "version": "1.12.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/unicode-rs/unicode-segmentation",
+        "local": false
+      },
+      {
+        "name": "url",
+        "version": "2.5.8",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/servo/rust-url",
+        "local": false
+      },
+      {
+        "name": "utf-8",
+        "version": "0.7.6",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/SimonSapin/rust-utf8",
+        "local": false
+      },
+      {
+        "name": "utf8_iter",
+        "version": "1.0.4",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/hsivonen/utf8_iter",
+        "local": false
+      },
+      {
+        "name": "uuid",
+        "version": "1.19.0",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/uuid-rs/uuid",
+        "local": false
+      },
+      {
+        "name": "version_check",
+        "version": "0.9.5",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/SergioBenitez/version_check",
+        "local": false
+      },
+      {
+        "name": "vswhom",
+        "version": "0.1.0",
+        "license": "MIT",
+        "url": "https://github.com/nabijaczleweli/vswhom.rs",
+        "local": false
+      },
+      {
+        "name": "vswhom-sys",
+        "version": "0.1.3",
+        "license": "MIT",
+        "url": "https://github.com/nabijaczleweli/vswhom-sys.rs",
+        "local": false
+      },
+      {
+        "name": "walkdir",
+        "version": "2.5.0",
+        "license": "Unlicense/MIT",
+        "url": "https://github.com/BurntSushi/walkdir",
+        "local": false
+      },
+      {
+        "name": "webview2-com",
+        "version": "0.19.1",
+        "license": "MIT",
+        "url": "https://github.com/wravery/webview2-rs",
+        "local": false
+      },
+      {
+        "name": "webview2-com-macros",
+        "version": "0.6.0",
+        "license": "MIT",
+        "url": "https://github.com/wravery/webview2-rs",
+        "local": false
+      },
+      {
+        "name": "webview2-com-sys",
+        "version": "0.19.0",
+        "license": "MIT",
+        "url": "https://github.com/wravery/webview2-rs",
+        "local": false
+      },
+      {
+        "name": "widestring",
+        "version": "1.2.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/VoidStarKat/widestring-rs",
+        "local": false
+      },
+      {
+        "name": "winapi",
+        "version": "0.3.9",
+        "license": "MIT/Apache-2.0",
+        "url": "https://github.com/retep998/winapi-rs",
+        "local": false
+      },
+      {
+        "name": "winapi-util",
+        "version": "0.1.11",
+        "license": "Unlicense OR MIT",
+        "url": "https://github.com/BurntSushi/winapi-util",
+        "local": false
+      },
+      {
+        "name": "windows",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows_x86_64_msvc",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows_x86_64_msvc",
+        "version": "0.42.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows_x86_64_msvc",
+        "version": "0.48.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows_x86_64_msvc",
+        "version": "0.52.6",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-bindgen",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-core",
+        "version": "0.54.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-implement",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-link",
+        "version": "0.2.1",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-metadata",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-result",
+        "version": "0.1.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.42.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.45.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.48.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-sys",
+        "version": "0.61.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-targets",
+        "version": "0.42.2",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-targets",
+        "version": "0.48.5",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-targets",
+        "version": "0.52.6",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-tokens",
+        "version": "0.39.0",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "windows-version",
+        "version": "0.1.7",
+        "license": "MIT OR Apache-2.0",
+        "url": "https://github.com/microsoft/windows-rs",
+        "local": false
+      },
+      {
+        "name": "winnow",
+        "version": "0.5.40",
+        "license": "MIT",
+        "url": "https://github.com/winnow-rs/winnow",
+        "local": false
+      },
+      {
+        "name": "winnow",
+        "version": "0.7.14",
+        "license": "MIT",
+        "url": "https://github.com/winnow-rs/winnow",
+        "local": false
+      },
+      {
+        "name": "winreg",
+        "version": "0.52.0",
+        "license": "MIT",
+        "url": "https://github.com/gentoo90/winreg-rs",
+        "local": false
+      },
+      {
+        "name": "writeable",
+        "version": "0.6.2",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "wry",
+        "version": "0.24.11",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/wry",
+        "local": false
+      },
+      {
+        "name": "yoke",
+        "version": "0.8.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "yoke-derive",
+        "version": "0.8.1",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zerocopy",
+        "version": "0.8.33",
+        "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
+        "url": "https://github.com/google/zerocopy",
+        "local": false
+      },
+      {
+        "name": "zerofrom",
+        "version": "0.1.6",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zerofrom-derive",
+        "version": "0.1.6",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zerotrie",
+        "version": "0.2.3",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zerovec",
+        "version": "0.11.5",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zerovec-derive",
+        "version": "0.11.2",
+        "license": "Unicode-3.0",
+        "url": "https://github.com/unicode-org/icu4x",
+        "local": false
+      },
+      {
+        "name": "zmij",
+        "version": "1.0.16",
+        "license": "MIT",
+        "url": "https://github.com/dtolnay/zmij",
+        "local": false
+      }
+    ]
+  },
+  "npm": {
+    "direct": [
+      {
+        "name": "@tauri-apps/api",
+        "version": "1.6.0",
+        "license": "Apache-2.0 OR MIT",
+        "url": "https://github.com/tauri-apps/tauri",
+        "optional": false
+      },
+      {
+        "name": "next",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": "https://nextjs.org",
+        "optional": false
+      },
+      {
+        "name": "react",
+        "version": "18.2.0",
+        "license": "MIT",
+        "url": "https://github.com/facebook/react",
+        "optional": false
+      },
+      {
+        "name": "react-dom",
+        "version": "18.2.0",
+        "license": "MIT",
+        "url": "https://github.com/facebook/react",
+        "optional": false
+      }
+    ],
+    "transitive": [
+      {
+        "name": "@emnapi/runtime",
+        "version": "1.8.1",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/colour",
+        "version": "1.0.0",
+        "license": "MIT",
+        "url": "https://github.com/lovell/colour",
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-darwin-arm64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-darwin-x64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-darwin-arm64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-darwin-x64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-arm",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-arm64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-ppc64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-riscv64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-s390x",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linux-x64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linuxmusl-arm64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-libvips-linuxmusl-x64",
+        "version": "1.2.4",
+        "license": "LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-arm",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-arm64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-ppc64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-riscv64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-s390x",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linux-x64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linuxmusl-arm64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-linuxmusl-x64",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-wasm32",
+        "version": "0.34.5",
+        "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-win32-arm64",
+        "version": "0.34.5",
+        "license": "Apache-2.0 AND LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-win32-ia32",
+        "version": "0.34.5",
+        "license": "Apache-2.0 AND LGPL-3.0-or-later",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@img/sharp-win32-x64",
+        "version": "0.34.5",
+        "license": "Apache-2.0 AND LGPL-3.0-or-later",
+        "url": "https://github.com/lovell/sharp",
+        "optional": true
+      },
+      {
+        "name": "@next/env",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": "https://github.com/vercel/next.js",
+        "optional": false
+      },
+      {
+        "name": "@next/swc-darwin-arm64",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-darwin-x64",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-linux-arm64-gnu",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-linux-arm64-musl",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-linux-x64-gnu",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-linux-x64-musl",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-win32-arm64-msvc",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "@next/swc-win32-x64-msvc",
+        "version": "16.1.4",
+        "license": "MIT",
+        "url": "https://github.com/vercel/next.js",
+        "optional": true
+      },
+      {
+        "name": "@swc/helpers",
+        "version": "0.5.15",
+        "license": "Apache-2.0",
+        "url": "https://github.com/swc-project/swc",
+        "optional": false
+      },
+      {
+        "name": "baseline-browser-mapping",
+        "version": "2.9.17",
+        "license": "Apache-2.0",
+        "url": "https://github.com/web-platform-dx/baseline-browser-mapping",
+        "optional": false
+      },
+      {
+        "name": "caniuse-lite",
+        "version": "1.0.30001765",
+        "license": "CC-BY-4.0",
+        "url": null,
+        "optional": false
+      },
+      {
+        "name": "client-only",
+        "version": "0.0.1",
+        "license": "MIT",
+        "url": "https://reactjs.org/",
+        "optional": false
+      },
+      {
+        "name": "detect-libc",
+        "version": "2.1.2",
+        "license": "Apache-2.0",
+        "url": null,
+        "optional": true
+      },
+      {
+        "name": "js-tokens",
+        "version": "4.0.0",
+        "license": "MIT",
+        "url": null,
+        "optional": false
+      },
+      {
+        "name": "loose-envify",
+        "version": "1.4.0",
+        "license": "MIT",
+        "url": "https://github.com/zertosh/loose-envify",
+        "optional": false
+      },
+      {
+        "name": "nanoid",
+        "version": "3.3.11",
+        "license": "MIT",
+        "url": null,
+        "optional": false
+      },
+      {
+        "name": "picocolors",
+        "version": "1.1.1",
+        "license": "ISC",
+        "url": null,
+        "optional": false
+      },
+      {
+        "name": "postcss",
+        "version": "8.4.31",
+        "license": "MIT",
+        "url": "https://postcss.org/",
+        "optional": false
+      },
+      {
+        "name": "scheduler",
+        "version": "0.23.2",
+        "license": "MIT",
+        "url": "https://github.com/facebook/react",
+        "optional": false
+      },
+      {
+        "name": "semver",
+        "version": "7.7.3",
+        "license": "ISC",
+        "url": "https://github.com/npm/node-semver",
+        "optional": true
+      },
+      {
+        "name": "sharp",
+        "version": "0.34.5",
+        "license": "Apache-2.0",
+        "url": "https://sharp.pixelplumbing.com",
+        "optional": true
+      },
+      {
+        "name": "source-map-js",
+        "version": "1.2.1",
+        "license": "BSD-3-Clause",
+        "url": "https://github.com/7rulnik/source-map-js",
+        "optional": false
+      },
+      {
+        "name": "styled-jsx",
+        "version": "5.1.6",
+        "license": "MIT",
+        "url": null,
+        "optional": false
+      },
+      {
+        "name": "tslib",
+        "version": "2.8.1",
+        "license": "0BSD",
+        "url": "https://github.com/Microsoft/tslib",
+        "optional": false
+      }
+    ]
+  },
+  "fonts": [
+    {
+      "name": "Cormorant Garamond",
+      "usedFor": "Headings, hero title, section titles, button labels",
+      "license": "SIL Open Font License, Version 1.1",
+      "licenseFile": "OFL-CormorantGaramond.txt",
+      "files": "CormorantGaramond.ttf, CormorantGaramond-latin.woff2"
+    },
+    {
+      "name": "Inter",
+      "usedFor": "Body text, navigation, tables, labels",
+      "license": "SIL Open Font License, Version 1.1",
+      "licenseFile": "OFL-Inter.txt",
+      "files": "Inter.ttf, Inter-latin.woff2"
+    }
+  ],
+  "artwork": {
+    "statement": "All thirteen are public-domain works reproduced from Wikimedia Commons.",
+    "works": [
+      {
+        "file": "adam.jpg",
+        "artist": "Michelangelo",
+        "title": "The Creation of Adam",
+        "date": "c. 1512"
+      },
+      {
+        "file": "ambassadors.jpg",
+        "artist": "Hans Holbein the Younger",
+        "title": "The Ambassadors",
+        "date": "1533"
+      },
+      {
+        "file": "athens.jpg",
+        "artist": "Raphael",
+        "title": "The School of Athens",
+        "date": "1509–11"
+      },
+      {
+        "file": "babel.jpg",
+        "artist": "Pieter Bruegel the Elder",
+        "title": "The Tower of Babel",
+        "date": "1563"
+      },
+      {
+        "file": "ermine.jpg",
+        "artist": "Leonardo da Vinci",
+        "title": "Lady with an Ermine",
+        "date": "c. 1490"
+      },
+      {
+        "file": "hunters.jpg",
+        "artist": "Pieter Bruegel the Elder",
+        "title": "The Hunters in the Snow",
+        "date": "1565"
+      },
+      {
+        "file": "idealcity.jpg",
+        "artist": "Attributed to the circle of Piero della Francesca",
+        "title": "The Ideal City",
+        "date": "c. 1480–90"
+      },
+      {
+        "file": "jerome.jpg",
+        "artist": "Antonello da Messina",
+        "title": "St Jerome in His Study",
+        "date": "c. 1475"
+      },
+      {
+        "file": "monalisa.jpg",
+        "artist": "Leonardo da Vinci",
+        "title": "Mona Lisa",
+        "date": "c. 1503–19"
+      },
+      {
+        "file": "rocks.jpg",
+        "artist": "Leonardo da Vinci",
+        "title": "Virgin of the Rocks (Louvre version)",
+        "date": "c. 1483–86"
+      },
+      {
+        "file": "tempest.jpg",
+        "artist": "Giorgione",
+        "title": "The Tempest",
+        "date": "c. 1508"
+      },
+      {
+        "file": "venus.jpg",
+        "artist": "Sandro Botticelli",
+        "title": "The Birth of Venus",
+        "date": "c. 1485"
+      },
+      {
+        "file": "vitruvian.jpg",
+        "artist": "Leonardo da Vinci",
+        "title": "Vitruvian Man",
+        "date": "c. 1490"
+      }
+    ]
+  },
+  "android": {
+    "source": "android/app/src/main/assets/about/libraries.json",
+    "libraries": [
+      {
+        "name": "Activity",
+        "id": "androidx.activity:activity",
+        "version": "1.8.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Activity Kotlin Extensions",
+        "id": "androidx.activity:activity-ktx",
+        "version": "1.8.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android App Startup Runtime",
+        "id": "androidx.startup:startup-runtime",
+        "version": "1.1.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android AppCompat Library",
+        "id": "androidx.appcompat:appcompat",
+        "version": "1.6.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Arch-Common",
+        "id": "androidx.arch.core:core-common",
+        "version": "2.2.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Arch-Runtime",
+        "id": "androidx.arch.core:core-runtime",
+        "version": "2.2.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android ConstraintLayout",
+        "id": "androidx.constraintlayout:constraintlayout",
+        "version": "2.1.4",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android ConstraintLayout Core",
+        "id": "androidx.constraintlayout:constraintlayout-core",
+        "version": "1.0.4",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Emoji2 Compat",
+        "id": "androidx.emoji2:emoji2",
+        "version": "1.2.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Emoji2 Compat view helpers",
+        "id": "androidx.emoji2:emoji2-views-helper",
+        "version": "1.2.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Preferences KTX",
+        "id": "androidx.preference:preference-ktx",
+        "version": "1.2.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Resource Inspection - Annotations",
+        "id": "androidx.resourceinspection:resourceinspection-annotation",
+        "version": "1.0.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Resources Library",
+        "id": "androidx.appcompat:appcompat-resources",
+        "version": "1.6.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support AnimatedVectorDrawable",
+        "id": "androidx.vectordrawable:vectordrawable-animated",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support CardView v7",
+        "id": "androidx.cardview:cardview",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support DynamicAnimation",
+        "id": "androidx.dynamicanimation:dynamicanimation",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Annotations",
+        "id": "androidx.annotation:annotation",
+        "version": "1.6.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Annotations",
+        "id": "androidx.annotation:annotation-jvm",
+        "version": "1.6.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library collections",
+        "id": "androidx.collection:collection",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Coordinator Layout",
+        "id": "androidx.coordinatorlayout:coordinatorlayout",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library core utils",
+        "id": "androidx.legacy:legacy-support-core-utils",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Cursor Adapter",
+        "id": "androidx.cursoradapter:cursoradapter",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Custom View",
+        "id": "androidx.customview:customview",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Document File",
+        "id": "androidx.documentfile:documentfile",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Drawer Layout",
+        "id": "androidx.drawerlayout:drawerlayout",
+        "version": "1.1.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library fragment",
+        "id": "androidx.fragment:fragment",
+        "version": "1.3.6",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Interpolators",
+        "id": "androidx.interpolator:interpolator",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library loader",
+        "id": "androidx.loader:loader",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Local Broadcast Manager",
+        "id": "androidx.localbroadcastmanager:localbroadcastmanager",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Print",
+        "id": "androidx.print:print",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library Sliding Pane Layout",
+        "id": "androidx.slidingpanelayout:slidingpanelayout",
+        "version": "1.2.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support Library View Pager",
+        "id": "androidx.viewpager:viewpager",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support RecyclerView v7",
+        "id": "androidx.recyclerview:recyclerview",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Support VectorDrawable",
+        "id": "androidx.vectordrawable:vectordrawable",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Tracing",
+        "id": "androidx.tracing:tracing",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Android Transition Support Library",
+        "id": "androidx.transition:transition",
+        "version": "1.4.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "AndroidX Futures",
+        "id": "androidx.concurrent:concurrent-futures",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "AndroidX Preference",
+        "id": "androidx.preference:preference",
+        "version": "1.2.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "AndroidX Widget ViewPager2",
+        "id": "androidx.viewpager2:viewpager2",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "androidx.profileinstaller:profileinstaller",
+        "id": "androidx.profileinstaller:profileinstaller",
+        "version": "1.3.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Collections Kotlin Extensions",
+        "id": "androidx.collection:collection-ktx",
+        "version": "1.1.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Core",
+        "id": "androidx.core:core",
+        "version": "1.12.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Core Kotlin Extensions",
+        "id": "androidx.core:core-ktx",
+        "version": "1.12.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "error-prone annotations",
+        "id": "com.google.errorprone:error_prone_annotations",
+        "version": "2.15.0",
+        "license": "Apache 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Experimental annotation",
+        "id": "androidx.annotation:annotation-experimental",
+        "version": "1.3.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Fragment Kotlin Extensions",
+        "id": "androidx.fragment:fragment-ktx",
+        "version": "1.3.6",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Guava ListenableFuture only",
+        "id": "com.google.guava:listenablefuture",
+        "version": "1.0",
+        "license": "not stated",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "JetBrains Java Annotations",
+        "id": "org.jetbrains:annotations",
+        "version": "23.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Jetpack WindowManager Library",
+        "id": "androidx.window:window",
+        "version": "1.0.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Kotlin Libraries bill-of-materials",
+        "id": "org.jetbrains.kotlin:kotlin-bom",
+        "version": "1.8.22",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Kotlin Stdlib",
+        "id": "org.jetbrains.kotlin:kotlin-stdlib",
+        "version": "1.9.22",
+        "license": "The Apache License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Kotlin Stdlib Common",
+        "id": "org.jetbrains.kotlin:kotlin-stdlib-common",
+        "version": "1.9.22",
+        "license": "The Apache License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Kotlin Stdlib Jdk7",
+        "id": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+        "version": "1.8.22",
+        "license": "The Apache License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Kotlin Stdlib Jdk8",
+        "id": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+        "version": "1.8.22",
+        "license": "The Apache License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "kotlinx-coroutines-android",
+        "id": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+        "version": "1.7.3",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "kotlinx-coroutines-bom",
+        "id": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
+        "version": "1.7.3",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "kotlinx-coroutines-core",
+        "id": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+        "version": "1.7.3",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "kotlinx-coroutines-core",
+        "id": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+        "version": "1.7.3",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle Kotlin Extensions",
+        "id": "androidx.lifecycle:lifecycle-runtime-ktx",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle LiveData",
+        "id": "androidx.lifecycle:lifecycle-livedata",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle LiveData Core",
+        "id": "androidx.lifecycle:lifecycle-livedata-core",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle Process",
+        "id": "androidx.lifecycle:lifecycle-process",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle Runtime",
+        "id": "androidx.lifecycle:lifecycle-runtime",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle ViewModel",
+        "id": "androidx.lifecycle:lifecycle-viewmodel",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle ViewModel Kotlin Extensions",
+        "id": "androidx.lifecycle:lifecycle-viewmodel-ktx",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle ViewModel with SavedState",
+        "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Lifecycle-Common",
+        "id": "androidx.lifecycle:lifecycle-common",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "LiveData Core Kotlin Extensions",
+        "id": "androidx.lifecycle:lifecycle-livedata-core-ktx",
+        "version": "2.7.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Material Components for Android",
+        "id": "com.google.android.material:material",
+        "version": "1.11.0",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "Saved State",
+        "id": "androidx.savedstate:savedstate",
+        "version": "1.2.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "SavedState Kotlin Extensions",
+        "id": "androidx.savedstate:savedstate-ktx",
+        "version": "1.2.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "SonarPen SDK",
+        "id": "libs/sonarpen-sdk/libs/sonarpen.aar",
+        "version": "",
+        "license": "licence not stated in the SDK",
+        "url": null,
+        "bundled": true
+      },
+      {
+        "name": "VersionedParcelable",
+        "id": "androidx.versionedparcelable:versionedparcelable",
+        "version": "1.1.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      },
+      {
+        "name": "viewbinding",
+        "id": "androidx.databinding:viewbinding",
+        "version": "8.2.1",
+        "license": "The Apache Software License, Version 2.0",
+        "url": null,
+        "bundled": false
+      }
+    ]
+  }
+}

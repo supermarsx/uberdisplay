@@ -1,42 +1,122 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+
+export type ToastTone = "info" | "success" | "error";
 
 export type ToastState =
   | {
       message: string;
-      type?: "info" | "success" | "error";
+      type?: ToastTone;
     }
   | null;
+
+type ToastItem = { id: number; message: string; tone: ToastTone };
+
+type PushToast = (message: string, type?: ToastTone) => void;
+
+const ToastContext = createContext<PushToast | null>(null);
+
+const TONE_LABEL: Record<ToastTone, string> = {
+  info: "Notice",
+  success: "Done",
+  error: "Problem",
+};
+
+/** Holds the toast stack for the whole window. Errors stay longer and are announced at once. */
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const nextId = useRef(1);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timers.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timers.current.delete(id);
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const push = useCallback<PushToast>(
+    (message, type = "info") => {
+      const id = nextId.current++;
+      // Keep the stack short: the newest three.
+      setItems((prev) => [...prev.slice(-2), { id, message, tone: type }]);
+      timers.current.set(
+        id,
+        setTimeout(() => dismiss(id), type === "error" ? 6500 : 3800)
+      );
+    },
+    [dismiss]
+  );
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach((timer) => clearTimeout(timer));
+      pending.clear();
+    };
+  }, []);
+
+  return (
+    <ToastContext.Provider value={push}>
+      {children}
+      <div className="toast-stack" aria-label="Notifications">
+        {items.map((item) => (
+          <div
+            key={item.id}
+            className={`toast toast--${item.tone}`}
+            role={item.tone === "error" ? "alert" : "status"}
+          >
+            <span className="toast-dot" aria-hidden="true" />
+            <div className="toast-text">
+              <span className="toast-title">{TONE_LABEL[item.tone]}</span>
+              <span className="toast-body">{item.message}</span>
+            </div>
+            <button
+              className="toast-close"
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => dismiss(item.id)}
+            >
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+/** `const toast = useToast(); toast("Saved.", "success")` */
+export function useToast(): PushToast {
+  const push = useContext(ToastContext);
+  if (!push) {
+    throw new Error("useToast must be used inside ToastProvider");
+  }
+  return push;
+}
 
 type ToastProps = {
   toast: ToastState;
   onClear: () => void;
 };
 
+/**
+ * The earlier per-page API (`<Toast toast={toast} onClear={...} />`), kept so code written
+ * against it still works: it hands the message to the shared stack.
+ */
 export default function Toast({ toast, onClear }: ToastProps) {
+  const push = useContext(ToastContext);
   useEffect(() => {
-    if (!toast) {
+    if (!toast || !push) {
       return;
     }
-    const timeout = toast.type === "error" ? 6500 : 3800;
-    const timer = setTimeout(() => onClear(), timeout);
-    return () => clearTimeout(timer);
-  }, [toast, onClear]);
-
-  if (!toast) {
-    return null;
-  }
-
-  const tone = toast.type ?? "info";
-  return (
-    <div className="toast-stack" role="status" aria-live="polite">
-      <button className={`toast toast--${tone}`} type="button" onClick={onClear}>
-        <span className="toast-title">
-          {tone === "error" ? "Warning" : tone === "success" ? "Updated" : "Notice"}
-        </span>
-        <span className="toast-body">{toast.message}</span>
-      </button>
-    </div>
-  );
+    push(toast.message, toast.type ?? "info");
+    onClear();
+  }, [toast, push, onClear]);
+  return null;
 }

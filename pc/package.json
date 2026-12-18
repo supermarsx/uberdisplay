@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "third-party": "node scripts/third-party.mjs",
     "tauri": "tauri --config ./src-tauri/tauri.conf.json",
     "tauri:dev": "tauri dev --config ./src-tauri/tauri.conf.json",
     "tauri:build": "tauri build --config ./src-tauri/tauri.conf.json"

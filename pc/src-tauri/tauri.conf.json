@@ -1,21 +1,44 @@
 {
   "build": {
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "",
+    "beforeBuildCommand": "npm run build",
     "devPath": "http://localhost:3000",
-    "distDir": "../app/out"
+    "distDir": "../out"
   },
   "package": {
     "productName": "UberDisplay",
     "version": "0.1.0"
   },
   "tauri": {
+    "allowlist": {
+      "all": false,
+      "window": {
+        "all": false,
+        "startDragging": true,
+        "minimize": true,
+        "maximize": true,
+        "unmaximize": true,
+        "close": true
+      },
+      "os": {
+        "all": true
+      },
+      "shell": {
+        "all": false,
+        "open": "^https://(supermarsx\\.github\\.io/uberdisplay/[\\w./#?=&%-]*|github\\.com/supermarsx/uberdisplay(/[\\w./#?=&%-]*)?)$"
+      }
+    },
     "windows": [
       {
+        "label": "main",
         "title": "UberDisplay Host",
         "width": 1240,
         "height": 820,
-        "resizable": true
+        "minWidth": 720,
+        "minHeight": 480,
+        "center": true,
+        "resizable": true,
+        "decorations": false
       }
     ],
     "security": {

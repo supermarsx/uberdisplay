@@ -1,8 +1,11 @@
-import './globals.css';
+import "./globals.css";
+import AppShell from "./components/AppShell";
+import { themeInitScript } from "./lib/theme";
 
 export const metadata = {
-  title: 'UberDisplay Host',
-  description: 'UberDisplay PC host app shell.'
+  title: "UberDisplay Host",
+  description: "UberDisplay host: use an Android device as a second display for this PC.",
+  icons: { icon: "/mark.svg" },
 };
 
 export default function RootLayout({
@@ -11,12 +14,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    // The theme script sets data-theme before first paint, so the server markup differs there.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <link rel="preload" href="/fonts/CormorantGaramond-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
       <body>
-        <div className="background">
-          <div className="paper-veil" />
-          {children}
-        </div>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );
