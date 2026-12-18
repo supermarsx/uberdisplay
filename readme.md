@@ -37,7 +37,7 @@ Targeted by the spec:
 - Enhanced input modes, action menu, and diagnostics.
 
 ## Where to Start
-- Browse the [documentation source](https://supermarsx.github.io/uberdisplay/) · [docs source](docs/index.html) for the quick start, compatibility, troubleshooting, and build instructions.
+- Browse the [documentation](https://supermarsx.github.io/uberdisplay/) for the quick start, compatibility, troubleshooting, and build instructions. [Source](docs/index.html).
 - Read `spec.md` for system goals, protocol details, and architecture targets.
 - The Android app lives in `android/app/src/main/`.
 
