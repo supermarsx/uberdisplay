@@ -8,7 +8,7 @@
 
     <queries>
         <provider android:authorities="sonarpen.calibrate" />
-        <package android:name="sonarpen.calibrate" />
+        <package android:name="com.greenbulb.calibrate" />
     </queries>
 
     <application

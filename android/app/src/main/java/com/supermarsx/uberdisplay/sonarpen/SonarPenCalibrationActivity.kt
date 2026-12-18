@@ -62,14 +62,9 @@ class SonarPenCalibrationActivity : AppCompatActivity() {
         findViewById<Button>(R.id.sonarpenOpenCalibration).setOnClickListener {
             stopTest()
             try {
-                // startCalibrateApp() may open a marketplace. Only open the installed app,
-                // using the vendor's explicit calibration-screen entry point.
-                val calibrator = SonarPenUtilities(this)
-                if (calibrator.isCalibrateAppInstalled()) {
-                    calibrator.startCalibrateScreen()
-                } else {
-                    calibrationUnavailable()
-                }
+                // Open only the installed calibration app, never a marketplace fallback.
+                val launch = packageManager.getLaunchIntentForPackage("com.greenbulb.calibrate")
+                if (launch != null) startActivity(launch) else calibrationUnavailable()
             } catch (_: RuntimeException) {
                 calibrationUnavailable()
             } catch (_: LinkageError) {
@@ -192,6 +187,9 @@ class SonarPenCalibrationActivity : AppCompatActivity() {
         running = false
         generation++ // Discard callbacks queued by a previous test.
         pad.penSample = null
+        pad.setOnTouchListener(null)
+        pad.setOnKeyListener(null)
+        pad.parent?.requestDisallowInterceptTouchEvent(false)
         if (pen != null) {
             try {
                 pen.stop()
