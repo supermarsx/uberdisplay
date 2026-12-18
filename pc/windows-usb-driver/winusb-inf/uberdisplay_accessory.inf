@@ -1,0 +1,66 @@
+; uberdisplay_accessory.inf
+;
+; INF-ONLY (no binary) WinUSB install package for an Android device that has
+; ALREADY entered AOA accessory mode. Once the device re-enumerates as
+; 18D1:2D00 / 18D1:2D01, Windows has no inbox function driver for it; this INF
+; binds the inbox WinUSB.sys so the UberDisplay host can open the accessory's
+; bulk pipes from user mode through our own device interface GUID.
+;
+;   18D1:2D00  -> accessory (single interface, MI not required)
+;   18D1:2D01  -> accessory + ADB (composite); bind WinUSB to MI_00 only.
+;
+; This package ships NO .sys of its own -- WinUSB.sys is an inbox component
+; co-installed via the WINUSB.NT include/needs directives. It is signable as a
+; universal INF and passes `infverif /u`.
+;
+; UNVERIFIED: not installed or exercised against a real accessory device.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ProviderName%
+CatalogFile = uberdisplay_accessory.cat
+DriverVer   = 01/01/2026,1.0.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%MfgName% = Standard,NTamd64,NTarm64
+
+[Standard.NTamd64]
+%Desc_Accessory%    = WinUSB_Install, USB\VID_18D1&PID_2D00
+%Desc_AccessoryAdb% = WinUSB_Install, USB\VID_18D1&PID_2D01&MI_00
+
+[Standard.NTarm64]
+%Desc_Accessory%    = WinUSB_Install, USB\VID_18D1&PID_2D00
+%Desc_AccessoryAdb% = WinUSB_Install, USB\VID_18D1&PID_2D01&MI_00
+
+; -------------------------------------------------------------------------
+[WinUSB_Install.NT]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[WinUSB_Install.NT.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[WinUSB_Install.NT.HW]
+AddReg = WinUSB_AddReg_HW
+
+; Our own device interface GUID for the accessory so the host enumerates only
+; UberDisplay accessories, not every WinUSB device.
+; {7F3A1C41-2B6E-4E5A-9B2D-6C1E8A4D9F02}
+[WinUSB_AddReg_HW]
+HKR,,DeviceInterfaceGUIDs,0x00010000,"{7F3A1C41-2B6E-4E5A-9B2D-6C1E8A4D9F02}"
+
+[WinUSB_Install.NT.Wdf]
+KmdfService = WINUSB, WinUSB_Install_WdfSect
+
+[WinUSB_Install_WdfSect]
+KmdfLibraryVersion = 1.33
+
+[Strings]
+ProviderName       = "UberDisplay"
+MfgName            = "UberDisplay"
+Desc_Accessory     = "UberDisplay Accessory (AOA)"
+Desc_AccessoryAdb  = "UberDisplay Accessory (AOA + ADB)"

@@ -1,0 +1,109 @@
+; uberdisplay_usbflt.inf
+;
+; Extension INF that layers the UberDisplay USB lower filter onto an Android
+; device's existing device node WITHOUT replacing its function driver.
+;
+; Why an Extension INF (Class=Extension) rather than a primary-driver INF:
+;   The Android composite device is already bound to a function driver -- the
+;   inbox usbccgp, or on many Samsung devices the vendor's dg_ssudbus. A normal
+;   INF installed on that node would REPLACE the function driver association and
+;   break MTP/adb. An extension INF instead LAYERS on top of whatever base INF
+;   is in force: it only adds our service to the node's lower filters and
+;   installs the service binary. The lower filter then sits between the function
+;   driver (usbccgp OR dg_ssudbus) and the USB bus driver, which is exactly where
+;   it needs to be to issue endpoint-0 AOA vendor transfers. This is also the
+;   only form that passes `infverif /u` (universal / declarative) cleanly.
+;
+; MATCHING: extension INFs match the same hardware/compatible IDs as the base
+; devnode. The entries below cover Google's reference VID and Samsung's VID as
+; examples. Add one %DeviceDesc%=Filter_Install, USB\VID_xxxx&PID_yyyy line per
+; device you want to switch; the driver's own allow-list (registry) is the finer
+; gate.
+;
+; INF LAYOUT NOTE (verified with infverif /u, build 10.0.26100): the models are
+; decorated with BOTH architecture and a TargetOSVersion (10.0...18362), which
+; sets the package's minimum OS so the DIRID-13 and [*.Filters]/AddFilter
+; directives (which require Win10 1703 / 1903) validate. The install sections
+; themselves are decorated with architecture ONLY (.NT); infverif reads the
+; minimum-OS from the models decoration, not from the install-section name.
+;
+; THIS PACKAGE IS UNVERIFIED AT RUNTIME: it has not been installed or loaded.
+; The dg_ssudbus layering in particular is reasoned, not observed -- see README.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Extension
+ClassGuid   = {e2f84ce7-8efa-411c-aa69-97454ca4cb57}
+ExtensionId = {7F3A1C42-2B6E-4E5A-9B2D-6C1E8A4D9F03}
+Provider    = %ProviderName%
+CatalogFile = uberdisplay_usbflt.cat
+DriverVer   = 01/01/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir   = 13 ; driver store (package-relative)
+Filter_CopyFiles = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+uberdisplay_usbflt.sys = 1,,
+
+[Manufacturer]
+%MfgName% = Standard,NTamd64.10.0...18362,NTarm64.10.0...18362
+
+; ---- x64 models ---------------------------------------------------------
+[Standard.NTamd64.10.0...18362]
+%DeviceDesc% = Filter_Install, USB\VID_18D1&PID_4EE1 ; Google/AOSP MTP example
+%DeviceDesc% = Filter_Install, USB\VID_18D1&PID_4EE2 ; Google/AOSP MTP+adb
+%DeviceDesc% = Filter_Install, USB\VID_04E8&PID_6860 ; Samsung MTP (dg_ssudbus) example
+
+; ---- ARM64 models -------------------------------------------------------
+[Standard.NTarm64.10.0...18362]
+%DeviceDesc% = Filter_Install, USB\VID_18D1&PID_4EE1
+%DeviceDesc% = Filter_Install, USB\VID_18D1&PID_4EE2
+%DeviceDesc% = Filter_Install, USB\VID_04E8&PID_6860
+
+; -------------------------------------------------------------------------
+; Install section (architecture-only decoration, shared by both arches).
+[Filter_Install.NT]
+CopyFiles = Filter_CopyFiles
+
+[Filter_CopyFiles]
+uberdisplay_usbflt.sys
+
+; Modern extension-INF way to add a lower filter (replaces the older HKR
+; LowerFilters AddReg, which infverif flags for extension INFs).
+[Filter_Install.NT.Filters]
+AddFilter = uberdisplay_usbflt,, Filter_LowerSection
+
+[Filter_LowerSection]
+FilterLevel = "Lower"
+
+[Filter_Install.NT.Services]
+; NOTE: no SPSVCINST_ASSOCSERVICE (0x2) flag -- this is a filter, NOT the
+; function driver. The base function driver association is left untouched.
+AddService = uberdisplay_usbflt,,Filter_Service
+
+[Filter_Service]
+DisplayName   = %SvcDesc%
+ServiceType   = 1 ; SERVICE_KERNEL_DRIVER
+StartType     = 3 ; SERVICE_DEMAND_START
+ErrorControl  = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\uberdisplay_usbflt.sys
+AddReg        = Filter_Service_Params
+
+; Default persisted configuration (service Parameters key). See registry.c.
+[Filter_Service_Params]
+HKR,Parameters,"Enabled",0x00010001,1
+HKR,Parameters,"AutoSwitchOnAttach",0x00010001,0
+HKR,Parameters,"LogLevel",0x00010001,1
+HKR,Parameters,"DefaultPreferredMode",0x00010001,1
+
+[Strings]
+ProviderName = "UberDisplay"
+MfgName      = "UberDisplay"
+DeviceDesc   = "UberDisplay USB AOA Filter"
+SvcDesc      = "UberDisplay USB AOA Filter Service"
+DiskName     = "UberDisplay USB Filter Install Disk"
