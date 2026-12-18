@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.supermarsx.uberdisplay.AppServices
 import com.supermarsx.uberdisplay.R
+import com.supermarsx.uberdisplay.sync.DeviceSync
 import com.supermarsx.uberdisplay.input.PcKeyboardView
 import com.supermarsx.uberdisplay.input.RemoteKeys
 import kotlinx.coroutines.delay
@@ -67,6 +68,7 @@ class KeyboardActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         SessionUi.ensureStarted(this)
+        DeviceSync.addAppliedListener(profileApplied)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var last: SessionUi.Link? = null
@@ -94,8 +96,17 @@ class KeyboardActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        DeviceSync.removeAppliedListener(profileApplied)
         keyboard.releaseAll()
-        SessionUi.release(this)
+        // A theme change rebuilds this screen; the PC stays connected through it.
+        if (!isChangingConfigurations) SessionUi.release(this)
+    }
+
+    // A profile pushed by the PC while the keyboard is open.
+    private val profileApplied: (Set<String>) -> Unit = { changed ->
+        keyboard.applyPrefs(SessionUi.prefs(this))
+        frame.apply()
+        if (Backdrop.affectedBy(changed)) Backdrop.refresh(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -106,7 +117,7 @@ class KeyboardActivity : AppCompatActivity() {
     private fun render(link: SessionUi.Link) {
         SessionUi.setDot(dot, link)
         status.text = when (link) {
-            SessionUi.Link.LINKED -> getString(R.string.keyboard_connected)
+            SessionUi.Link.LINKED -> SessionUi.withHost(this, getString(R.string.keyboard_connected))
             else -> SessionUi.waitingText(this)
         }
     }

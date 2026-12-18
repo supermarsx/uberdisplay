@@ -1,5 +1,6 @@
 package com.supermarsx.uberdisplay.settings
 
+import android.content.SharedPreferences
 import com.supermarsx.uberdisplay.input.Macro
 import com.supermarsx.uberdisplay.input.MacroButton
 import org.json.JSONArray
@@ -36,8 +37,15 @@ object SettingsProfile {
     const val FORMAT = "uberdisplay-settings"
     const val VERSION = 1
 
-    /** Keys that stay on this tablet. The macro pad travels as `macros` instead. */
-    val EXCLUDED = setOf("onboarding_done", "connection_approved_hosts", "macro_deck")
+    /**
+     * Keys that stay on this tablet: its id, the PCs it has met and the bookkeeping of
+     * profile sync. The macro pad travels as `macros` instead.
+     */
+    val EXCLUDED = setOf(
+        "onboarding_done", "connection_approved_hosts", "macro_deck", "device_id", "hosts_seen",
+        "profile_timestamp_ms", "profile_fingerprint", "profile_received_schema",
+        "profile_received_fingerprint", "profile_sync_last_ms", "profile_sync_last_kind"
+    )
 
     class Profile(val settings: Map<String, Any>, val macros: List<MacroButton>?, val device: String)
 
@@ -107,11 +115,46 @@ object SettingsProfile {
         else -> null
     }
 
+    /**
+     * Stores what a [plan] found. Import and a profile pushed by the host both end here, so
+     * a setting changes the same way whichever brought it. [remove] lists keys to put back to
+     * their default. [macros] stores the macro pad when the plan replaces it.
+     */
+    fun write(
+        prefs: SharedPreferences,
+        plan: Plan,
+        remove: Collection<String> = emptyList(),
+        macros: (List<MacroButton>) -> Unit
+    ) {
+        if (plan.changes.isNotEmpty() || remove.isNotEmpty()) {
+            val editor = prefs.edit()
+            for ((key, value) in plan.changes) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is String -> editor.putString(key, value)
+                }
+            }
+            for (key in remove) editor.remove(key)
+            editor.apply()
+        }
+        plan.macros?.let(macros)
+    }
+
     // endregion
 
     // region JSON
 
-    fun toJson(settings: Map<String, Any>, macros: List<MacroButton>, device: String): String {
+    /**
+     * [device] is left out when null (a synced profile names no tablet). [indent] of 0 writes
+     * one line.
+     */
+    fun toJson(
+        settings: Map<String, Any>,
+        macros: List<MacroButton>,
+        device: String?,
+        indent: Int = 2
+    ): String {
         val values = JSONObject()
         for ((key, value) in settings) values.put(key, value)
         val pad = JSONArray()
@@ -120,13 +163,12 @@ object SettingsProfile {
                 JSONObject().put("label", button.label).put("keys", button.keys).put("color", button.color)
             )
         }
-        return JSONObject()
+        val root = JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
-            .put("device", device)
-            .put("settings", values)
-            .put("macros", pad)
-            .toString(2)
+        if (device != null) root.put("device", device)
+        root.put("settings", values).put("macros", pad)
+        return if (indent > 0) root.toString(indent) else root.toString()
     }
 
     /** Reads a profile, or throws [InvalidProfile] saying why the text is not one. */

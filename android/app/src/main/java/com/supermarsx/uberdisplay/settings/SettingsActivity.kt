@@ -117,6 +117,14 @@ class SettingsActivity : AppCompatActivity() {
             override fun createFragment(position: Int): Fragment =
                 RootSettingsFragment.newInstance(tabs[position].second)
         }
+        // Each tab sits on its own painting.
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                com.supermarsx.uberdisplay.ui.Backdrop.show(
+                    this@SettingsActivity, TAB_BACKDROPS.getOrElse(position) { R.drawable.bg_settings }
+                )
+            }
+        })
         TabLayoutMediator(tabLayout as TabLayout, pager) { tab, position ->
             tab.setText(tabs[position].first)
         }.attach()
@@ -155,15 +163,20 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    // A profile pushed by the PC while Settings is open: redraw every row from storage.
+    private val profileApplied: (Set<String>) -> Unit = { recreate() }
+
     override fun onStart() {
         super.onStart()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        com.supermarsx.uberdisplay.sync.DeviceSync.addAppliedListener(profileApplied)
         refreshChangedCount()
     }
 
     override fun onStop() {
         super.onStop()
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+        com.supermarsx.uberdisplay.sync.DeviceSync.removeAppliedListener(profileApplied)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -503,16 +516,7 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null)
         if (plan.changes.isNotEmpty() || plan.macros != null) {
             builder.setPositiveButton(R.string.import_confirm) { _, _ ->
-                val editor = prefs.edit()
-                for ((key, value) in plan.changes) {
-                    when (value) {
-                        is Boolean -> editor.putBoolean(key, value)
-                        is Int -> editor.putInt(key, value)
-                        is String -> editor.putString(key, value)
-                    }
-                }
-                editor.apply()
-                plan.macros?.let { repository.save(it) }
+                SettingsProfile.write(prefs, plan) { repository.save(it) }
                 Toast.makeText(this, R.string.import_done, Toast.LENGTH_SHORT).show()
                 reloadEverything()
             }
@@ -530,3 +534,11 @@ class SettingsActivity : AppCompatActivity() {
         private const val MAX_IMPORT_BYTES = 1 shl 20
     }
 }
+
+private val TAB_BACKDROPS = intArrayOf(
+    R.drawable.bg_home, // Connection
+    R.drawable.bg_display, // Display
+    R.drawable.bg_keyboard, // Input
+    R.drawable.bg_pen, // Pen
+    R.drawable.bg_settings // Advanced
+)

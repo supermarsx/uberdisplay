@@ -69,7 +69,7 @@
                 android:background="@drawable/bg_icon_tile"
                 android:importantForAccessibility="no"
                 android:padding="18dp"
-                app:tint="@color/ud_on_accent" />
+                app:tint="@color/ud_gold" />
 
             <ImageView
                 android:id="@+id/guideMark"

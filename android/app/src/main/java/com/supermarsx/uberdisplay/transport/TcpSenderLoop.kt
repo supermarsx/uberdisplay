@@ -1,6 +1,5 @@
 package com.supermarsx.uberdisplay.transport
 
-import com.supermarsx.uberdisplay.Diagnostics
 import com.supermarsx.uberdisplay.protocol.StreamChunkWriter
 import java.io.OutputStream
 
@@ -28,7 +27,6 @@ class TcpSenderLoop(
                             output.write(chunk)
                         }
                         output.flush()
-                        Diagnostics.logInfo("tcp_send size=${item.size} chunks=${chunks.size}")
                     } catch (_: Exception) {
                         running = false
                         return@Thread

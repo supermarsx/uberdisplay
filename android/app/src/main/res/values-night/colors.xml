@@ -9,7 +9,8 @@
     <!-- Primary actions are parchment on ink. -->
     <color name="ud_primary">#F3EDE0</color>
     <!-- Ultramarine: the single interactive accent. -->
-    <color name="ud_accent">#3B6BF0</color>
+    <color name="ud_accent">#C9A45C</color>
+    <color name="ud_lapis">#3B6BF0</color>
     <color name="ud_strong">#F3EDE0</color>
     <color name="ud_text">#F3EDE0</color>
     <color name="ud_muted">#A9A397</color>
@@ -24,6 +25,6 @@
     <color name="ud_scrim">#E60B0B0C</color>
     <color name="ud_key">#1D1D20</color>
     <color name="ud_key_special">#141416</color>
-    <color name="ud_on_accent">#FFFFFF</color>
+    <color name="ud_on_accent">#14130F</color>
     <bool name="ud_light_bars">false</bool>
 </resources>

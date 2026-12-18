@@ -28,6 +28,12 @@
         <Preference android:key="connection_allow_note" android:title="@string/pref_conn_allow_note"
             android:summary="@string/pref_conn_allow_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
+    <PreferenceCategory android:key="cat_sync" android:title="@string/settings_category_sync" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat android:key="profile_sync_enabled" android:title="@string/pref_sync_enabled" android:summary="@string/pref_sync_enabled_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="profile_sync_status" android:title="@string/pref_sync_status" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="profile_sync_now" android:title="@string/pref_sync_now" android:summary="@string/pref_sync_now_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="hosts_seen_list" android:title="@string/pref_hosts_seen" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
     <PreferenceCategory android:key="cat_listen" android:title="@string/settings_category_listen" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat android:key="connection_auto_listen" android:title="@string/pref_conn_auto_listen"
             android:summary="@string/pref_conn_auto_listen_summary" android:defaultValue="false" app:iconSpaceReserved="false" />

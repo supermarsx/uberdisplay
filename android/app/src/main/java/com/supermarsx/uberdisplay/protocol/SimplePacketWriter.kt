@@ -14,6 +14,14 @@ class SimplePacketWriter : PacketWriter {
             is Packet.InputKey -> writeInputKey(packet)
             is Packet.InputConfig -> writeInputConfig(packet)
             is Packet.Capabilities -> writeCapabilities(packet)
+            is Packet.DeviceInfo -> writeDeviceInfo(packet)
+            is Packet.SetName -> writeSetName(packet)
+            is Packet.ProfileOffer -> writeProfileHeader(ProtocolDataTypes.PROFILE_OFFER, packet.header)
+            is Packet.ProfilePush -> writeProfileHeader(ProtocolDataTypes.PROFILE_PUSH, packet.header)
+            is Packet.ProfileChunk -> writeProfileChunk(packet)
+            is Packet.ProfileAck -> writeProfileAck(packet)
+            is Packet.ProfileRequest ->
+                byteArrayOf(ProtocolDataTypes.PROFILE_REQUEST.toByte(), packet.reason.toByte())
             else -> ByteArray(0)
         }
     }
@@ -84,10 +92,74 @@ class SimplePacketWriter : PacketWriter {
     }
 
     private fun writeCapabilities(packet: Packet.Capabilities): ByteArray {
-        val buffer = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
+        val refreshHz = packet.refreshHz
+        val buffer = ByteBuffer.allocate(if (refreshHz == null) 9 else 11).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(ProtocolDataTypes.CAPABILITIES.toByte())
         buffer.putInt(packet.codecMask)
         buffer.putInt(packet.flags)
+        if (refreshHz != null) {
+            buffer.putShort(refreshHz.coerceIn(0, 0xFFFF).toShort())
+        }
+        return buffer.array()
+    }
+
+    private fun writeDeviceInfo(packet: Packet.DeviceInfo): ByteArray {
+        val name = DeviceProtocol.wireString(packet.name)
+        val model = DeviceProtocol.wireString(packet.model)
+        val appVersion = DeviceProtocol.wireString(packet.appVersion)
+        val buffer = ByteBuffer.allocate(28 + 6 + name.size + model.size + appVersion.size)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.DEVICE_INFO.toByte())
+        buffer.put(packet.version.toByte())
+        // Always 16 bytes on the wire, whatever was handed in.
+        buffer.put(packet.deviceId.copyOf(DeviceProtocol.DEVICE_ID_BYTES))
+        buffer.putInt(packet.capabilities)
+        buffer.putShort(packet.screenWidth.coerceIn(0, 0xFFFF).toShort())
+        buffer.putShort(packet.screenHeight.coerceIn(0, 0xFFFF).toShort())
+        buffer.putShort(packet.refreshHz.coerceIn(0, 0xFFFF).toShort())
+        for (text in arrayOf(name, model, appVersion)) {
+            buffer.putShort(text.size.toShort())
+            buffer.put(text)
+        }
+        return buffer.array()
+    }
+
+    private fun writeSetName(packet: Packet.SetName): ByteArray {
+        val name = DeviceProtocol.wireString(packet.name)
+        val buffer = ByteBuffer.allocate(3 + name.size).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.SET_NAME.toByte())
+        buffer.putShort(name.size.toShort())
+        buffer.put(name)
+        return buffer.array()
+    }
+
+    private fun writeProfileHeader(dataType: Int, header: Packet.ProfileHeader): ByteArray {
+        val buffer = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(dataType.toByte())
+        buffer.putInt(header.transferId)
+        buffer.putShort(header.schemaVersion.toShort())
+        buffer.putShort(header.flags.toShort())
+        buffer.putLong(header.timestampMs)
+        buffer.putInt(header.totalLen)
+        buffer.putInt(header.crc32.toInt())
+        return buffer.array()
+    }
+
+    private fun writeProfileChunk(packet: Packet.ProfileChunk): ByteArray {
+        val buffer = ByteBuffer.allocate(9 + packet.data.size).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.PROFILE_CHUNK.toByte())
+        buffer.putInt(packet.transferId)
+        buffer.putInt(packet.offset)
+        buffer.put(packet.data)
+        return buffer.array()
+    }
+
+    private fun writeProfileAck(packet: Packet.ProfileAck): ByteArray {
+        val buffer = ByteBuffer.allocate(14).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.PROFILE_ACK.toByte())
+        buffer.putInt(packet.transferId)
+        buffer.put(packet.status.toByte())
+        buffer.putLong(packet.timestampMs)
         return buffer.array()
     }
 

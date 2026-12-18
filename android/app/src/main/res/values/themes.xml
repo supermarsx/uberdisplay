@@ -108,6 +108,11 @@
         <item name="android:letterSpacing">0.04</item>
         <item name="cornerRadius">4dp</item>
         <item name="android:foreground" tools:ignore="UnusedAttribute">@drawable/btn_rule_primary</item>
+        <!-- A plate in the theme's own surface colour: dark in dark mode, parchment in light. -->
+        <item name="backgroundTint">@color/ud_plate_fill</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+        <item name="iconTint">@color/ud_btn_text</item>
+        <item name="rippleColor">@color/ud_ripple_gold</item>
     </style>
 
     <style name="Widget.UD.Button.Tonal" parent="Widget.Material3.Button.TonalButton">

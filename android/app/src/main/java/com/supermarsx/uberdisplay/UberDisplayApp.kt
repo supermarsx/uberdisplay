@@ -13,6 +13,10 @@ class UberDisplayApp : Application() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         applyRuntimeSettings(prefs)
         prefs.registerOnSharedPreferenceChangeListener(runtimeListener)
+        // Device identity, the name the host gives this tablet, and profile sync.
+        com.supermarsx.uberdisplay.sync.DeviceSync.install(this)
+        // So a host that connects before any session screen opened still gets a refresh rate.
+        com.supermarsx.uberdisplay.ui.SessionUi.trackRefreshRate(this)
     }
 
     // Held in a field: SharedPreferences only keeps a weak reference to its listeners.

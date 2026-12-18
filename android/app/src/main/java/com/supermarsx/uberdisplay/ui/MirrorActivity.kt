@@ -20,6 +20,8 @@ import com.supermarsx.uberdisplay.R
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuRepository
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuSender
 import com.supermarsx.uberdisplay.input.PcKeyboardView
+import com.supermarsx.uberdisplay.media.DecoderStatus
+import com.supermarsx.uberdisplay.media.VideoPhase
 import com.supermarsx.uberdisplay.input.PointerRouter
 import com.supermarsx.uberdisplay.input.RemoteKeys
 import com.supermarsx.uberdisplay.sonarpen.SonarPenSession
@@ -54,6 +56,10 @@ class MirrorActivity : AppCompatActivity() {
     private val autoHide = Runnable {
         // Not while the user has the keyboard editor or the menu deliberately in use.
         if (videoSeen) setControlsVisible(false)
+    }
+
+    private val firstPicture: () -> Unit = {
+        runOnUiThread { if (!isFinishing && !isDestroyed) render() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -189,6 +195,9 @@ class MirrorActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (!paused) SessionUi.ensureStarted(this)
+        com.supermarsx.uberdisplay.sync.DeviceSync.addAppliedListener(profileApplied)
+        // The first picture takes the overlay down at once instead of at the next poll.
+        AppServices.decoderController.onFirstPicture = firstPicture
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
@@ -217,9 +226,21 @@ class MirrorActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (AppServices.decoderController.onFirstPicture === firstPicture) {
+            AppServices.decoderController.onFirstPicture = null
+        }
         keyboard.releaseAll()
         router.reset()
-        SessionUi.release(this)
+        com.supermarsx.uberdisplay.sync.DeviceSync.removeAppliedListener(profileApplied)
+        // A theme change rebuilds this screen; the PC stays connected through it.
+        if (!isChangingConfigurations) SessionUi.release(this)
+    }
+
+    // A profile pushed by the PC mid-session: take the new input settings at once.
+    private val profileApplied: (Set<String>) -> Unit = { changed ->
+        applyKeyboardPrefs()
+        router.reload()
+        if (Backdrop.affectedBy(changed)) Backdrop.refresh(waitingOverlay as android.view.ViewGroup)
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -246,23 +267,55 @@ class MirrorActivity : AppCompatActivity() {
     }
 
     /** Draws what is really happening: listening, connected, or showing video. */
+    private var fittedFor = 0L
+
+    /** Keeps the picture's proportions: letterboxes instead of stretching to the screen. */
+    private fun fitVideo(videoWidth: Int, videoHeight: Int) {
+        val root = findViewById<View>(R.id.mirrorRoot)
+        val rootWidth = root.width
+        val rootHeight = root.height
+        if (videoWidth <= 0 || videoHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) return
+        val key = (videoWidth.toLong() shl 48) or (videoHeight.toLong() shl 32) or
+            (rootWidth.toLong() shl 16) or rootHeight.toLong()
+        if (key == fittedFor) return
+        fittedFor = key
+        val scale = minOf(rootWidth.toFloat() / videoWidth, rootHeight.toFloat() / videoHeight)
+        val width = (videoWidth * scale).toInt().coerceAtMost(rootWidth)
+        val height = (videoHeight * scale).toInt().coerceAtMost(rootHeight)
+        for (id in intArrayOf(R.id.mirrorSurface, R.id.mirrorTexture)) {
+            val view = findViewById<View>(id)
+            val params = view.layoutParams as android.widget.FrameLayout.LayoutParams
+            if (params.width != width || params.height != height) {
+                params.width = width
+                params.height = height
+                params.gravity = android.view.Gravity.CENTER
+                view.layoutParams = params
+            }
+        }
+    }
+
     private fun render() {
         val prefs = SessionUi.prefs(this)
         val link = SessionUi.link()
         val decoder = AppServices.decoderController.getStatus()
-        val streaming = link == SessionUi.Link.LINKED && decoder.decoderStarted
+        fitVideo(decoder.width, decoder.height)
+        val phase = VideoPhase.of(decoder)
+        // Only a picture that is really on screen counts, not a socket or a started decoder.
+        val streaming = link == SessionUi.Link.LINKED && phase == VideoPhase.PLAYING
 
         SessionUi.setDot(sessionDot, link)
         sessionStatus.text = when {
-            streaming -> getString(R.string.link_streaming, decoder.width, decoder.height)
-            link == SessionUi.Link.LINKED -> getString(R.string.link_connected)
+            streaming -> SessionUi.withHost(
+                this, getString(R.string.link_streaming, decoder.width, decoder.height)
+            )
+            link == SessionUi.Link.LINKED -> SessionUi.connectedText(this)
             link == SessionUi.Link.WAITING -> getString(R.string.link_waiting)
             else -> getString(R.string.link_off)
         }
         sessionToggle.setText(if (paused) R.string.resume else R.string.pause)
 
         waitingOverlay.visibility = if (streaming) View.GONE else View.VISIBLE
-        if (!streaming) renderWaiting(link)
+        if (!streaming) renderWaiting(link, phase, decoder)
 
         if (streaming && !videoSeen) {
             videoSeen = true
@@ -280,8 +333,7 @@ class MirrorActivity : AppCompatActivity() {
 
         if (prefs.getBoolean("display_show_stats", false)) {
             infoBanner.visibility = View.VISIBLE
-            val surface = if (decoder.surfaceBound) "surface" else "no surface"
-            val video = "${decoder.mimeType} ${decoder.width}x${decoder.height} $surface"
+            val video = videoStats(decoder)
             val network = "tcp ${TransportStatus.tcpState.name.lowercase()} " +
                 "in ${TransportStatus.tcpPacketsIn} out ${TransportStatus.tcpPacketsOut} " +
                 "queued ${TransportOutbox.tcpQueue.size()}"
@@ -295,7 +347,30 @@ class MirrorActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderWaiting(link: SessionUi.Link) {
+    /** The video half of the stats overlay: what the decoder is and what it really does. */
+    private fun videoStats(decoder: DecoderStatus): String {
+        val parts = mutableListOf("${decoder.mimeType} ${decoder.width}x${decoder.height}")
+        if (decoder.decoderStarted) {
+            val kind = when (decoder.hardware) {
+                true -> "hw"
+                false -> "sw"
+                null -> "?"
+            }
+            parts.add("${decoder.decoderName} ($kind)")
+        } else {
+            parts.add(if (decoder.surfaceBound) "no decoder" else "no surface")
+        }
+        parts.add(String.format(java.util.Locale.US, "%.0f fps", decoder.fps))
+        parts.add(
+            "rx ${decoder.framesReceived} dec ${decoder.framesDecoded} shown ${decoder.framesRendered} " +
+                "drop ${decoder.framesDropped} skip ${decoder.framesSkipped} kf-req ${decoder.keyframeRequests}"
+        )
+        if (decoder.awaitingKeyframe) parts.add("waiting for keyframe")
+        decoder.lastError?.let { parts.add("last error: $it") }
+        return parts.joinToString(" · ")
+    }
+
+    private fun renderWaiting(link: SessionUi.Link, phase: VideoPhase, decoder: DecoderStatus) {
         val addresses = SessionUi.addresses(this)
         val usb = SessionUi.isUsbMode(this)
         waitingAddress.visibility = View.GONE
@@ -306,9 +381,33 @@ class MirrorActivity : AppCompatActivity() {
                 waitingTitle.setText(R.string.paused_title)
                 waitingBody.setText(R.string.paused_body)
             }
-            link == SessionUi.Link.LINKED -> {
-                waitingTitle.setText(R.string.waiting_video_title)
-                waitingBody.setText(R.string.waiting_video_body)
+            link == SessionUi.Link.LINKED -> when (phase) {
+                VideoPhase.STARTING, VideoPhase.PLAYING -> {
+                    waitingTitle.setText(R.string.video_starting_title)
+                    waitingBody.setText(R.string.video_starting_body)
+                }
+                VideoPhase.STALLED -> {
+                    waitingTitle.setText(R.string.video_stalled_title)
+                    waitingBody.text = getString(
+                        R.string.video_stalled_body,
+                        ((decoder.msSinceLastFrame ?: 0L) / 1000).toInt()
+                    )
+                }
+                VideoPhase.DECODER_STUCK -> {
+                    waitingTitle.setText(R.string.video_stuck_title)
+                    waitingBody.setText(R.string.video_stuck_body)
+                }
+                VideoPhase.DECODER_FAILED -> {
+                    waitingSpinner.visibility = View.INVISIBLE
+                    waitingTitle.setText(R.string.video_failed_title)
+                    waitingBody.text = getString(
+                        R.string.video_failed_body, decoder.mimeType, decoder.width, decoder.height
+                    )
+                }
+                VideoPhase.IDLE -> {
+                    waitingTitle.setText(R.string.waiting_video_title)
+                    waitingBody.setText(R.string.waiting_video_body)
+                }
             }
             usb -> {
                 waitingTitle.setText(R.string.waiting_title)

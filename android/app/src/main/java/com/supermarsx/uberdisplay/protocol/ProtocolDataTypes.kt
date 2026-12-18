@@ -19,4 +19,11 @@ object ProtocolDataTypes {
     const val KEYBOARD = 15
     const val COMMAND = 16
     const val CAPABILITIES = 17
+    const val DEVICE_INFO = 18
+    const val SET_NAME = 19
+    const val PROFILE_OFFER = 20
+    const val PROFILE_CHUNK = 21
+    const val PROFILE_PUSH = 22
+    const val PROFILE_ACK = 23
+    const val PROFILE_REQUEST = 24
 }

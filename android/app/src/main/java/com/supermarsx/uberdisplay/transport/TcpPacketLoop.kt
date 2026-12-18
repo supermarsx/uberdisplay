@@ -1,63 +1,107 @@
 package com.supermarsx.uberdisplay.transport
 
 import com.supermarsx.uberdisplay.Diagnostics
+import com.supermarsx.uberdisplay.protocol.ByteQueue
 import com.supermarsx.uberdisplay.protocol.Handshake
 import com.supermarsx.uberdisplay.protocol.StreamChunkParser
 import java.io.InputStream
 
-class TcpPacketLoop {
-    private val chunkParser = StreamChunkParser()
+/**
+ * Reads the host's byte stream: the handshake line up to the first NUL, then
+ * `stream_id (u8) / chunk_len (u16le) / chunk bytes` chunks handed to [chunkParser].
+ */
+class TcpPacketLoop(
+    private val chunkParser: StreamChunkParser = StreamChunkParser(),
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }
+) {
+    private val pending = ByteQueue(READ_BUFFER_SIZE * 2)
     private var handshakeDone = false
 
+    private var bytesIn = 0L
+    private var chunksIn = 0L
+    private var summaryAt = Long.MIN_VALUE
+    private var summaryBytes = 0L
+    private var summaryFrames = 0L
+
     fun run(input: InputStream) {
-        val buffer = ByteArray(4096)
-        val pending = mutableListOf<Byte>()
+        val buffer = ByteArray(READ_BUFFER_SIZE)
         while (true) {
             val count = input.read(buffer)
             if (count <= 0) return
-            for (i in 0 until count) {
-                pending.add(buffer[i])
-            }
-            if (!handshakeDone) {
-                parseHandshake(pending)
-            }
-            if (handshakeDone) {
-                parseChunks(pending)
-            }
+            feed(buffer, 0, count)
         }
     }
 
-    private fun parseHandshake(pending: MutableList<Byte>) {
-        val nullIndex = pending.indexOf(0)
-        if (nullIndex == -1) return
-        val bytes = ByteArray(nullIndex)
-        for (i in 0 until nullIndex) {
-            bytes[i] = pending[i]
+    /** Takes bytes exactly as they came off the socket, split at any boundary. */
+    fun feed(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
+        pending.append(bytes, offset, length)
+        bytesIn += length
+        if (!handshakeDone) {
+            parseHandshake()
         }
-        val line = bytes.toString(Charsets.UTF_8)
-        val version = Handshake.parseVersion(line)
+        if (handshakeDone) {
+            parseChunks()
+            logSummary()
+        }
+    }
+
+    private fun parseHandshake() {
+        val nullIndex = pending.indexOf(0)
+        if (nullIndex == -1) {
+            // A real handshake is 17 bytes; do not buffer a stream that never ends its line.
+            if (pending.size > MAX_HANDSHAKE_BYTES) throw java.net.ProtocolException("no handshake")
+            return
+        }
+        val line = pending.copyOut(0, nullIndex).toString(Charsets.UTF_8)
+        pending.skip(nullIndex + 1)
+        val version = runCatching { Handshake.parseVersion(line) }.getOrNull()
         if (version != null) {
             Diagnostics.logInfo("tcp_handshake version=$version")
             handshakeDone = true
         } else {
             Diagnostics.logError("tcp_handshake invalid")
         }
-        pending.subList(0, nullIndex + 1).clear()
     }
 
-    private fun parseChunks(pending: MutableList<Byte>) {
-        while (pending.size >= 3) {
-            val streamId = pending[0].toInt() and 0xFF
-            val chunkLen = (pending[1].toInt() and 0xFF) or
-                ((pending[2].toInt() and 0xFF) shl 8)
-            if (pending.size < 3 + chunkLen) return
-            val chunk = ByteArray(chunkLen)
-            for (i in 0 until chunkLen) {
-                chunk[i] = pending[3 + i]
+    private fun parseChunks() {
+        while (pending.size >= CHUNK_HEADER) {
+            val streamId = pending.peek(0)
+            val chunkLen = pending.peekU16le(1)
+            if (pending.size < CHUNK_HEADER + chunkLen) return
+            pending.view(CHUNK_HEADER, chunkLen) { array, start, len ->
+                chunkParser.appendChunk(streamId, array, start, len)
             }
-            pending.subList(0, 3 + chunkLen).clear()
-            Diagnostics.logInfo("tcp_chunk stream=$streamId len=$chunkLen")
-            chunkParser.appendChunk(streamId, chunk)
+            pending.skip(CHUNK_HEADER + chunkLen)
+            chunksIn++
         }
+    }
+
+    /** One line every few seconds while diagnostics are on, instead of one per chunk. */
+    private fun logSummary() {
+        if (!Diagnostics.isEnabled()) return
+        val now = nowMs()
+        if (summaryAt == Long.MIN_VALUE) {
+            summaryAt = now
+            return
+        }
+        val elapsed = now - summaryAt
+        if (elapsed < SUMMARY_INTERVAL_MS) return
+        val frames = chunkParser.frameCount
+        val kbit = (bytesIn - summaryBytes) * 8 / elapsed
+        val fps = (frames - summaryFrames) * 1000f / elapsed
+        Diagnostics.logInfo(
+            "tcp_rx bytes=$bytesIn chunks=$chunksIn packets=${chunkParser.packetCount} " +
+                "frames=$frames kbit_s=$kbit fps=${"%.1f".format(java.util.Locale.US, fps)}"
+        )
+        summaryAt = now
+        summaryBytes = bytesIn
+        summaryFrames = frames
+    }
+
+    private companion object {
+        const val READ_BUFFER_SIZE = 64 * 1024
+        const val CHUNK_HEADER = 3
+        const val MAX_HANDSHAKE_BYTES = 4096
+        const val SUMMARY_INTERVAL_MS = 5_000L
     }
 }

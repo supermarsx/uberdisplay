@@ -43,6 +43,13 @@ class MainActivity : AppCompatActivity() {
             if (key != null && key.startsWith("connection_")) renderMode()
         }
 
+    // A profile pushed by the PC while Home is open.
+    private val profileApplied: (Set<String>) -> Unit = { changed ->
+        if (com.supermarsx.uberdisplay.ui.Backdrop.affectedBy(changed)) {
+            com.supermarsx.uberdisplay.ui.Backdrop.refresh(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppServices.init(this)
@@ -116,8 +123,14 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (!::prefs.isInitialized || !::modeToggle.isInitialized) return
+        com.supermarsx.uberdisplay.sync.DeviceSync.addAppliedListener(profileApplied)
         // "Start listening when the app opens": the PC can connect before a screen is picked.
         if (prefs.getBoolean("connection_auto_listen", false)) SessionUi.ensureStarted(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.supermarsx.uberdisplay.sync.DeviceSync.removeAppliedListener(profileApplied)
     }
 
     override fun onResume() {
@@ -166,9 +179,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The listener can be running while Home is in front, so keep the status true.
-                var last: SessionUi.Link? = null
+                var last: Pair<SessionUi.Link, String>? = null
                 while (isActive) {
-                    val link = SessionUi.link()
+                    // The address too: one PC can take over from another between two looks.
+                    val link = SessionUi.link() to
+                        com.supermarsx.uberdisplay.transport.TransportStatus.lastHostAddress
                     if (link != last) {
                         last = link
                         renderMode()
@@ -183,7 +198,8 @@ class MainActivity : AppCompatActivity() {
         val usb = SessionUi.isUsbMode(this)
         val link = SessionUi.link()
         if (link == SessionUi.Link.LINKED) {
-            statusText.setText(R.string.link_connected)
+            // Which PC it is: the address, as the protocol carries no host name.
+            statusText.text = SessionUi.connectedText(this)
             statusDetail.setText(R.string.home_connected_detail)
             statusDot.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ud_ok)
         } else if (lastState == ConnectionState.ERROR) {

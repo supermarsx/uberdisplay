@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.preference.PreferenceManager
 import com.supermarsx.uberdisplay.AppServices
 import com.supermarsx.uberdisplay.R
+import com.supermarsx.uberdisplay.transport.ClientDisplay
 import com.supermarsx.uberdisplay.transport.ConnectionSettings
 import com.supermarsx.uberdisplay.transport.HostPolicy
 import com.supermarsx.uberdisplay.transport.TransportStatus
@@ -47,6 +48,29 @@ object SessionUi {
         TransportStatus.tcpActive -> Link.LINKED
         TransportStatus.tcpState == TransportStatus.State.LISTENING -> Link.WAITING
         else -> Link.OFF
+    }
+
+    /** "Connected to 192.168.1.20": the protocol has no host name, so the address is shown. */
+    fun connectedText(context: Context): String {
+        val address = TransportStatus.lastHostAddress
+        return when {
+            address.isEmpty() || address == "?" -> context.getString(R.string.link_connected)
+            com.supermarsx.uberdisplay.transport.KnownHosts.isLoopback(address) ->
+                context.getString(R.string.link_connected_usb)
+            else -> context.getString(R.string.link_connected_to, address)
+        }
+    }
+
+    /** [text] followed by which PC is connected, for the status line of a session screen. */
+    fun withHost(context: Context, text: String): String {
+        val address = TransportStatus.lastHostAddress
+        if (address.isEmpty() || address == "?") return text
+        val host = if (com.supermarsx.uberdisplay.transport.KnownHosts.isLoopback(address)) {
+            context.getString(R.string.host_usb)
+        } else {
+            address
+        }
+        return context.getString(R.string.link_with_host, text, host)
     }
 
     fun settings(context: Context): ConnectionSettings = ConnectionSettings.load(prefs(context))
@@ -157,6 +181,7 @@ object SessionUi {
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         applyRefreshRate(activity, prefs.getBoolean("display_hfr", true))
+        trackRefreshRate(activity)
 
         val fullscreen = prefs.getBoolean("display_fullscreen", true)
         WindowCompat.setDecorFitsSystemWindows(window, !fullscreen)
@@ -216,6 +241,34 @@ object SessionUi {
             attributes.preferredDisplayModeId = target
             window.attributes = attributes
         }
+    }
+
+    private var trackedDisplayId = android.view.Display.DEFAULT_DISPLAY
+    private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
+
+    /**
+     * Records the refresh rate the display really runs at for the host (sent with the
+     * tablet's capabilities). A requested mode switch lands a moment after it is asked for,
+     * so the display is watched rather than read once.
+     */
+    fun trackRefreshRate(context: Context) {
+        val manager = context.applicationContext
+            .getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager ?: return
+        (context as? Activity)?.window?.decorView?.display?.let { trackedDisplayId = it.displayId }
+        manager.getDisplay(trackedDisplayId)?.let { ClientDisplay.update(it.refreshRate) }
+        if (displayListener != null) return
+        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+
+            override fun onDisplayRemoved(displayId: Int) = Unit
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != trackedDisplayId) return
+                manager.getDisplay(displayId)?.let { ClientDisplay.update(it.refreshRate) }
+            }
+        }
+        displayListener = listener
+        manager.registerDisplayListener(listener, handler)
     }
 
     fun setDot(dot: View, link: Link) {

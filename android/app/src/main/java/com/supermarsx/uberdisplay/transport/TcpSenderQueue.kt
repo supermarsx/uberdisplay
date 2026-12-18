@@ -1,14 +1,13 @@
 package com.supermarsx.uberdisplay.transport
 
-import com.supermarsx.uberdisplay.Diagnostics
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class TcpSenderQueue {
     private val queue = ConcurrentLinkedQueue<ByteArray>()
 
     fun enqueue(bytes: ByteArray) {
+        // No logging here: this runs once per frame (FrameDone) and per input event.
         queue.add(bytes)
-        Diagnostics.logInfo("tcp_send_enqueued size=${bytes.size}")
     }
 
     fun drain(): List<ByteArray> {

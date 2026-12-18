@@ -22,6 +22,8 @@ object Backdrop {
         val context = container.context
         val prefs = SessionUi.prefs(context)
         if (container.findViewWithTag<View>(TAG) != null) return
+        // Remembered even when backdrops are off, so [refresh] knows what belongs here.
+        container.setTag(R.id.backdrop_image, image)
         if (!prefs.getBoolean("backdrop_enabled", true)) return
 
         val alpha = when (prefs.getString("backdrop_fade", "balanced")) {
@@ -36,9 +38,31 @@ object Backdrop {
         val match = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )
-        val scrim = View(context).apply { setBackgroundColor(scrimColor) }
+        val scrim = View(context).apply {
+            tag = TAG_SCRIM
+            setBackgroundColor(scrimColor)
+        }
         container.addView(picture(context, image), 0, match)
         container.addView(scrim, 1, ViewGroup.LayoutParams(match))
+    }
+
+    /** Applies the backdrop settings again to a screen that is open, after they changed. */
+    fun refresh(activity: Activity) {
+        refresh(activity.findViewById<ViewGroup>(android.R.id.content))
+    }
+
+    fun refresh(container: ViewGroup) {
+        val image = (container.findViewWithTag<View>(TAG)?.getTag(R.id.backdrop_image)
+            ?: container.getTag(R.id.backdrop_image)) as? Int ?: return
+        for (tag in arrayOf(TAG, TAG_SCRIM)) {
+            while (true) {
+                val view = container.findViewWithTag<View>(tag) ?: break
+                view.animate().cancel()
+                view.tag = null
+                container.removeView(view)
+            }
+        }
+        install(container, image)
     }
 
     private fun picture(context: android.content.Context, image: Int) = ImageView(context).apply {
@@ -90,4 +114,9 @@ object Backdrop {
 
     private const val FADE_MS = 320L
     private const val TAG = "backdrop"
+    private const val TAG_SCRIM = "backdrop_scrim"
+    private val KEYS = setOf("backdrop_enabled", "backdrop_fade")
+
+    /** True when [changed] holds a setting the backdrop is drawn from. */
+    fun affectedBy(changed: Set<String>): Boolean = changed.any { it in KEYS }
 }

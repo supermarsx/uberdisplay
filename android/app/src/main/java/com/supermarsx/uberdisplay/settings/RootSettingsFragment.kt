@@ -24,6 +24,8 @@ import android.content.Intent
 import com.supermarsx.uberdisplay.transport.TransportStatus
 import com.supermarsx.uberdisplay.protocol.ProtocolConstants
 import com.supermarsx.uberdisplay.transport.ConnectionSettings
+import com.supermarsx.uberdisplay.transport.KnownHosts
+import com.supermarsx.uberdisplay.sync.DeviceSync
 import com.supermarsx.uberdisplay.ui.SessionUi
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuRepository
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuSender
@@ -41,6 +43,7 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         wireAppearance()
         wireMacros()
         wireConnection()
+        wireSync()
         wirePenTest()
         wireLicenses()
         updateTransportStatus()
@@ -135,6 +138,93 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         }
         updateConnectionDependents()
     }
+
+    // region sync and known PCs
+
+    private fun wireSync() {
+        findPreference<Preference>("profile_sync_now")?.setOnPreferenceClickListener {
+            toast(
+                when (DeviceSync.syncNow()) {
+                    null -> R.string.sync_now_started
+                    DeviceSync.Refusal.OFF -> R.string.sync_now_off
+                    DeviceSync.Refusal.NOT_CONNECTED -> R.string.sync_now_offline
+                    DeviceSync.Refusal.HOST_UNSUPPORTED -> R.string.sync_now_unsupported
+                }
+            )
+            true
+        }
+        findPreference<Preference>("hosts_seen_list")?.setOnPreferenceClickListener {
+            showHostsSeen()
+            true
+        }
+        updateSync()
+    }
+
+    private fun describeHost(host: KnownHosts.Host, connected: Boolean): String {
+        val context = requireContext()
+        val name = if (KnownHosts.isLoopback(host.address)) {
+            getString(R.string.host_usb_long)
+        } else {
+            host.address
+        }
+        val seen = if (connected) {
+            getString(R.string.hosts_seen_now)
+        } else {
+            android.text.format.DateUtils.formatDateTime(
+                context, host.lastConnectedMs,
+                android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                    android.text.format.DateUtils.FORMAT_SHOW_TIME or
+                    android.text.format.DateUtils.FORMAT_ABBREV_MONTH
+            )
+        }
+        return getString(R.string.hosts_seen_line, name, seen)
+    }
+
+    /** The PCs this tablet has met, newest first; the one connected now is marked. */
+    private fun hostLines(limit: Int): List<String> {
+        val prefs = preferenceManager.sharedPreferences ?: return emptyList()
+        val hosts = KnownHosts.load(prefs)
+        val current = if (TransportStatus.tcpActive) TransportStatus.lastHostAddress else ""
+        val lines = hosts.take(limit).map { describeHost(it, it.address == current) }
+        return if (hosts.size > limit) lines + getString(R.string.hosts_seen_more, hosts.size - limit) else lines
+    }
+
+    private fun showHostsSeen() {
+        val prefs = preferenceManager.sharedPreferences ?: return
+        val lines = hostLines(KnownHosts.MAX_HOSTS)
+        val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.pref_hosts_seen)
+            .setPositiveButton(android.R.string.ok, null)
+        if (lines.isEmpty()) {
+            builder.setMessage(R.string.hosts_seen_none)
+        } else {
+            builder.setMessage(lines.joinToString("\n"))
+                .setNeutralButton(R.string.hosts_seen_forget) { _, _ ->
+                    KnownHosts.forget(prefs)
+                    updateSync()
+                }
+        }
+        builder.show()
+    }
+
+    /** Sync status, the PCs seen, and a name the PC may just have given this tablet. */
+    private fun updateSync() {
+        if (!isAdded) return
+        val status = findPreference<Preference>("profile_sync_status") ?: return
+        val context = requireContext()
+        status.summary = DeviceSync.statusText(context)
+        findPreference<Preference>("profile_sync_now")?.isEnabled = DeviceSync.enabled
+        findPreference<Preference>("hosts_seen_list")?.summary =
+            hostLines(3).ifEmpty { listOf(getString(R.string.hosts_seen_none)) }.joinToString("\n")
+        findPreference<EditTextPreference>("device_name")?.let { pref ->
+            val stored = preferenceManager.sharedPreferences?.getString("device_name", null).orEmpty()
+            if (pref.text.orEmpty() != stored) pref.text = stored
+        }
+    }
+
+    private val syncListener: () -> Unit = { updateSync() }
+
+    // endregion
 
     /** Pushes the Connection settings to a running listener and refreshes what is shown. */
     private fun applyConnection() {
@@ -463,11 +553,13 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
     override fun onStart() {
         super.onStart()
         preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(rowRefresher)
+        DeviceSync.addStatusListener(syncListener)
     }
 
     override fun onStop() {
         super.onStop()
         preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(rowRefresher)
+        DeviceSync.removeStatusListener(syncListener)
     }
 
     // endregion
@@ -618,6 +710,7 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         updateSonarPenStatus()
         updateTransportStatus()
         updateAddress()
+        updateSync()
         if (findPreference<Preference>("connection_allow") != null) updateConnectionDependents()
         highlightPending()
     }

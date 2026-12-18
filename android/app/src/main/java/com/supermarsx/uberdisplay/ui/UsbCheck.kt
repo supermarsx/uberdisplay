@@ -12,18 +12,69 @@ import com.supermarsx.uberdisplay.R
  * debugging must be on and a data cable plugged in.
  */
 object UsbCheck {
-    fun debuggingEnabled(context: Context): Boolean = try {
-        Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
-    } catch (_: RuntimeException) {
-        false
+    /**
+     * Whether USB debugging is on. No single source is reliable on every device (some hide
+     * the setting from apps), so this asks several and believes any that says yes: the
+     * system setting, the USB function list, the debugging service, and the USB state
+     * broadcast. None of them needs a permission.
+     */
+    fun debuggingEnabled(context: Context): Boolean {
+        val setting = try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (setting) return true
+        if (usbFunctions().contains("adb")) return true
+        if (systemProperty("init.svc.adbd") == "running") return true
+        return usbState(context)?.getBooleanExtra("adb", false) == true
     }
 
-    /** True when the tablet is plugged into a USB port (as opposed to a wall charger). */
-    fun cablePlugged(context: Context): Boolean = try {
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == BatteryManager.BATTERY_PLUGGED_USB
+    /** True when the tablet is plugged into a computer's USB port (not a wall charger). */
+    fun cablePlugged(context: Context): Boolean {
+        val state = usbState(context)
+        if (state != null && state.hasExtra("connected")) {
+            return state.getBooleanExtra("connected", false)
+        }
+        return try {
+            val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == BatteryManager.BATTERY_PLUGGED_USB
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    /** The sticky USB state broadcast: extras "connected", "configured" and "adb". */
+    private fun usbState(context: Context): Intent? = try {
+        context.registerReceiver(null, IntentFilter("android.hardware.usb.action.USB_STATE"))
     } catch (_: RuntimeException) {
-        false
+        null
+    }
+
+    /** Active USB functions, for example "mtp,adb". */
+    private fun usbFunctions(): List<String> {
+        val value = systemProperty("sys.usb.state").ifEmpty { systemProperty("sys.usb.config") }
+        return value.split(',').map { it.trim() }
+    }
+
+    private fun systemProperty(name: String): String {
+        try {
+            val type = Class.forName("android.os.SystemProperties")
+            val value = type.getMethod("get", String::class.java).invoke(null, name) as? String
+            if (!value.isNullOrEmpty()) return value
+        } catch (_: ReflectiveOperationException) {
+        } catch (_: RuntimeException) {
+        }
+        return try {
+            val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().use { it.readLine().orEmpty().trim() }
+            process.destroy()
+            text
+        } catch (_: java.io.IOException) {
+            ""
+        } catch (_: RuntimeException) {
+            ""
+        }
     }
 
     /** One plain sentence for each of the two checks. */

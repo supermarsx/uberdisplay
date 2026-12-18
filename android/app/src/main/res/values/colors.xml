@@ -7,8 +7,9 @@
     <color name="ud_raised_high">#E2DAC7</color>
     <color name="ud_border">#CFC6B2</color>
     <color name="ud_primary">#14130F</color>
-    <color name="ud_accent">#2B50C8</color>
-    <color name="ud_on_accent">#FFFFFF</color>
+    <color name="ud_accent">#856520</color>
+    <color name="ud_lapis">#2B50C8</color>
+    <color name="ud_on_accent">#FBF8F1</color>
     <color name="ud_strong">#14130F</color>
     <color name="ud_text">#14130F</color>
     <color name="ud_muted">#5C574C</color>

@@ -10,6 +10,8 @@ object Diagnostics {
         enabled = value
     }
 
+    fun isEnabled(): Boolean = enabled
+
     fun logInfo(message: String) {
         if (!enabled) return
         Log.i("Diagnostics", message)

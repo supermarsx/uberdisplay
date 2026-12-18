@@ -26,6 +26,7 @@ import com.supermarsx.uberdisplay.R
 import com.supermarsx.uberdisplay.input.Macro
 import com.supermarsx.uberdisplay.input.MacroButton
 import com.supermarsx.uberdisplay.input.MacroRepository
+import com.supermarsx.uberdisplay.sync.DeviceSync
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,6 +90,7 @@ class MacroDeckActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         SessionUi.ensureStarted(this)
+        DeviceSync.addAppliedListener(profileApplied)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
@@ -107,13 +109,26 @@ class MacroDeckActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        SessionUi.release(this)
+        DeviceSync.removeAppliedListener(profileApplied)
+        // A theme change rebuilds this screen; the PC stays connected through it.
+        if (!isChangingConfigurations) SessionUi.release(this)
+    }
+
+    // A profile pushed by the PC while the pad is open: show the pad it brought.
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
+    private val profileApplied: (Set<String>) -> Unit = { changed ->
+        if (com.supermarsx.uberdisplay.sync.SyncedSettings.MACRO_DECK_KEY in changed) {
+            buttons = repository.load()
+            adapter.notifyDataSetChanged()
+        }
+        if (grid.width > 0) fitColumns(grid.width)
+        if (Backdrop.affectedBy(changed)) Backdrop.refresh(this)
     }
 
     private fun render(link: SessionUi.Link) {
         SessionUi.setDot(dot, link)
         status.text = when (link) {
-            SessionUi.Link.LINKED -> getString(R.string.macro_ready)
+            SessionUi.Link.LINKED -> SessionUi.withHost(this, getString(R.string.macro_ready))
             else -> SessionUi.waitingText(this)
         }
     }
@@ -247,7 +262,7 @@ class MacroDeckActivity : AppCompatActivity() {
     private fun fillFor(name: String): Int = ContextCompat.getColor(
         this,
         when (name) {
-            "accent" -> R.color.ud_accent
+            "accent" -> R.color.ud_lapis
             "ok" -> R.color.ud_ok
             "gold" -> R.color.ud_gold
             "danger" -> R.color.ud_danger
@@ -324,7 +339,7 @@ class MacroDeckActivity : AppCompatActivity() {
                 when {
                     plain -> R.color.ud_text
                     button.color == "gold" -> R.color.ud_ink
-                    else -> R.color.ud_on_accent
+                    else -> android.R.color.white
                 }
             )
             holder.label.text = button.label

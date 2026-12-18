@@ -1,5 +1,6 @@
 package com.supermarsx.uberdisplay.transport
 
+import com.supermarsx.uberdisplay.AppServices
 import com.supermarsx.uberdisplay.Diagnostics
 import com.supermarsx.uberdisplay.media.CodecCapabilities
 import com.supermarsx.uberdisplay.protocol.FramedPacketWriter
@@ -134,6 +135,7 @@ class TcpListenerStub(
         val remote = socket.inetAddress
         val address = remote?.hostAddress ?: "?"
         val loopback = remote?.isLoopbackAddress == true
+        var admitted = false
         try {
             clientSocket = socket
             // Decide whether this host may stay before reading anything from it.
@@ -142,6 +144,7 @@ class TcpListenerStub(
                 Diagnostics.logInfo("tcp_rejected")
                 return
             }
+            admitted = true
             TransportStatus.tcpConnections += 1
             TransportStatus.lastTcpConnectionAt = System.currentTimeMillis()
             TransportStatus.lastHostAddress = address
@@ -154,7 +157,13 @@ class TcpListenerStub(
             TransportOutbox.tcpQueue.drain()
             val senderLoop = TcpSenderLoop(TransportOutbox.tcpQueue, config.sendPollMs.toLong())
             senderLoop.start(socket.getOutputStream())
+            // Nothing decoded for an earlier host carries over to this one.
+            AppServices.decoderController.onSessionStarted()
             sendCapabilities()
+            // DeviceInfo follows the first Capabilities; profile sync starts from there.
+            HostLink.connected(address)
+            // The panel may still be switching modes; tell the host if the rate changes.
+            ClientDisplay.onRefreshChanged = { if (clientSocket === socket) sendCapabilities() }
             TransportStatus.tcpActive = true
             try {
                 TcpPacketLoop().run(socket.getInputStream())
@@ -163,9 +172,16 @@ class TcpListenerStub(
             } finally {
                 senderLoop.stop()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (admitted && current(token)) Diagnostics.logError("tcp_session_ended ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             runCatching { socket.close() }
+            if (admitted) {
+                HostLink.disconnected()
+                ClientDisplay.onRefreshChanged = null
+                // Frees the codec; the next host starts a new stream with its own Configure.
+                AppServices.decoderController.onSessionEnded()
+            }
             // A newer run may already own these; only clear what is still ours.
             if (clientSocket === socket) {
                 clientSocket = null
@@ -193,14 +209,27 @@ class TcpListenerStub(
         }
     }
 
+    /**
+     * `data_type 17`, `codecMask u32le`, `flags u32le`, then `refreshHz u16le`: the refresh
+     * rate of this tablet's display in whole Hz (0 = unknown), so the host need not send
+     * more frames than can be shown.
+     */
     private fun sendCapabilities() {
-        val codecMask = CodecCapabilities.getCodecMask()
-        val packet = Packet.Capabilities(codecMask = codecMask, flags = 0)
+        // Listing the codecs is slow, and the answer does not change while the app runs.
+        val codecMask = cachedCodecMask ?: CodecCapabilities.getCodecMask().also { cachedCodecMask = it }
+        val packet = Packet.Capabilities(
+            codecMask = codecMask,
+            flags = com.supermarsx.uberdisplay.protocol.DeviceProtocol.CLIENT_CAP_FLAGS,
+            refreshHz = ClientDisplay.refreshHz
+        )
         val framed = FramedPacketWriter().write(packet)
         if (framed.isNotEmpty()) {
             TransportOutbox.tcpQueue.enqueue(framed)
         }
     }
+
+    @Volatile
+    private var cachedCodecMask: Int? = null
 
     private companion object {
         const val BIND_ATTEMPTS = 5
