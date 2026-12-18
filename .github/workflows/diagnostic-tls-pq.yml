@@ -18,3 +18,18 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
       - run: cargo +1.100.1 test --manifest-path diagnostics/tls-pq/Cargo.toml -- --nocapture
+  p384-external-psk:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify fixed P-384 plus ML-KEM-1024 and external PSK
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix openssl@3)"
+          "$prefix/bin/openssl" version
+          cc -Wall -Wextra -Werror -I"$prefix/include" -L"$prefix/lib" \
+            -Wl,-rpath,"$prefix/lib" diagnostics/tls-pq/openssl-psk.c -lssl -lcrypto -o "$RUNNER_TEMP/psk"
+          "$RUNNER_TEMP/psk"
