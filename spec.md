@@ -66,6 +66,13 @@ Non-capabilities (as implied by the current client source):
    - User plugs Android device into host.
    - Host places device into AOAP accessory mode (host-side responsibility).
    - Client detects accessory, negotiates protocol versions, starts a session, displays video.
+   - **Current host implementation (USB via adb forward):** direct AOAP is not implemented on the host yet. When the user picks USB, the host:
+     1. locates `adb` (`PATH`, then `ANDROID_HOME` / `ANDROID_SDK_ROOT` `platform-tools`, then `%LOCALAPPDATA%\Android\Sdk\platform-tools`),
+     2. picks the device (the chosen serial, or the only attached device in state `device`),
+     3. runs `adb -s <serial> forward tcp:<free local port> tcp:1445` — the local port is an ephemeral one chosen by the OS, because Windows refuses to bind local `1445` (WSAEACCES / 10013),
+     4. connects to `127.0.0.1:<local port>` and runs the normal TCP session over it,
+     5. removes the forward (`adb forward --remove`) when the session is disconnected or lost for good; an automatic reconnect re-creates it on the same local port first.
+   - This route needs USB debugging enabled and authorized on the device, and the client listening on `1445` (a session screen open). adb accepts the local socket before the device side is reached, so a client that is not listening shows up as an immediate close; the host reports that as a refused connection. Missing adb, no device, an unauthorized/offline device and several attached devices without a chosen serial are each reported with their own message.
 
 2. **Wi‑Fi (optional)**
    - User opens UberDisplay on device.
@@ -514,6 +521,7 @@ The desktop app must provide the following product-level controls and tooling:
     - detect connected devices,
     - assist with USB debugging prerequisites,
     - use ADB as a helper for setup/diagnostics (not as a required runtime dependency unless explicitly chosen).
+  - Choosing the **USB (adb)** transport for a session is such an explicit choice: the session then runs over `adb forward` (see Primary flows).
 
 - **Android hotspot helper**
   - **Automatic Wi‑Fi IP** option when the Android device is acting as a hotspot / tethering endpoint.
@@ -545,6 +553,12 @@ The desktop app must provide the following product-level controls and tooling:
     - encoder status (hardware/software, selected codec),
     - transport status (connected, RTT, throughput),
     - input injection status (enabled/blocked by OS permissions).
+
+- **Remote input permissions (host)**
+  - The host has a master switch plus one switch each for **keyboard**, **touch** and **pen** injection. They are saved on the host (`input_settings.json` in the app data folder) and the three per-input switches default to **off**: nothing a client sends is injected until the user turns the matching switch on.
+  - A paired device's own input permissions can only narrow these (effective permission = host switch AND device permission).
+  - The switches apply when a session connects and take effect immediately on a running session. Turning one off releases what that input still holds: held keys for keyboard, contacts for touch, the pen for pen.
+  - Injection failures (for example `SendInput` blocked by an elevated or secure-desktop window, or the synthetic pointer device being refused) are shown in the host UI next to the switches and on the status card, and written to the host log. The shown error is the latest of the current connection.
 
 - **Labels, validation, and checks**
   - Clear labels for each feature toggle and dependency.
@@ -689,6 +703,10 @@ Reference buffer sizes:
 - Stream 0 buffer: `100_000` bytes.
 - Stream 1 buffer: `10_000_000` bytes.
 
+As implemented:
+- The Windows host sends every packet, video included, on stream `0`, and splits a packet larger than `65535` bytes across consecutive chunks. A keyframe is routinely several chunks long, so the client must not bound its stream-0 accumulator below the largest frame it is prepared to decode.
+- The Android client wraps its own packets the same way (stream `0` chunks around `packet_len` + `packet_bytes`), and the host reads them that way; the bare framing in 7.3 is the reference behaviour, not what either side sends today.
+
 ### 7.3 Framing: Client -> Host
 Client-to-host packets are written into a single send buffer and emitted as:
 - `packet_len` (`u32le`)
@@ -720,6 +738,15 @@ The client recognizes these `data_type` IDs:
 | `Keyboard` | 15 | Client -> Host | Keyboard key down/up events. |
 | `Command` | 16 | Client -> Host | Host-defined "command" invocations. |
 | `Capabilities` | 17 | Both | Codec + feature capability negotiation (vNext). |
+| `DeviceInfo` | 18 | Client -> Host | Who the device is: stable id, friendly name, model, app version, capabilities. |
+| `SetName` | 19 | Host -> Client | The host gives the device a friendly name. |
+| `ProfileOffer` | 20 | Client -> Host | The device offers its profile (version, timestamp, size, checksum). |
+| `ProfileChunk` | 21 | Both | A piece of a profile being transferred. |
+| `ProfilePush` | 22 | Host -> Client | The host sends the stored profile (header; chunks follow). |
+| `ProfileAck` | 23 | Both | Answer to an offer, a push or a request. |
+| `ProfileRequest` | 24 | Host -> Client | "Send me a `ProfileOffer` now." |
+
+Unknown data types are ignored by both sides. That is what makes 18–24 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
 
 ### 7.5 Payload formats (as implemented by the client)
 
@@ -750,6 +777,8 @@ Codec IDs (host-selected):
 Notes:
 - If `width == 0`, the client may tear down video output and show a “no video” hint.
 - The on-device decoder is configured with `(width, height)`.
+- The host sends `Configure` when the connection is set up and again at the start of every stream, immediately before that stream's first `Frame`. The second one carries the size the encoder really uses (`width`/`height` rounded down to even) and the pixel size of the captured display in `hWidth`/`hHeight`.
+- The captured display is scaled to `width` x `height` as a whole (no letterboxing), so touch and pen coordinates keep covering the full display.
 
 #### `Frame` (Host -> Client)
 Client behavior:
@@ -758,12 +787,24 @@ Client behavior:
 - The remainder is passed to the decoder as codec stream bytes indicated by `codecId` from `Configure` (H.264 fallback if absent).
 
 Payload layout (inferred from reads):
-- `frame_meta` (`u8`) — currently unused on client, host-defined.
+- `frame_meta` (`u8`) — host-defined flags:
+  - bit 0 (`0x01`): the payload is a keyframe (clients may ignore it)
+  - bit 7 (`0x80`): `timestamp_100ns` follows
 - `timestamp_100ns` (`u64`, optional when `frame_meta & 0x80 != 0`)
 - `h264_bytes[...]`
 
+Host behaviour (Windows):
+- One `Frame` is exactly one access unit in Annex B form (start codes), H.264 High profile or H.265 Main, no B-frames, encoder in low-latency mode (one picture in, one access unit out).
+- The decoder gets no out-of-band codec data. Every keyframe therefore carries its parameter sets in the same payload (SPS + PPS, plus VPS for H.265), and the first `Frame` after a `Configure` is always such a keyframe. The host never sends a `Frame` without real encoded data.
+- Keyframes are sent at the start of a stream, when the client asks (`Command` 1), and periodically: every `keyframeInterval` frames but at most once a second. The periodic one is what lets a decoder that was recreated (new surface) recover when the client cannot ask.
+- `timestamp_100ns` is the capture time since the stream started; it increases strictly from frame to frame.
+- Pacing: a frame is sent when the captured display changes, at most `fps` times a second, where `fps` = the host's refresh cap setting (default 120, maximum 240) clamped to the display's refresh rate. After the last change the host repeats the unchanged picture twice at the frame interval and then every 200 ms, because the client only releases a decoded picture once the next access unit is queued.
+- Bitrate follows picture size, frame rate and the quality setting (about 0.02–0.08 bit per pixel and frame, frames above 60 per second counted half, clamped to 1–80 Mbit/s; 30 % less for H.265).
+- The mouse pointer is drawn into the picture by the host; `PointerMove`/`PointerShape` are not sent.
+
 #### `FrameDone` (Client -> Host)
 - `encoderId` (`i32`)
+- Sent once for every `Frame` received. The host counts it for diagnostics only; it does not wait for it before sending the next frame (flow control is TCP's).
 
 #### `PointerMove` (Host -> Client)
 - `x` (`i16`)
@@ -782,28 +823,37 @@ Layout:
 - `points[count]` where each point is 8 bytes:
   - `pointerId` (`u8`)
   - `down` (`u8`) — `1` pressed/contact, `0` released for the up pointer
-  - `x` (`i16`) — normalized [0..1] scaled by 32767
-  - `y` (`i16`) — normalized [0..1] scaled by 32767
+  - `x` (`i16`) — `0..=32767`, left to right edge of the target display
+  - `y` (`i16`) — `0..=32767`, top to bottom edge of the target display
   - `size` (`i16`) — normalized size scaled by 32767
 
 Notes:
 - For ACTION_DOWN/ACTION_UP, `count` is `1` and only the action index is serialized.
 - For move/pointer changes, `count` is `pointerCount` and all pointers are serialized.
+- On cancel, every pointer is serialized with `down` = `0`.
+- Host tracks each pointer and injects the contacts (up to 10) with the Windows synthetic pointer API onto the session's target display (primary monitor by default), subject to the touch input permission; out-of-range values are clamped.
+- Host lifts any contacts still down when the client disconnects or the permission is revoked.
+- The touch permission is off by default on the host (see Remote input permissions).
 
 #### `Pen` (Client -> Host)
 Fixed 11 bytes:
 - `flags` (`u8`)
-  - bit 0: contact
-  - bit 1: hover
-  - bit 2: buttonDown
-- `x` (`i16`) normalized [0..1] * 32767
-- `y` (`i16`) normalized [0..1] * 32767
-- `pressure` (`i16`) normalized [0..1] * 32767
-- `rotation` (`i16`) normalized (stylus axis 8) * 32767, or `0` when emulated
-- `tilt` (`i16`) normalized (stylus axis 25) * 32767, or `0` when emulated
+  - bit 0 (`0x01`): tip in contact
+  - bit 1 (`0x02`): in range/hovering (may be set together with bit 0; neither set means the pen left range)
+  - bit 2 (`0x04`): primary barrel button held
+  - bit 3 (`0x08`): eraser end (inverted pen)
+  - bit 4 (`0x10`): secondary button held
+- `x` (`i16`) — `0..=32767`, left to right edge of the target display
+- `y` (`i16`) — `0..=32767`, top to bottom edge of the target display
+- `pressure` (`i16`) — `0..=32767`; host scales it to Windows `0..=1024`
+- `rotation` (`i16`) — azimuth (stylus axis 8), `-32767..=32767` = -180..180 degrees; `0` = tip pointing toward the top of the screen, positive clockwise; `0` when emulated
+- `tilt` (`i16`) — (stylus axis 25) `0..=32767` = 0..90 degrees away from perpendicular to the screen; `0` = no tilt reported, also when emulated
 
 Notes:
 - In “emulated” mode, pressure is derived from touch size or SonarPen amplitude calibration.
+- Host injects the pen with the Windows synthetic pointer API onto the session's target display (primary monitor by default), subject to the pen input permission. `tilt`/`rotation` become `tiltX = atan2(-sin(rotation)·sin(tilt), cos(tilt))`, `tiltY = atan2(cos(rotation)·sin(tilt), cos(tilt))`; the barrel button maps to `PEN_FLAG_BARREL`, the eraser end to `PEN_FLAG_INVERTED` (plus `PEN_FLAG_ERASER` in contact) and the secondary button to `PEN_FLAG_ERASER`.
+- Host lifts the pen and takes it out of range when the client disconnects or the permission is revoked.
+- The pen permission is off by default on the host (see Remote input permissions).
 
 #### `Scale` (Both)
 The `Scale` data type is **multi-form**, keyed by a leading signed byte (`i8`):
@@ -844,10 +894,14 @@ Sent by the action menu to represent a key/action press originating from a speci
 
 #### `Keyboard` (Client -> Host)
 - `down` (`u8`) — 1 down, 0 up
-- `keyIndex` (`i32`) — index into a shared key list (`KeyCodesKt.KEY_CODES` mapping in reference)
+- `keyIndex` (`i32`) — Android `KeyEvent` keycode (e.g. `KEYCODE_A` = 29, `KEYCODE_ENTER` = 66)
+- Host maps the keycode to a Windows scan code and injects it with `SendInput`, subject to the keyboard input permission; unmapped keycodes are ignored.
+- Host releases any keys still held when the client disconnects or the permission is revoked.
+- The keyboard permission is off by default on the host (see Remote input permissions).
 
 #### `Command` (Client -> Host)
 - `commandId` (`i32`) — host-defined command index.
+  - `1` = request keyframe: the client's decoder cannot continue from the frames it has (it was just created, hit an error, or had to drop an access unit). The host answers with a keyframe on the next frame it sends.
 
 #### `Capabilities` (Both)
 Payload (Little Endian):
@@ -859,13 +913,87 @@ Payload (Little Endian):
   - bit 4: H.266 (reserved; advertise only if supported)
   - bit 5: EVC (MPEG-5 Part 1)
   - bit 6: MPEG-5 LCEVC
-- `flags` (`u32`) — feature flags (vNext, currently 0).
-- Optional fields may be appended in future versions.
+- `flags` (`u32`) — feature flags; an older peer sends 0.
+  - bit 0 (`0x1`): the sender understands `DeviceInfo` and `SetName`
+  - bit 1 (`0x2`): the sender understands profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
+  - The host sets both. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
+- `refreshHz` (`u16`, optional, Client -> Host only) — the device's display refresh rate, appended after `flags`. The host reads it when the payload is at least 10 bytes and the value is not 0, and shows it in the device list.
+- Optional fields may be appended in future versions; a receiver reads the first eight bytes and ignores the rest.
+- The client sends its `Capabilities` as soon as the host connects. The Windows host advertises only codecs it has an encoder for (H.264, and H.265 when a Media Foundation HEVC encoder is installed), waits up to 750 ms for the client's mask and selects only from codecs both sides listed.
 
 Negotiation rule (Windows-first):
 - Host selects codec in priority order: **H.265 HEVC → AV1 → H.264 → VP9** based on the intersection of host + client `codecMask`.
 - Host sends selected `codecId` in `Configure` v2 extension.
 - EVC/LCEVC are optional advanced codecs; only select when explicitly preferred and both sides advertise support.
+
+#### `DeviceInfo` (Client -> Host)
+Sent by the client on every connection right after its `Capabilities`, without waiting for anything from the host, and again whenever its friendly name changes (including after a `SetName`).
+
+Strings are a `u16` byte length followed by that many UTF-8 bytes, no terminator.
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 1 | `version` (`u8`) | `1` |
+| 1 | 16 | `deviceId` | Random id generated by the app on first run and kept in its preferences. Identifies the tablet across reconnects, transports and addresses. All zero = none. |
+| 17 | 4 | `capabilities` (`u32`) | bit 0 accepts `SetName`; bit 1 profile sync; bit 2 touch; bit 3 pen/stylus; bit 4 keyboard; bit 5 macro pad; bit 6 video decode |
+| 21 | 2 | `screenWidth` (`u16`) | Native screen width in pixels, `0` = unknown |
+| 23 | 2 | `screenHeight` (`u16`) | Native screen height in pixels |
+| 25 | 2 | `refreshHz` (`u16`) | Display refresh rate, `0` = unknown |
+| 27 | 2 + n | `name` (string) | Friendly name set by the user (`device_name`); may be empty. At most 96 bytes. |
+| … | 2 + n | `model` (string) | Manufacturer and model, e.g. `samsung SM-X710` |
+| … | 2 + n | `appVersion` (string) | App `versionName` |
+
+Offsets are of the payload, after the `data_type` byte. Bytes after `appVersion` belong to a later version and are ignored. A packet shorter than its fields say is dropped.
+
+#### `SetName` (Host -> Client)
+- `name` (string as above, at most 96 bytes) — the friendly name the user gave the device on the host.
+
+Sent only to a device whose `DeviceInfo.capabilities` has bit 0. The client stores it as its friendly name and answers with a fresh `DeviceInfo`. The host sends at most 4 per connection.
+
+Names (host rules):
+- The host's name for a device is trimmed, has control characters removed and whitespace collapsed, is capped at 48 characters and is unique among the host's devices: a clash gets ` (2)`, ` (3)`, … (compared without regard to case).
+- The latest explicit rename wins. A rename on the host is sent at once when the device is connected, otherwise at its next connect (it then overrides what the device reports). A name the device reports that differs from the host's is otherwise adopted (the user renamed it on the tablet, or the host sees it for the first time); if making it unique changed it, the device is told the unique name.
+- A device that reports no name is told the host's name, unless the host only has a placeholder ("Tablet (192.168.1.20)"); a placeholder is replaced by the reported model.
+- Two host records that report the same `deviceId` are the same tablet (for example added once by USB and once by Wi‑Fi). The one that is not connected is folded into the other: the older record's user settings win and both ways of reaching the tablet are kept.
+
+#### Profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
+The user's setup follows them from tablet to tablet. A **profile** is one JSON document owned by the client app: macro pad, keyboard layout and frame, pen settings, appearance. The host stores the newest copy (`profile.json` in the app data folder) and never interprets it beyond checking that it is JSON. Video settings (codec, resolution, bitrate, frame rate) are not part of a profile and are not synced. Connection settings and the device's name are per device and do not belong in it either.
+
+`ProfileOffer` (Client -> Host) and `ProfilePush` (Host -> Client) share one 24-byte header:
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 4 | `transferId` (`u32`) | Chosen by the sender; echoed by the chunks and the ack of this transfer. The host uses ids with the top bit set, the client ids without. |
+| 4 | 2 | `schemaVersion` (`u16`) | Format version of the document, defined by the client app |
+| 6 | 2 | `flags` (`u16`) | `0` |
+| 8 | 8 | `timestampMs` (`u64`) | When the profile was last changed, Unix milliseconds (device clock) |
+| 16 | 4 | `totalLen` (`u32`) | Document size in bytes. `0` in an offer = "I have no profile". At most 1 048 576. |
+| 20 | 4 | `crc32` (`u32`) | CRC‑32 of the whole document (IEEE, as `java.util.zip.CRC32`) |
+
+`ProfileChunk` (Both): `transferId` (`u32`), `offset` (`u32`), then the data — everything after the 8 header bytes, 1 to 8192 bytes. Chunks are sent in order with no gaps; the last one completes `totalLen`. Chunking keeps every packet under the 9996-byte reference limit.
+
+`ProfileAck` (Both, 13 bytes): `transferId` (`u32`), `status` (`u8`), `timestampMs` (`u64`, the profile the sender of the ack now holds, `0` = none).
+
+| `status` | Name | Meaning |
+|---:|---|---|
+| 0 | `STORED` | The transfer is complete and was accepted. |
+| 1 | `SEND` | Offer accepted: send the chunks. |
+| 2 | `UP_TO_DATE` | Both sides hold the same profile; nothing is transferred. |
+| 3 | `NEWER_AVAILABLE` | The host's copy is newer; a `ProfilePush` follows. |
+| 4 | `SYNC_DISABLED` | Sync is switched off on the sender's side for this pairing. |
+| 5 | `REJECTED` | Too large, out of order, checksum mismatch, not JSON, or an unsupported `schemaVersion`. |
+
+`ProfileRequest` (Host -> Client, 1 byte): `reason` (`u8`, `0` = the user pressed "sync now"). The client answers with a `ProfileOffer`, or with `ProfileAck` `SYNC_DISABLED` (`transferId` 0) when sync is off on the device.
+
+Exchange:
+1. Client, after `DeviceInfo`, when the host advertised profile sync and sync is on on the device: `ProfileOffer`. It offers again whenever its profile changes during the session.
+2. Host answers with `ProfileAck`: `UP_TO_DATE`; or `SEND`, after which the client sends the chunks and the host answers `STORED` (or `REJECTED`); or `NEWER_AVAILABLE` followed by `ProfilePush` and its chunks, which the client applies and answers with `STORED` (or `REJECTED`); or `SYNC_DISABLED`.
+3. When the host stores a new profile it pushes it to every other connected device that supports sync and has it switched on.
+4. The client adopts the `timestampMs` of a `STORED` ack as the timestamp of its profile.
+
+Which copy is newer (host): the higher `schemaVersion` wins, so a tablet with an older app never overwrites a newer format; then the later `timestampMs` wins (**last writer wins**). Equal version and timestamp with equal checksum and size is the same profile; with a different checksum the device's copy is taken. An offer stamped more than 24 hours ahead of the host clock is stored with the host's time, so a wrong device clock cannot pin a profile as newest. If a newer profile arrives from another device while one is still uploading, the upload is answered with `NEWER_AVAILABLE` instead of being stored.
+
+Opt-out is per device and exists on both sides: the host has a sync switch per device (off: offers are answered `SYNC_DISABLED`, nothing is pushed or requested); a device with sync off sends no offer and answers pushes and requests with `SYNC_DISABLED`.
 
 #### `Unlock` (Reserved)
 UberDisplay does not implement the `Unlock` flow.
@@ -935,6 +1063,25 @@ UberDisplay must support multiple virtual displays and multiple Android clients 
   - provide a session switcher,
   - isolate input routing per session.
   - (MVP: allow only one active session per Android device.)
+
+### Implemented on the host: several tablets at once
+The host keeps a **device registry** (`devices.json` in the app data folder; `paired_devices.json` from earlier versions is migrated once). Per device: a stable host-side id, friendly name, transport (`tcp` or `usb`), last known address and TCP port (default 1445, configurable on the tablet) and/or adb serial, input permissions, target display, auto-connect, profile sync switch, last seen, and what the device reported (its own id, name, model, app version, capabilities, screen size, refresh rate).
+
+Connections:
+- The host dials each tablet. Every device has its own connection: socket, reader thread, outbound queue with a writer thread, statistics, reconnect loop, and over USB its own `adb forward` from a free local port to that device's port.
+- States shown to the user: `offline`, `connecting`, `waiting` (the tablet does not answer; the host keeps trying), `connected`, `error` (with the reason).
+- A lost link is redialed with a growing pause: 1.5, 3, 6, 12, 20, then every 30 seconds. A device set to auto-connect is dialed at host start and redialed without limit; other devices get 4 attempts after a loss and none after a failed first connect.
+- A tablet that accepts the socket and closes it before sending anything has turned this PC away (its "allowed PCs" setting). That is reported as its own reason ("the tablet turned this PC away — approve this PC on the tablet") and, unless the device is set to auto-connect, not retried. Over USB the same silent close also happens when no session screen is open, so the message names both.
+- On every connection the host sends the handshake and its `Capabilities`; after a reconnect also the last `Configure`, and a stream that was running when the link dropped is started again.
+
+Input from several tablets:
+- **Keyboard**: keys from all devices go to the one system keyboard. Held keys are tracked per device; a key two devices hold is released when the last one lets go, and a device that disconnects or loses its keyboard permission releases only its own keys.
+- **Touch**: all devices share the one synthetic touch device and its 10 contacts. A contact is identified by device and `pointerId`, so pointer 0 of two tablets are two contacts; each keeps its slot until it lifts. When all 10 are in use, further fingers are ignored until one lifts. Coordinates map onto the device's own target display; a device without one follows the session's display target, then the primary monitor.
+- **Pen**: there is one synthetic pen. It belongs to the device whose stylus entered range first and stays with it until that stylus leaves range (or the device disconnects or loses its pen permission). Pen packets from other devices are dropped meanwhile; the next one to arrive after the pen is free takes it.
+- Everything a device holds — keys, contacts, the pen if it owns it — is released when it disconnects, when its permission for that input is switched off, and for pointers when its target display changes. Other devices' input is not touched.
+- Effective permission per device = host switch AND that device's permission.
+
+Video: one stream, to the **active** device (the one the user started a session with; it can be changed). The other connected tablets are input-only for now. Each connection already carries its own stream sender (outbound queue, per-device `FrameDone` count, codec mask); what is missing for simultaneous streams is one capture-and-encode pipeline per target display and per-stream session state.
 
 ### Protocol implications
 - Introduce a **session id / display id** concept in the vNext control plane so the PC can target configuration and stream selection per display/session.
@@ -1039,7 +1186,7 @@ Recommended hardening for UberDisplay:
 
 ## 11) Performance & Reliability Requirements
 
-- Target framerate: up to 60 FPS (configurable).
+- Target framerate: up to 120 FPS by default (host refresh cap setting, up to 240), never above the refresh rate of the captured display.
 - Latency: prioritize low-latency decode/render; disable vsync where possible for presentation timing.
 - Robustness:
   - time out on broken sockets,

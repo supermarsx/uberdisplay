@@ -79,6 +79,20 @@ pub struct CapabilitiesPacket {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct CommandPacket {
+    pub command_id: i32,
+}
+
+/// `Command` id a client sends when its decoder needs a fresh keyframe (new surface, decode
+/// error, dropped input).
+pub const COMMAND_REQUEST_KEYFRAME: i32 = 1;
+
+/// `frame_meta` bit 0: the payload is a keyframe that carries its parameter sets.
+pub const FRAME_META_KEYFRAME: u8 = 0x01;
+/// `frame_meta` bit 7: an 8-byte timestamp follows the meta byte.
+pub const FRAME_META_TIMESTAMP: u8 = 0x80;
+
+#[derive(Debug, PartialEq)]
 pub enum ClientPacket {
     Touch(TouchPacket),
     Pen(PenPacket),
@@ -86,6 +100,11 @@ pub enum ClientPacket {
     InputKey(InputKeyPacket),
     FrameDone(FrameDonePacket),
     Capabilities(CapabilitiesPacket),
+    DeviceInfo(super::device::DeviceInfoPacket),
+    ProfileOffer(super::device::ProfileHeader),
+    ProfileChunk(super::device::ProfileChunkPacket),
+    ProfileAck(super::device::ProfileAckPacket),
+    Command(CommandPacket),
 }
 
 pub fn build_state_packet(payload: &[u8]) -> Vec<u8> {
@@ -117,7 +136,7 @@ pub fn build_frame_packet(packet: FramePacket<'_>) -> Vec<u8> {
     buffer.push(3);
     let mut frame_meta = packet.frame_meta;
     if packet.timestamp_100ns.is_some() {
-        frame_meta |= 0x80;
+        frame_meta |= FRAME_META_TIMESTAMP;
     }
     buffer.push(frame_meta);
     if let Some(timestamp) = packet.timestamp_100ns {
@@ -145,6 +164,11 @@ pub fn parse_client_packet(bytes: &[u8]) -> Result<ClientPacket, PacketError> {
         15 => parse_keyboard_packet(payload).map(ClientPacket::Keyboard),
         4 => parse_frame_done_packet(payload).map(ClientPacket::FrameDone),
         17 => parse_capabilities_packet(payload).map(ClientPacket::Capabilities),
+        18 => super::device::parse_device_info(payload).map(ClientPacket::DeviceInfo),
+        20 => super::device::parse_profile_header(payload).map(ClientPacket::ProfileOffer),
+        21 => super::device::parse_profile_chunk(payload).map(ClientPacket::ProfileChunk),
+        23 => super::device::parse_profile_ack(payload).map(ClientPacket::ProfileAck),
+        16 => parse_command_packet(payload).map(ClientPacket::Command),
         other => Err(PacketError::UnsupportedDataType(*other)),
     }
 }
@@ -218,8 +242,19 @@ fn parse_frame_done_packet(payload: &[u8]) -> Result<FrameDonePacket, PacketErro
     })
 }
 
+fn parse_command_packet(payload: &[u8]) -> Result<CommandPacket, PacketError> {
+    if payload.len() != 4 {
+        return Err(PacketError::PayloadTooShort);
+    }
+
+    Ok(CommandPacket {
+        command_id: i32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]),
+    })
+}
+
 fn parse_capabilities_packet(payload: &[u8]) -> Result<CapabilitiesPacket, PacketError> {
-    if payload.len() != 8 {
+    // Later protocol versions may append fields; the first eight bytes keep their meaning.
+    if payload.len() < 8 {
         return Err(PacketError::PayloadTooShort);
     }
 
@@ -381,5 +416,45 @@ mod tests {
                 flags: 2,
             })
         );
+    }
+
+    #[test]
+    fn parses_capabilities_packet_with_appended_fields() {
+        let payload = [3u8, 0, 0, 0, 0, 0, 0, 0, 0xAA, 0xBB];
+        let packet = parse_client_packet(&[17u8].iter().chain(payload.iter()).copied().collect::<Vec<_>>()).unwrap();
+
+        assert_eq!(
+            packet,
+            ClientPacket::Capabilities(CapabilitiesPacket {
+                codec_mask: 3,
+                flags: 0,
+            })
+        );
+        assert!(parse_client_packet(&[17u8, 1, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn parses_keyframe_request_command() {
+        let packet = parse_client_packet(&[16u8, 1, 0, 0, 0]).unwrap();
+
+        assert_eq!(
+            packet,
+            ClientPacket::Command(CommandPacket {
+                command_id: COMMAND_REQUEST_KEYFRAME,
+            })
+        );
+        assert!(parse_client_packet(&[16u8, 1, 0]).is_err());
+    }
+
+    #[test]
+    fn frame_packet_keeps_keyframe_flag_next_to_timestamp_flag() {
+        let packet = build_frame_packet(FramePacket {
+            frame_meta: FRAME_META_KEYFRAME,
+            timestamp_100ns: Some(7),
+            h264_bytes: &[0, 0, 0, 1, 0x65],
+        });
+
+        assert_eq!(packet[1], FRAME_META_KEYFRAME | FRAME_META_TIMESTAMP);
+        assert_eq!(&packet[10..], &[0, 0, 0, 1, 0x65]);
     }
 }

@@ -1,0 +1,640 @@
+//! The device registry: every tablet the host knows, saved in the app data folder.
+//!
+//! One record per device, keyed by a stable host-side id. The record holds what the user set
+//! (friendly name, input permissions, target display, auto-connect, sync opt-out), how to
+//! reach the device (address and port and/or adb serial) and what the device last said about
+//! itself. The older `paired_devices.json` is migrated on first load.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::app_state::InputPermissions;
+
+pub const REGISTRY_FILE: &str = "devices.json";
+pub const LEGACY_REGISTRY_FILE: &str = "paired_devices.json";
+pub const DEFAULT_PORT: u16 = 1445;
+pub const TRANSPORT_TCP: &str = "tcp";
+pub const TRANSPORT_USB: &str = "usb";
+const REGISTRY_VERSION: u32 = 2;
+/// Longest friendly name, in characters.
+pub const MAX_NAME_CHARS: usize = 48;
+const DEFAULT_NAME: &str = "Tablet";
+
+fn default_port() -> u16 {
+    DEFAULT_PORT
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_transport() -> String {
+    TRANSPORT_TCP.to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceRecord {
+    /// Host-side id; never changes for the life of the record.
+    pub id: String,
+    /// Friendly name. Unique among the records.
+    pub name: String,
+    /// The name is a placeholder the host made up ("Tablet (192.168.1.20)"), not one the user
+    /// or the device chose.
+    #[serde(default)]
+    pub name_is_default: bool,
+    /// The host renamed the device while it was not reachable; push the name when it connects.
+    #[serde(default)]
+    pub name_pending_push: bool,
+    /// `tcp` or `usb`: how the device is dialed.
+    #[serde(default = "default_transport")]
+    pub transport: String,
+    /// Last known IP address or host name (TCP).
+    #[serde(default)]
+    pub address: Option<String>,
+    /// The TCP port the device listens on.
+    #[serde(default = "default_port")]
+    pub port: u16,
+    /// adb serial (USB).
+    #[serde(default)]
+    pub adb_serial: Option<String>,
+    #[serde(default)]
+    pub input_permissions: InputPermissions,
+    /// GDI device name of the display this device's touch and pen map onto, such as
+    /// `\\.\DISPLAY2`. `None` follows the session's display target.
+    #[serde(default)]
+    pub target_display_id: Option<String>,
+    /// Connect when the host starts and keep reconnecting when the link drops.
+    #[serde(default)]
+    pub auto_connect: bool,
+    /// Profile sync with this device. Off is the per-device opt-out.
+    #[serde(default = "default_true")]
+    pub sync_enabled: bool,
+    /// When the device was last connected, in Unix milliseconds.
+    #[serde(default)]
+    pub last_seen_ms: Option<u64>,
+    /// The device's own stable id (32 hex digits), from its `DeviceInfo`.
+    #[serde(default)]
+    pub device_uid: Option<String>,
+    /// The name the device reported for itself.
+    #[serde(default)]
+    pub reported_name: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub app_version: Option<String>,
+    /// `DeviceInfo.capabilities` as last reported.
+    #[serde(default)]
+    pub capabilities: u32,
+    #[serde(default)]
+    pub screen_width: Option<u32>,
+    #[serde(default)]
+    pub screen_height: Option<u32>,
+    #[serde(default)]
+    pub refresh_hz: Option<u32>,
+    /// Timestamp of the profile this device is known to hold, in Unix milliseconds.
+    #[serde(default)]
+    pub profile_timestamp_ms: Option<u64>,
+    #[serde(default)]
+    pub created_ms: u64,
+}
+
+impl DeviceRecord {
+    pub fn new(name: &str, transport: &str) -> Self {
+        Self {
+            id: new_id(),
+            name: sanitize_name(name),
+            name_is_default: false,
+            name_pending_push: false,
+            transport: normalize_transport(transport),
+            address: None,
+            port: DEFAULT_PORT,
+            adb_serial: None,
+            input_permissions: InputPermissions::default(),
+            target_display_id: None,
+            auto_connect: false,
+            sync_enabled: true,
+            last_seen_ms: None,
+            device_uid: None,
+            reported_name: None,
+            model: None,
+            app_version: None,
+            capabilities: 0,
+            screen_width: None,
+            screen_height: None,
+            refresh_hz: None,
+            profile_timestamp_ms: None,
+            created_ms: now_ms(),
+        }
+    }
+
+    /// Whether the record says how to dial the device with its transport.
+    pub fn is_dialable(&self) -> bool {
+        if self.transport == TRANSPORT_USB {
+            true
+        } else {
+            self.address.as_deref().is_some_and(|address| !address.trim().is_empty())
+        }
+    }
+}
+
+/// The record format before the registry: `paired_devices.json` was an array of these.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyDevice {
+    id: String,
+    name: String,
+    #[serde(default)]
+    transport: String,
+    #[serde(default)]
+    input_permissions: InputPermissions,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryFile {
+    version: u32,
+    devices: Vec<DeviceRecord>,
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn new_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(0);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    // splitmix64 over time, a counter and the process id: unique enough for a local list.
+    let mut value = nanos ^ (count << 48) ^ ((std::process::id() as u64) << 20);
+    value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^= value >> 31;
+    format!("dev-{:012x}", value & 0xFFFF_FFFF_FFFF)
+}
+
+/// `usb` for anything that mentions USB or adb, `tcp` otherwise (Wi-Fi, Ethernet, LAN).
+pub fn normalize_transport(transport: &str) -> String {
+    let lower = transport.trim().to_ascii_lowercase();
+    if lower.contains("usb") || lower.contains("adb") || lower.contains("aoap") {
+        TRANSPORT_USB.to_string()
+    } else {
+        TRANSPORT_TCP.to_string()
+    }
+}
+
+/// Trims, drops control characters, collapses runs of whitespace and caps the length.
+/// An empty result becomes "Tablet".
+pub fn sanitize_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let capped: String = collapsed.chars().take(MAX_NAME_CHARS).collect();
+    let capped = capped.trim_end().to_string();
+    if capped.is_empty() {
+        DEFAULT_NAME.to_string()
+    } else {
+        capped
+    }
+}
+
+/// `wanted`, or `wanted (2)`, `wanted (3)`, ... when another record already has that name.
+/// Names are compared without regard to case. `exclude_id` is the record being named.
+pub fn unique_name(devices: &[DeviceRecord], wanted: &str, exclude_id: Option<&str>) -> String {
+    let base = sanitize_name(wanted);
+    let taken = |candidate: &str| {
+        devices.iter().any(|device| {
+            Some(device.id.as_str()) != exclude_id
+                && device.name.to_lowercase() == candidate.to_lowercase()
+        })
+    };
+    if !taken(&base) {
+        return base;
+    }
+    for index in 2.. {
+        let suffix = format!(" ({index})");
+        let keep = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+        let stem: String = base.chars().take(keep).collect();
+        let candidate = format!("{}{suffix}", stem.trim_end());
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    unreachable!("an unused suffix always exists")
+}
+
+/// The registry in memory, written back to `path` on every change.
+#[derive(Debug, Default)]
+pub struct Registry {
+    path: Option<PathBuf>,
+    devices: Vec<DeviceRecord>,
+}
+
+impl Registry {
+    /// A registry that is not saved anywhere.
+    pub fn in_memory() -> Self {
+        Self::default()
+    }
+
+    /// Loads `devices.json` from `dir`, or migrates `paired_devices.json` when only that
+    /// exists. The legacy file is left in place.
+    pub fn load(dir: &Path) -> Self {
+        let path = dir.join(REGISTRY_FILE);
+        let mut registry = Self {
+            path: Some(path.clone()),
+            devices: Vec::new(),
+        };
+        if let Ok(text) = fs::read_to_string(&path) {
+            if let Ok(file) = serde_json::from_str::<RegistryFile>(&text) {
+                registry.devices = file.devices;
+                registry.repair();
+                return registry;
+            }
+            // Unreadable: keep the file for inspection instead of overwriting it silently.
+            let _ = fs::rename(&path, dir.join(format!("{REGISTRY_FILE}.corrupt")));
+        }
+        if let Ok(text) = fs::read_to_string(dir.join(LEGACY_REGISTRY_FILE)) {
+            registry.devices = migrate_legacy(&text);
+            if !registry.devices.is_empty() {
+                let _ = registry.save();
+            }
+        }
+        registry
+    }
+
+    /// Makes loaded records consistent: ids and names present and unique.
+    fn repair(&mut self) {
+        let mut repaired: Vec<DeviceRecord> = Vec::with_capacity(self.devices.len());
+        for mut device in std::mem::take(&mut self.devices) {
+            if device.id.trim().is_empty() || repaired.iter().any(|other| other.id == device.id)
+            {
+                device.id = new_id();
+            }
+            device.transport = normalize_transport(&device.transport);
+            device.name = unique_name(&repaired, &device.name, None);
+            if device.port == 0 {
+                device.port = DEFAULT_PORT;
+            }
+            repaired.push(device);
+        }
+        self.devices = repaired;
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        let file = RegistryFile {
+            version: REGISTRY_VERSION,
+            devices: self.devices.clone(),
+        };
+        let payload = serde_json::to_string_pretty(&file).map_err(|err| err.to_string())?;
+        // Write beside the file and rename, so a crash cannot leave half a registry.
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, payload).map_err(|err| err.to_string())?;
+        fs::rename(&temp, path).map_err(|err| err.to_string())
+    }
+
+    pub fn devices(&self) -> &[DeviceRecord] {
+        &self.devices
+    }
+
+    pub fn get(&self, id: &str) -> Option<&DeviceRecord> {
+        self.devices.iter().find(|device| device.id == id)
+    }
+
+    /// Adds a record. Its name is made unique and an id is assigned when it has none or the id
+    /// is taken.
+    pub fn add(&mut self, mut record: DeviceRecord) -> Result<DeviceRecord, String> {
+        if record.id.trim().is_empty() || self.get(&record.id).is_some() {
+            record.id = new_id();
+        }
+        record.transport = normalize_transport(&record.transport);
+        record.name = unique_name(&self.devices, &record.name, None);
+        if record.port == 0 {
+            record.port = DEFAULT_PORT;
+        }
+        if record.created_ms == 0 {
+            record.created_ms = now_ms();
+        }
+        self.devices.push(record.clone());
+        self.save()?;
+        Ok(record)
+    }
+
+    /// Changes a record in place and saves. The name stays unique whatever `change` does.
+    pub fn update(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut DeviceRecord),
+    ) -> Result<DeviceRecord, String> {
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| format!("Unknown device {id}"))?;
+        let mut record = self.devices[index].clone();
+        change(&mut record);
+        record.id = id.to_string();
+        record.transport = normalize_transport(&record.transport);
+        record.name = unique_name(&self.devices, &record.name, Some(id));
+        if record.port == 0 {
+            record.port = DEFAULT_PORT;
+        }
+        let unchanged = serde_json::to_string(&record).ok()
+            == serde_json::to_string(&self.devices[index]).ok();
+        if unchanged {
+            return Ok(record);
+        }
+        self.devices[index] = record.clone();
+        self.save()?;
+        Ok(record)
+    }
+
+    pub fn remove(&mut self, id: &str) -> Result<bool, String> {
+        let before = self.devices.len();
+        self.devices.retain(|device| device.id != id);
+        if self.devices.len() == before {
+            return Ok(false);
+        }
+        self.save()?;
+        Ok(true)
+    }
+
+    pub fn find_by_endpoint(&self, address: &str, port: u16) -> Option<&DeviceRecord> {
+        let address = address.trim();
+        self.devices.iter().find(|device| {
+            device.port == port
+                && device
+                    .address
+                    .as_deref()
+                    .is_some_and(|known| known.trim().eq_ignore_ascii_case(address))
+        })
+    }
+
+    pub fn find_by_serial(&self, serial: &str) -> Option<&DeviceRecord> {
+        self.devices
+            .iter()
+            .find(|device| device.adb_serial.as_deref() == Some(serial))
+    }
+
+    pub fn find_by_uid(&self, uid: &str) -> Option<&DeviceRecord> {
+        self.devices
+            .iter()
+            .find(|device| device.device_uid.as_deref() == Some(uid))
+    }
+
+    /// Folds `other_id` into `keep_id` when both turn out to be the same tablet: what the user
+    /// set on the older record wins, and the kept record learns the other's way of dialing.
+    /// Returns the merged record, or `None` when either id is unknown.
+    pub fn merge(&mut self, keep_id: &str, other_id: &str) -> Result<Option<DeviceRecord>, String> {
+        if keep_id == other_id {
+            return Ok(None);
+        }
+        let Some(other) = self.get(other_id).cloned() else {
+            return Ok(None);
+        };
+        if self.get(keep_id).is_none() {
+            return Ok(None);
+        }
+        self.devices.retain(|device| device.id != other_id);
+        let merged = self.update(keep_id, |keep| {
+            if other.created_ms <= keep.created_ms {
+                keep.name = other.name.clone();
+                keep.name_is_default = other.name_is_default;
+                keep.name_pending_push = other.name_pending_push;
+                keep.input_permissions = other.input_permissions.clone();
+                keep.target_display_id = other.target_display_id.clone();
+                keep.auto_connect = other.auto_connect || keep.auto_connect;
+                keep.sync_enabled = other.sync_enabled;
+                keep.created_ms = other.created_ms;
+            }
+            if keep.address.is_none() {
+                keep.address = other.address.clone();
+                keep.port = other.port;
+            }
+            if keep.adb_serial.is_none() {
+                keep.adb_serial = other.adb_serial.clone();
+            }
+            keep.profile_timestamp_ms = keep.profile_timestamp_ms.max(other.profile_timestamp_ms);
+        })?;
+        Ok(Some(merged))
+    }
+}
+
+fn migrate_legacy(text: &str) -> Vec<DeviceRecord> {
+    let legacy: Vec<LegacyDevice> = serde_json::from_str(text).unwrap_or_default();
+    let mut devices: Vec<DeviceRecord> = Vec::with_capacity(legacy.len());
+    for old in legacy {
+        let mut record = DeviceRecord::new(&old.name, &old.transport);
+        if !old.id.trim().is_empty() && !devices.iter().any(|device| device.id == old.id) {
+            record.id = old.id;
+        }
+        record.name = unique_name(&devices, &old.name, None);
+        record.input_permissions = old.input_permissions;
+        devices.push(record);
+    }
+    devices
+}
+
+// ---------------------------------------------------------------------------------------------
+// The process-wide registry
+// ---------------------------------------------------------------------------------------------
+
+static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+
+fn registry() -> &'static Mutex<Registry> {
+    REGISTRY.get_or_init(|| Mutex::new(Registry::in_memory()))
+}
+
+/// Runs `action` on the process-wide registry.
+pub fn with<T>(action: impl FnOnce(&mut Registry) -> T) -> T {
+    let mut guard = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    action(&mut guard)
+}
+
+/// Points the process-wide registry at the app data folder and loads it. Until this runs the
+/// registry lives in memory only (the command line tools never call it).
+pub fn init(dir: &Path) {
+    let loaded = Registry::load(dir);
+    with(|registry| *registry = loaded);
+}
+
+pub fn list() -> Vec<DeviceRecord> {
+    with(|registry| registry.devices().to_vec())
+}
+
+pub fn get(id: &str) -> Option<DeviceRecord> {
+    with(|registry| registry.get(id).cloned())
+}
+
+pub fn update(id: &str, change: impl FnOnce(&mut DeviceRecord)) -> Result<DeviceRecord, String> {
+    with(|registry| registry.update(id, change))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "uberdisplay-registry-{tag}-{}-{}",
+            std::process::id(),
+            new_id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn names_are_cleaned_and_capped() {
+        assert_eq!(sanitize_name("  Desk \t tablet\n"), "Desk tablet");
+        assert_eq!(sanitize_name("\u{0007}"), "Tablet");
+        assert_eq!(sanitize_name(&"x".repeat(200)).chars().count(), MAX_NAME_CHARS);
+    }
+
+    #[test]
+    fn duplicate_names_get_a_counter() {
+        let mut registry = Registry::in_memory();
+        let first = registry.add(DeviceRecord::new("Tablet", "tcp")).unwrap();
+        let second = registry.add(DeviceRecord::new("tablet", "usb")).unwrap();
+        let third = registry.add(DeviceRecord::new("Tablet", "usb")).unwrap();
+        assert_eq!(first.name, "Tablet");
+        assert_eq!(second.name, "tablet (2)");
+        assert_eq!(third.name, "Tablet (3)");
+        assert_ne!(first.id, second.id);
+
+        // Renaming onto a taken name is made unique; keeping the own name is not a clash.
+        let renamed = registry.update(&third.id, |device| device.name = "TABLET".into()).unwrap();
+        assert_eq!(renamed.name, "TABLET (3)");
+        let same = registry.update(&first.id, |device| device.name = "Tablet".into()).unwrap();
+        assert_eq!(same.name, "Tablet");
+    }
+
+    #[test]
+    fn a_long_duplicate_name_keeps_room_for_the_counter() {
+        let mut registry = Registry::in_memory();
+        let long = "n".repeat(MAX_NAME_CHARS);
+        registry.add(DeviceRecord::new(&long, "tcp")).unwrap();
+        let second = registry.add(DeviceRecord::new(&long, "tcp")).unwrap();
+        assert!(second.name.ends_with(" (2)"));
+        assert_eq!(second.name.chars().count(), MAX_NAME_CHARS);
+    }
+
+    #[test]
+    fn transport_names_are_normalized() {
+        assert_eq!(normalize_transport("USB"), "usb");
+        assert_eq!(normalize_transport("usb (adb)"), "usb");
+        assert_eq!(normalize_transport("Wi-Fi"), "tcp");
+        assert_eq!(normalize_transport(""), "tcp");
+    }
+
+    #[test]
+    fn registry_survives_a_reload() {
+        let dir = temp_dir("reload");
+        let id = {
+            let mut registry = Registry::load(&dir);
+            let mut record = DeviceRecord::new("Sofa", "tcp");
+            record.address = Some("192.168.1.20".into());
+            record.auto_connect = true;
+            record.target_display_id = Some(r"\\.\DISPLAY2".into());
+            registry.add(record).unwrap().id
+        };
+        let registry = Registry::load(&dir);
+        let record = registry.get(&id).expect("record is saved");
+        assert_eq!(record.name, "Sofa");
+        assert_eq!(record.address.as_deref(), Some("192.168.1.20"));
+        assert_eq!(record.port, DEFAULT_PORT);
+        assert!(record.auto_connect);
+        assert!(record.sync_enabled);
+        assert_eq!(record.target_display_id.as_deref(), Some(r"\\.\DISPLAY2"));
+        assert!(registry.find_by_endpoint("192.168.1.20", 1445).is_some());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_paired_devices_are_migrated() {
+        let dir = temp_dir("legacy");
+        fs::write(
+            dir.join(LEGACY_REGISTRY_FILE),
+            r#"[
+              {"id":"abc","name":"Galaxy Tab","transport":"USB","status":"Connected",
+               "lastSeen":"Just now",
+               "inputPermissions":{"enableInput":true,"touch":true,"pen":false,"keyboard":true}},
+              {"id":"abc","name":"Galaxy Tab","transport":"Wi-Fi","status":"Paired","lastSeen":null}
+            ]"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&dir);
+        let devices = registry.devices();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].id, "abc");
+        assert_eq!(devices[0].transport, "usb");
+        assert!(!devices[0].input_permissions.pen);
+        assert_ne!(devices[1].id, "abc");
+        assert_eq!(devices[1].name, "Galaxy Tab (2)");
+        assert_eq!(devices[1].transport, "tcp");
+        assert!(!devices[1].is_dialable());
+        // Migrated once: the new file now exists and the old one is untouched.
+        assert!(dir.join(REGISTRY_FILE).is_file());
+        assert!(dir.join(LEGACY_REGISTRY_FILE).is_file());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_records_without_new_fields_still_load() {
+        let dir = temp_dir("fields");
+        fs::write(
+            dir.join(REGISTRY_FILE),
+            r#"{"version":2,"devices":[{"id":"dev-1","name":"Old"}]}"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&dir);
+        let record = registry.get("dev-1").unwrap();
+        assert_eq!(record.transport, "tcp");
+        assert_eq!(record.port, DEFAULT_PORT);
+        assert!(record.sync_enabled);
+        assert!(!record.auto_connect);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn merging_keeps_the_user_settings_of_the_older_record() {
+        let mut registry = Registry::in_memory();
+        let mut old = DeviceRecord::new("Studio", "usb");
+        old.adb_serial = Some("SERIAL1".into());
+        old.auto_connect = true;
+        old.created_ms = 100;
+        let old = registry.add(old).unwrap();
+        let mut fresh = DeviceRecord::new("Tablet (192.168.1.9)", "tcp");
+        fresh.address = Some("192.168.1.9".into());
+        fresh.created_ms = 200;
+        let fresh = registry.add(fresh).unwrap();
+
+        let merged = registry.merge(&fresh.id, &old.id).unwrap().unwrap();
+        assert_eq!(registry.devices().len(), 1);
+        assert_eq!(merged.id, fresh.id);
+        assert_eq!(merged.name, "Studio");
+        assert!(merged.auto_connect);
+        assert_eq!(merged.transport, "tcp");
+        assert_eq!(merged.address.as_deref(), Some("192.168.1.9"));
+        assert_eq!(merged.adb_serial.as_deref(), Some("SERIAL1"));
+    }
+}

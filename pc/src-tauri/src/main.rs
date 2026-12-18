@@ -1,34 +1,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app_state;
 mod diagnostics_report;
-mod codec;
-mod capture;
 mod display_probe;
 mod driver_manager;
 mod driver_ipc;
 mod linux_vdd;
 mod service_manager;
-mod vdd_protocol;
-mod encoder;
-mod device_registry;
+use uberdisplay_pc::{device_store, devices, profile_sync};
 mod driver_probe;
 mod host_log;
-mod host_transport;
-mod mf_encoder;
+mod input_settings;
 mod session;
-mod session_state;
-mod stream_loop;
 mod transport_probe;
 mod settings_registry;
-mod protocol;
+
+// Modules shared with the other binaries live in the library crate.
+use uberdisplay_pc::{
+    adb_bridge, app_state, codec, encoder, host_transport, protocol, session_state, stream_loop,
+    vdd_protocol,
+};
 
 #[tauri::command]
 fn app_status(app_handle: tauri::AppHandle) -> app_state::AppStatus {
     let mut status = app_state::AppStatus::default();
     status.driver = driver_probe::probe_driver_status();
     status.transport = transport_probe::probe_transport_status();
-    status.devices = device_registry::load_devices(&app_handle);
+    status.devices = legacy_devices();
     status.settings = settings_registry::load_settings(&app_handle);
     status.session = app_state::SessionOverview {
         lifecycle: session_state::lifecycle_snapshot(),
@@ -41,46 +38,299 @@ fn platform_name() -> String {
     std::env::consts::OS.to_string()
 }
 
-#[tauri::command]
-fn list_devices(app_handle: tauri::AppHandle) -> Vec<app_state::PairedDevice> {
-    device_registry::load_devices(&app_handle)
+/// The device list in the shape `app_status` has always carried.
+fn legacy_devices() -> Vec<app_state::PairedDevice> {
+    devices::list_views()
+        .into_iter()
+        .map(|device| app_state::PairedDevice {
+            id: device.id,
+            name: device.name,
+            transport: device.transport,
+            status: device.status,
+            last_seen: device.last_seen,
+            input_permissions: device.input_permissions,
+        })
+        .collect()
 }
 
+/// Every known device with its saved settings and live state.
+#[tauri::command]
+fn list_devices() -> Vec<devices::DeviceView> {
+    devices::list_views()
+}
+
+/// What the older pairing form sends: a name, a transport and permissions. Newer callers may
+/// add how to reach the device.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceEdit {
+    #[serde(default)]
+    id: String,
+    name: String,
+    #[serde(default)]
+    transport: Option<String>,
+    #[serde(default)]
+    input_permissions: Option<app_state::InputPermissions>,
+    #[serde(default)]
+    address: Option<String>,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    adb_serial: Option<String>,
+}
+
+/// Older name of `add_device` plus the edit commands: adds the device, or updates the one
+/// with that id.
 #[tauri::command]
 fn upsert_device(
     app_handle: tauri::AppHandle,
-    device: app_state::PairedDevice,
-) -> Result<Vec<app_state::PairedDevice>, String> {
-    let mut devices = device_registry::load_devices(&app_handle);
-    if let Some(existing) = devices.iter_mut().find(|item| item.id == device.id) {
-        *existing = device;
-    } else {
-        devices.push(device);
+    device: DeviceEdit,
+) -> Result<Vec<devices::DeviceView>, String> {
+    match device_store::get(&device.id) {
+        Some(current) => {
+            if current.name != device.name.trim() {
+                devices::rename_device(&device.id, &device.name)?;
+            }
+            devices::set_endpoint(
+                &device.id,
+                device.transport,
+                device.address,
+                device.port,
+                device.adb_serial,
+            )?;
+            if let Some(permissions) = device.input_permissions {
+                devices::set_input_permissions(&device.id, permissions)?;
+            }
+        }
+        None => {
+            let added = devices::add_device(devices::NewDevice {
+                name: Some(device.name),
+                transport: device.transport,
+                address: device.address,
+                port: device.port,
+                adb_serial: device.adb_serial,
+                input_permissions: device.input_permissions,
+                ..devices::NewDevice::default()
+            })?;
+            let _ = host_log::append_log(&app_handle, format!("Added device {}", added.name));
+        }
     }
-    device_registry::save_devices(&app_handle, &devices)?;
-    Ok(devices)
+    Ok(devices::list_views())
 }
 
+/// Adds a device to the registry. A device already known by its address and port, or by its
+/// adb serial, is updated instead of being added twice.
 #[tauri::command]
-fn remove_device(app_handle: tauri::AppHandle, device_id: String) -> Result<Vec<app_state::PairedDevice>, String> {
-    let mut devices = device_registry::load_devices(&app_handle);
-    devices.retain(|device| device.id != device_id);
-    device_registry::save_devices(&app_handle, &devices)?;
-    let _ = host_log::append_log(&app_handle, format!("Removed device {}", device_id));
-    Ok(devices)
+fn add_device(
+    app_handle: tauri::AppHandle,
+    device: devices::NewDevice,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let added = devices::add_device(device)?;
+    let _ = host_log::append_log(&app_handle, format!("Added device {}", added.name));
+    Ok(devices::list_views())
 }
 
+/// Gives a device a friendly name. The saved name may differ from the requested one: it is
+/// trimmed, capped at 48 characters and made unique.
 #[tauri::command]
-fn connect_device(app_handle: tauri::AppHandle, device_id: String) -> Result<Vec<app_state::PairedDevice>, String> {
-    let mut devices = device_registry::load_devices(&app_handle);
-    if let Some(device) = devices.iter_mut().find(|item| item.id == device_id) {
-        device.status = "Connected".to_string();
-        device.last_seen = Some("Just now".to_string());
-        let _ = host_log::append_log(&app_handle, format!("Connected to {}", device.name));
-        session_state::update_active_device(Some(device.id.clone()), device.input_permissions.clone());
+fn rename_device(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    name: String,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let renamed = devices::rename_device(&device_id, &name)?;
+    let _ = host_log::append_log(&app_handle, format!("Renamed device to {}", renamed.name));
+    Ok(devices::list_views())
+}
+
+/// Disconnects a device and removes it from the registry.
+#[tauri::command]
+fn forget_device(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let name = device_store::get(&device_id).map(|device| device.name);
+    if devices::forget_device(&device_id)? {
+        let label = name.unwrap_or_else(|| device_id.clone());
+        let _ = host_log::append_log(&app_handle, format!("Removed device {label}"));
     }
-    device_registry::save_devices(&app_handle, &devices)?;
-    Ok(devices)
+    Ok(devices::list_views())
+}
+
+/// Older name of `forget_device`.
+#[tauri::command]
+fn remove_device(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+) -> Result<Vec<devices::DeviceView>, String> {
+    forget_device(app_handle, device_id)
+}
+
+/// Dials a device from its saved address or adb serial and waits for the first attempt. Other
+/// devices stay connected. Fails with the reason when the device cannot be reached; a device
+/// set to auto-connect is then left waiting and dialed again in the background.
+#[tauri::command(async)]
+fn connect_device(device_id: String) -> Result<Vec<devices::DeviceView>, String> {
+    devices::connect_device(&device_id)?;
+    Ok(devices::list_views())
+}
+
+/// Disconnects one device and stops trying to reach it. Its keys, touches and pen are
+/// released; other devices are unaffected.
+#[tauri::command(async)]
+fn disconnect_device(device_id: String) -> Result<Vec<devices::DeviceView>, String> {
+    devices::disconnect_device(&device_id)?;
+    Ok(devices::list_views())
+}
+
+/// Starts connecting every saved device that is not connected. Returns at once; progress
+/// arrives as `devices-changed` events.
+#[tauri::command]
+fn connect_all_devices() -> Vec<devices::DeviceView> {
+    devices::connect_all();
+    devices::list_views()
+}
+
+/// Connect this device when the host starts and keep reconnecting when its link drops.
+#[tauri::command]
+fn set_device_auto_connect(
+    device_id: String,
+    auto_connect: bool,
+) -> Result<Vec<devices::DeviceView>, String> {
+    devices::set_auto_connect(&device_id, auto_connect)?;
+    Ok(devices::list_views())
+}
+
+/// Sets the display this device's touch and pen map onto: a display id from `list_displays`,
+/// or `null` to follow the session's display target.
+#[tauri::command]
+fn set_device_target_display(
+    device_id: String,
+    display_id: Option<String>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    devices::set_target_display(&device_id, display_id)?;
+    Ok(devices::list_views())
+}
+
+/// Switches profile sync with this device on or off.
+#[tauri::command]
+fn set_device_sync_enabled(
+    device_id: String,
+    enabled: bool,
+) -> Result<Vec<devices::DeviceView>, String> {
+    devices::set_sync_enabled(&device_id, enabled)?;
+    Ok(devices::list_views())
+}
+
+/// Changes how a device is reached. Arguments left out keep their saved value. A connected
+/// device keeps its current link until it is reconnected.
+#[tauri::command]
+fn set_device_endpoint(
+    device_id: String,
+    transport: Option<String>,
+    address: Option<String>,
+    port: Option<u16>,
+    adb_serial: Option<String>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    devices::set_endpoint(&device_id, transport, address, port, adb_serial)?;
+    Ok(devices::list_views())
+}
+
+/// Chooses the device the display stream and the single-session commands act on. A stream
+/// running to another device is stopped.
+#[tauri::command]
+fn set_active_device(device_id: Option<String>) -> Result<Vec<devices::DeviceView>, String> {
+    if let Some(id) = &device_id {
+        if device_store::get(id).is_none() {
+            return Err(format!("Unknown device {id}"));
+        }
+    }
+    host_transport::set_active_device(device_id.as_deref());
+    Ok(devices::list_views())
+}
+
+/// Runs a profile sync with a connected device now: the device is asked for its profile and
+/// the newer side wins. The outcome shows in the device's `profile` once the exchange is done.
+#[tauri::command]
+fn sync_profile_now(device_id: String) -> Result<Vec<devices::DeviceView>, String> {
+    devices::sync_profile_now(&device_id)?;
+    Ok(devices::list_views())
+}
+
+/// The profile the host stores, without its contents; `null` when none has been synced yet.
+#[tauri::command]
+fn profile_status() -> Option<profile_sync::ProfileSummary> {
+    profile_sync::summary()
+}
+
+/// Makes a connected device the active one and sends it a video session configuration, using
+/// the codecs the device itself advertised. `start_session` then streams to it.
+#[tauri::command(async)]
+fn configure_device_session(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    width: i32,
+    height: i32,
+    host_width: i32,
+    host_height: i32,
+    encoder_id: i32,
+) -> Result<app_state::CodecSelection, String> {
+    if !host_transport::is_device_connected(&device_id) {
+        return Err("The device is not connected.".to_string());
+    }
+    // A device that sent no capabilities is an old client; those decode H.264.
+    let client_codec_mask = host_transport::device_codec_mask(&device_id).unwrap_or(1);
+    host_transport::set_active_device(Some(&device_id));
+    configure_connected_session(
+        &app_handle,
+        String::new(),
+        0,
+        width,
+        height,
+        host_width,
+        host_height,
+        encoder_id,
+        client_codec_mask,
+    )
+}
+
+/// Emits `devices-changed` with the fresh device list whenever anything about a device
+/// changes, and writes connection changes to the host log.
+fn start_device_events(app_handle: tauri::AppHandle) {
+    use std::collections::HashMap;
+    use std::sync::{mpsc, Arc, Mutex};
+    use tauri::Manager;
+
+    let (tx, rx) = mpsc::channel::<()>();
+    let tx = Mutex::new(tx);
+    host_transport::set_change_listener(Some(Arc::new(move || {
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(());
+        }
+    })));
+    std::thread::spawn(move || {
+        let mut logged: HashMap<String, (String, Option<String>)> = HashMap::new();
+        while rx.recv().is_ok() {
+            // Changes come in bursts (a connect touches several things); send one event.
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            while rx.try_recv().is_ok() {}
+            let list = devices::list_views();
+            for device in &list {
+                let now = (device.status.clone(), device.state_reason.clone());
+                let before = logged.insert(device.id.clone(), now.clone());
+                let was_offline = before.is_none() && device.status == "Offline";
+                if before.as_ref() != Some(&now) && !was_offline {
+                    let line = match &now.1 {
+                        Some(reason) => format!("{}: {} ({reason})", device.name, now.0),
+                        None => format!("{}: {}", device.name, now.0),
+                    };
+                    let _ = host_log::append_log(&app_handle, line);
+                }
+            }
+            logged.retain(|id, _| list.iter().any(|device| &device.id == id));
+            let _ = app_handle.emit_all("devices-changed", list);
+        }
+    });
 }
 
 #[tauri::command]
@@ -420,21 +670,37 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     let config = session_state::config_snapshot().ok_or_else(|| "No session config".to_string())?;
     let display_target_id = state.display_target_id.clone();
     let settings = settings_registry::load_settings(&app_handle);
-    let fps = settings.refresh_cap_hz.max(1) as u32;
-    let bitrate_kbps = (settings.quality as u32 * 80).max(500);
-    let keyframe_interval = settings.keyframe_interval.max(1) as u32;
-    stream_loop::start_streaming(
+    // Frame rate, bitrate and keyframe spacing all come from the host settings; the stream
+    // clamps the rate to what the captured display can deliver.
+    let params = stream_loop::StreamParams::from_settings(
         codec_id,
         config.encoder_id,
         config.width,
         config.height,
-        bitrate_kbps,
-        fps,
-        keyframe_interval,
+        settings.refresh_cap_hz,
+        settings.quality,
+        settings.keyframe_interval,
         display_target_id,
-    )?;
+    );
+    let info = stream_loop::start_streaming(params).map_err(|err| {
+        session_state::update_lifecycle(app_state::SessionLifecycle::Error);
+        let _ = host_log::append_log(&app_handle, format!("Session start failed: {err}"));
+        err
+    })?;
     session_state::update_lifecycle(app_state::SessionLifecycle::Streaming);
-    let _ = host_log::append_log(&app_handle, "Start session requested");
+    let _ = host_log::append_log(
+        &app_handle,
+        format!(
+            "Streaming {}x{} at {} fps, {} kbps, {} ({} capture, {})",
+            info.width,
+            info.height,
+            info.fps,
+            info.bitrate_kbps,
+            info.encoder,
+            info.capture_path,
+            info.capture_scale
+        ),
+    );
     Ok(())
 }
 
@@ -488,19 +754,98 @@ fn tcp_connect_and_configure(
     client_codec_mask: u32,
 ) -> Result<app_state::CodecSelection, String> {
     session_state::update_lifecycle(app_state::SessionLifecycle::Connecting);
-    if let Err(err) = host_transport::connect(&host, port) {
+    apply_input_settings(&app_handle);
+    if let Err(err) = devices::connect_adhoc_tcp(&host, port) {
         session_state::update_lifecycle(app_state::SessionLifecycle::Error);
         return Err(err);
     }
+    configure_connected_session(
+        &app_handle,
+        host,
+        port,
+        width,
+        height,
+        host_width,
+        host_height,
+        encoder_id,
+        client_codec_mask,
+    )
+}
 
-    let host_caps = protocol::packets::CapabilitiesPacket {
-        codec_mask: codec::host_codec_mask(),
-        flags: 0,
+/// Same as `tcp_connect_and_configure`, but reaches the device over USB through an adb forward
+/// to its port 1445. `serial` may be omitted when a single device is attached.
+#[tauri::command]
+fn usb_connect_and_configure(
+    app_handle: tauri::AppHandle,
+    serial: Option<String>,
+    width: i32,
+    height: i32,
+    host_width: i32,
+    host_height: i32,
+    encoder_id: i32,
+    client_codec_mask: u32,
+) -> Result<app_state::CodecSelection, String> {
+    session_state::update_lifecycle(app_state::SessionLifecycle::Connecting);
+    apply_input_settings(&app_handle);
+    let forward = match devices::connect_adhoc_usb(serial.as_deref()) {
+        Ok((_, forward)) => forward,
+        Err(err) => {
+            session_state::update_lifecycle(app_state::SessionLifecycle::Error);
+            let _ = host_log::append_log(&app_handle, format!("USB connect failed: {err}"));
+            return Err(err);
+        }
     };
-    let caps_packet = protocol::packets::build_capabilities_packet(host_caps);
+    let _ = host_log::append_log(
+        &app_handle,
+        format!(
+            "USB session via adb forward 127.0.0.1:{} -> {} tcp:{}",
+            forward.local_port, forward.serial, forward.device_port
+        ),
+    );
+    configure_connected_session(
+        &app_handle,
+        "127.0.0.1".to_string(),
+        forward.local_port,
+        width,
+        height,
+        host_width,
+        host_height,
+        encoder_id,
+        client_codec_mask,
+    )
+}
+
+/// Sends capabilities and the session configuration over the connection just made to
+/// `host:port`, and remembers them for reconnecting.
+fn configure_connected_session(
+    app_handle: &tauri::AppHandle,
+    host: String,
+    port: u16,
+    width: i32,
+    height: i32,
+    host_width: i32,
+    host_height: i32,
+    encoder_id: i32,
+    client_codec_mask: u32,
+) -> Result<app_state::CodecSelection, String> {
+    // Carries the feature flags, so it must not differ from the one sent at connect.
+    let caps_packet = host_transport::host_capabilities_packet();
     host_transport::send_framed_packet(&caps_packet)?;
 
-    let settings = settings_registry::load_settings(&app_handle);
+    // The tablet announces what it can decode as soon as the host connects. Give that a
+    // moment to arrive and never pick a codec it did not list.
+    let caps_deadline = std::time::Instant::now() + std::time::Duration::from_millis(750);
+    let mut announced_mask = host_transport::take_last_client_codec_mask();
+    while announced_mask.is_none() && std::time::Instant::now() < caps_deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        announced_mask = host_transport::take_last_client_codec_mask();
+    }
+    let client_codec_mask = match announced_mask {
+        Some(mask) => client_codec_mask & mask,
+        None => client_codec_mask,
+    };
+
+    let settings = settings_registry::load_settings(app_handle);
     let preferred = codec::codec_id_from_name(&settings.codec);
     let result = session::prepare_session(session::SessionConfig {
         width,
@@ -577,23 +922,121 @@ fn set_device_input_permissions(
     app_handle: tauri::AppHandle,
     device_id: String,
     permissions: app_state::InputPermissions,
-) -> Result<Vec<app_state::PairedDevice>, String> {
-    let mut devices = device_registry::load_devices(&app_handle);
-    if let Some(device) = devices.iter_mut().find(|item| item.id == device_id) {
-        device.input_permissions = permissions.clone();
-        let _ = host_log::append_log(&app_handle, format!("Updated input permissions for {}", device.name));
-        session_state::update_active_device(Some(device.id.clone()), permissions);
-    }
-    device_registry::save_devices(&app_handle, &devices)?;
-    Ok(devices)
+) -> Result<Vec<devices::DeviceView>, String> {
+    let device = devices::set_input_permissions(&device_id, permissions)?;
+    let _ = host_log::append_log(&app_handle, format!("Updated input permissions for {}", device.name));
+    Ok(devices::list_views())
+}
+
+/// Older name of `set_input_settings`.
+#[tauri::command]
+fn set_session_input_permissions(
+    app_handle: tauri::AppHandle,
+    permissions: input_settings::HostInputSettings,
+) -> Result<(), String> {
+    set_input_settings(app_handle, permissions).map(|_| ())
+}
+
+/// What input of the active device is injected right now: the saved host switches narrowed by
+/// that device's permissions. Without an active device, the host switches themselves.
+fn effective_input_permissions() -> app_state::InputPermissions {
+    host_transport::active_device()
+        .and_then(|id| host_transport::snapshot(&id))
+        .map(|link| link.effective)
+        .unwrap_or_else(|| session_state::snapshot().input_permissions)
+}
+
+/// Applies the saved host switches to every device, releasing whatever a switch that is now
+/// off still held down. Each device's own permissions narrow them further.
+fn apply_input_settings(app_handle: &tauri::AppHandle) -> app_state::InputPermissions {
+    let settings = input_settings::load_settings(app_handle);
+    host_transport::apply_input_permissions(settings.effective(None));
+    effective_input_permissions()
 }
 
 #[tauri::command]
-fn set_session_input_permissions(
-    permissions: app_state::InputPermissions,
-) -> Result<(), String> {
-    session_state::update_input_permissions(permissions);
-    Ok(())
+fn get_input_settings(app_handle: tauri::AppHandle) -> input_settings::HostInputSettings {
+    input_settings::load_settings(&app_handle)
+}
+
+#[tauri::command]
+fn set_input_settings(
+    app_handle: tauri::AppHandle,
+    settings: input_settings::HostInputSettings,
+) -> Result<input_settings::HostInputSettings, String> {
+    input_settings::save_settings(&app_handle, &settings)?;
+    apply_input_settings(&app_handle);
+    let on_off = |enabled: bool| if enabled { "on" } else { "off" };
+    let _ = host_log::append_log(
+        &app_handle,
+        format!(
+            "Remote input: master {}, keyboard {}, touch {}, pen {}",
+            on_off(settings.enable_input),
+            on_off(settings.keyboard),
+            on_off(settings.touch),
+            on_off(settings.pen)
+        ),
+    );
+    Ok(settings)
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InputStatus {
+    connected: bool,
+    /// The saved host switches.
+    settings: input_settings::HostInputSettings,
+    /// What is injected right now, after the active device's permissions.
+    effective: app_state::InputPermissions,
+    keys_injected: u64,
+    pointer_frames: u64,
+    /// Last keyboard injection failure of the current connection.
+    keyboard_error: Option<String>,
+    /// Last touch or pen injection failure of the current connection.
+    pointer_error: Option<String>,
+    /// The adb forward of a USB session.
+    usb: Option<adb_bridge::ForwardInfo>,
+}
+
+#[tauri::command]
+fn input_status(app_handle: tauri::AppHandle) -> InputStatus {
+    use std::sync::Mutex;
+    // Errors already written to the host log, so each one is logged once.
+    static LOGGED: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
+
+    let keyboard_error = uberdisplay_pc::input_inject::last_error();
+    let pointer_error = uberdisplay_pc::pointer_inject::last_error();
+    if let Ok(mut logged) = LOGGED.lock() {
+        if logged.0 != keyboard_error {
+            if let Some(error) = &keyboard_error {
+                let _ = host_log::append_log(&app_handle, format!("Keyboard injection failed: {error}"));
+            }
+            logged.0 = keyboard_error.clone();
+        }
+        if logged.1 != pointer_error {
+            if let Some(error) = &pointer_error {
+                let _ = host_log::append_log(&app_handle, format!("Touch/pen injection failed: {error}"));
+            }
+            logged.1 = pointer_error.clone();
+        }
+    }
+
+    InputStatus {
+        connected: host_transport::is_connected(),
+        settings: input_settings::load_settings(&app_handle),
+        effective: effective_input_permissions(),
+        keys_injected: uberdisplay_pc::input_inject::injected_count(),
+        pointer_frames: uberdisplay_pc::pointer_inject::injected_frames(),
+        keyboard_error,
+        pointer_error,
+        usb: host_transport::active_forward(),
+    }
+}
+
+/// Android devices adb sees over USB, in any state.
+#[tauri::command]
+fn usb_list_devices() -> Result<Vec<adb_bridge::AdbDevice>, String> {
+    adb_bridge::list_devices()
 }
 
 #[tauri::command]
@@ -611,6 +1054,31 @@ fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle();
+            let data_dir = handle
+                .path_resolver()
+                .app_data_dir()
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()));
+            device_store::init(&data_dir);
+            profile_sync::init(&data_dir);
+            // Nothing is injected until the saved switches say so.
+            apply_input_settings(&handle);
+            start_device_events(handle.clone());
+            // Devices set to auto-connect are dialed in the background from here on.
+            let started = devices::auto_connect_all();
+            if started > 0 {
+                let _ = host_log::append_log(&handle, format!("Auto-connecting {started} device(s)"));
+            }
+            Ok(())
+        })
+        .on_window_event(|event| {
+            // Leave nothing behind: sockets closed, injected input released, adb forwards removed.
+            let closing = matches!(event.event(), tauri::WindowEvent::Destroyed);
+            if closing && event.window().label() == "main" {
+                host_transport::disconnect_all();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_status,
             platform_name,
@@ -618,6 +1086,19 @@ fn main() {
             upsert_device,
             remove_device,
             connect_device,
+            add_device,
+            rename_device,
+            forget_device,
+            disconnect_device,
+            connect_all_devices,
+            set_device_auto_connect,
+            set_device_target_display,
+            set_device_sync_enabled,
+            set_device_endpoint,
+            set_active_device,
+            sync_profile_now,
+            profile_status,
+            configure_device_session,
             update_settings,
             reset_settings,
             negotiate_codec,
@@ -655,6 +1136,11 @@ fn main() {
             record_action,
             set_device_input_permissions,
             set_session_input_permissions,
+            get_input_settings,
+            set_input_settings,
+            input_status,
+            usb_list_devices,
+            usb_connect_and_configure,
             stop_session
         ])
         .run(tauri::generate_context!())

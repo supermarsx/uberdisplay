@@ -150,6 +150,15 @@ pub struct SessionStats {
     pub dxgi_last_bytes: u32,
     pub capture_path: String,
     pub capture_scale: String,
+    /// Frame rate the session runs at after clamping to the display.
+    pub target_fps: u32,
+    /// Name of the encoder in use.
+    pub encoder: String,
+    pub keyframes_sent: u64,
+    /// Readback + colour conversion time of the latest captured frame.
+    pub capture_ms: f32,
+    /// Average encode time per frame over the last second.
+    pub encode_ms: f32,
 }
 
 impl Default for SessionStats {
@@ -167,6 +176,11 @@ impl Default for SessionStats {
             dxgi_last_bytes: 0,
             capture_path: "Unknown".to_string(),
             capture_scale: "Unknown".to_string(),
+            target_fps: 0,
+            encoder: String::new(),
+            keyframes_sent: 0,
+            capture_ms: 0.0,
+            encode_ms: 0.0,
         }
     }
 }
