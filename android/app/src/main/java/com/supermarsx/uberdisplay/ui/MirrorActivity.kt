@@ -1,68 +1,156 @@
 package com.supermarsx.uberdisplay.ui
 
-import android.os.Bundle
-import androidx.appcompat.app.AppCompatActivity
-import com.supermarsx.uberdisplay.R
-import com.supermarsx.uberdisplay.AppServices
-import com.supermarsx.uberdisplay.input.InputSenderStub
-import com.supermarsx.uberdisplay.input.PenInputHandler
-import com.supermarsx.uberdisplay.input.TouchInputHandler
-import android.view.KeyEvent
-import android.widget.Button
-import android.widget.Toast
 import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import androidx.preference.PreferenceManager
-import android.widget.LinearLayout
+import com.google.android.material.button.MaterialButton
+import com.supermarsx.uberdisplay.AppServices
+import com.supermarsx.uberdisplay.R
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuRepository
 import com.supermarsx.uberdisplay.actionmenu.ActionMenuSender
+import com.supermarsx.uberdisplay.input.PcKeyboardView
+import com.supermarsx.uberdisplay.input.PointerRouter
+import com.supermarsx.uberdisplay.input.RemoteKeys
+import com.supermarsx.uberdisplay.sonarpen.SonarPenSession
+import com.supermarsx.uberdisplay.transport.TransportOutbox
 import com.supermarsx.uberdisplay.transport.TransportStatus
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 class MirrorActivity : AppCompatActivity() {
-    private val inputSender = InputSenderStub()
-    private var lastState: com.supermarsx.uberdisplay.ConnectionState =
-        com.supermarsx.uberdisplay.ConnectionState.IDLE
     private val actionMenuSender = ActionMenuSender()
+
+    private lateinit var waitingOverlay: View
+    private lateinit var waitingSpinner: View
+    private lateinit var waitingTitle: TextView
+    private lateinit var waitingBody: TextView
+    private lateinit var waitingAddress: TextView
+    private lateinit var controlsPanel: View
+    private lateinit var controlsHandle: MaterialButton
+    private lateinit var sessionDot: View
+    private lateinit var sessionStatus: TextView
+    private lateinit var sessionToggle: MaterialButton
+    private lateinit var infoBanner: TextView
+    private lateinit var keyboard: PcKeyboardView
+    private lateinit var router: PointerRouter
+    private lateinit var frame: KeyboardFrame
+    private lateinit var sonarPen: SonarPenSession
+    private lateinit var resizeButton: View
+
+    private var paused = false
+    private var videoSeen = false
+    private val autoHide = Runnable {
+        // Not while the user has the keyboard editor or the menu deliberately in use.
+        if (videoSeen) setControlsVisible(false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_mirror)
+        paused = savedInstanceState?.getBoolean(KEY_PAUSED) ?: false
 
-        savedInstanceState?.getString(KEY_LAST_STATE)?.let { name ->
-            lastState = runCatching {
-                com.supermarsx.uberdisplay.ConnectionState.valueOf(name)
-            }.getOrDefault(lastState)
+        waitingOverlay = findViewById(R.id.waitingOverlay)
+        waitingSpinner = findViewById(R.id.waitingSpinner)
+        waitingTitle = findViewById(R.id.waitingTitle)
+        waitingBody = findViewById(R.id.waitingBody)
+        waitingAddress = findViewById(R.id.waitingAddress)
+        controlsPanel = findViewById(R.id.controlsPanel)
+        controlsHandle = findViewById(R.id.controlsHandle)
+        sessionDot = findViewById(R.id.sessionDot)
+        sessionStatus = findViewById(R.id.sessionStatus)
+        sessionToggle = findViewById(R.id.sessionToggleButton)
+        infoBanner = findViewById(R.id.mirrorInfoBanner)
+        keyboard = findViewById(R.id.keyboardOverlay)
+
+        bindInput()
+        bindSurface()
+
+        controlsHandle.setOnClickListener {
+            val show = controlsPanel.visibility != View.VISIBLE
+            // The panel and the keyboard editor share the top of the screen.
+            if (show) frame.hideEditor()
+            setControlsVisible(show)
+        }
+        findViewById<View>(R.id.actionMenuButton).setOnClickListener {
+            startActivity(Intent(this, ActionMenuActivity::class.java))
+        }
+        findViewById<View>(R.id.disconnectButton).setOnClickListener {
+            SessionUi.stop()
+            finish()
+        }
+        resizeButton = findViewById(R.id.keyboardResizeButton)
+        frame = KeyboardFrame(findViewById(R.id.mirrorRoot), keyboard, "kbd_overlay", 46) {
+            // Keep the editor below the Menu handle, which stays on screen.
+            (controlsHandle.parent as View).top + controlsHandle.bottom
+        }
+        findViewById<View>(R.id.keyboardToggleButton).setOnClickListener {
+            val show = keyboard.visibility != View.VISIBLE
+            if (!show) {
+                keyboard.releaseAll()
+                frame.hideEditor()
+            }
+            keyboard.visibility = if (show) View.VISIBLE else View.GONE
+            resizeButton.visibility = keyboard.visibility
+            if (show) frame.apply()
+        }
+        resizeButton.setOnClickListener {
+            // Fold the panel away first so the editor does not open on top of it.
+            if (!frame.isEditing) setControlsVisible(false)
+            frame.toggleEditor()
+        }
+        findViewById<View>(R.id.rotateButton).setOnClickListener { SessionUi.rotate(this) }
+        Backdrop.install(waitingOverlay as android.view.ViewGroup, R.drawable.bg_display)
+        sessionToggle.setOnClickListener {
+            paused = !paused
+            if (paused) {
+                keyboard.releaseAll()
+                router.reset()
+                // Paused means nothing is listening, the microphone included.
+                sonarPen.stop()
+                SessionUi.stop()
+            } else {
+                SessionUi.ensureStarted(this)
+                sonarPen.start()
+            }
+            render()
         }
 
-        val root = findViewById<android.view.View>(R.id.mirrorRoot)
+        keyboard.listener = PcKeyboardView.Listener { code, down -> RemoteKeys.send(code, down) }
+    }
+
+    private fun bindInput() {
+        val root = findViewById<InputSurfaceLayout>(R.id.mirrorRoot)
         root.isFocusableInTouchMode = true
         root.requestFocus()
+        // The router applies the Input and Pen settings and only sends while a host is
+        // connected, so nothing piles up in the outbox.
+        router = PointerRouter(this, SessionUi.prefs(this))
+        root.router = router
+        sonarPen = SonarPenSession(this, root)
+    }
 
-        root.setOnTouchListener(TouchInputHandler(inputSender))
-        root.setOnGenericMotionListener(PenInputHandler(inputSender))
-
+    private fun bindSurface() {
         val surfaceView = findViewById<SurfaceView>(R.id.mirrorSurface)
         val textureView = findViewById<TextureView>(R.id.mirrorTexture)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 AppServices.decoderController.setSurface(holder.surface)
-                textureView.visibility = android.view.View.GONE
+                textureView.visibility = View.GONE
             }
 
-            override fun surfaceChanged(
-                holder: SurfaceHolder,
-                format: Int,
-                width: Int,
-                height: Int
-            ) {
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                 AppServices.decoderController.setSurface(holder.surface)
             }
 
@@ -72,7 +160,7 @@ class MirrorActivity : AppCompatActivity() {
         })
 
         if (!surfaceView.holder.surface.isValid) {
-            textureView.visibility = android.view.View.VISIBLE
+            textureView.visibility = View.VISIBLE
             textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(
                     surface: android.graphics.SurfaceTexture,
@@ -96,120 +184,145 @@ class MirrorActivity : AppCompatActivity() {
                 override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
             }
         }
-
-        val actionButton = findViewById<Button>(R.id.actionMenuButton)
-        actionButton.setOnClickListener {
-            startActivity(Intent(this, ActionMenuActivity::class.java))
-            Toast.makeText(this, R.string.action_menu_placeholder, Toast.LENGTH_SHORT).show()
-        }
-
-        renderActionMenu()
-
-        val disconnectButton = findViewById<Button>(R.id.disconnectButton)
-        disconnectButton.setOnClickListener {
-            AppServices.connectionController.stop()
-            finish()
-        }
-
-        val toggleButton = findViewById<Button>(R.id.sessionToggleButton)
-        toggleButton.setOnClickListener {
-            val controller = AppServices.connectionController
-            if (lastState == com.supermarsx.uberdisplay.ConnectionState.CONNECTED ||
-                lastState == com.supermarsx.uberdisplay.ConnectionState.WAITING
-            ) {
-                controller.stop()
-            } else {
-                val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-                when (prefs.getString("connection_mode", "tcp")) {
-                    "aoap" -> controller.startAoap()
-                    else -> controller.startTcp()
-                }
-                controller.markConnected()
-            }
-        }
     }
 
     override fun onStart() {
         super.onStart()
-        AppServices.connectionController.markConnected()
-        bindSessionStatus()
-        updateTcpStatus()
-        startTcpStatusTicker()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        AppServices.connectionController.stop()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        renderActionMenu()
-        updateTcpStatus()
-    }
-
-    private fun bindSessionStatus() {
-        val statusView = findViewById<android.widget.TextView>(R.id.sessionStatus)
-        val toggleButton = findViewById<Button>(R.id.sessionToggleButton)
+        if (!paused) SessionUi.ensureStarted(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AppServices.connectionController.stateStore().state.collect { state ->
-                    val textRes = when (state) {
-                        com.supermarsx.uberdisplay.ConnectionState.IDLE ->
-                            R.string.session_status_idle
-                        com.supermarsx.uberdisplay.ConnectionState.WAITING ->
-                            R.string.session_status_waiting
-                        com.supermarsx.uberdisplay.ConnectionState.CONNECTED ->
-                            R.string.session_status_connected
-                        com.supermarsx.uberdisplay.ConnectionState.ERROR ->
-                            R.string.session_status_error
-                    }
-                    statusView.setText(textRes)
-                    lastState = state
-                    toggleButton.setText(
-                        if (state == com.supermarsx.uberdisplay.ConnectionState.CONNECTED ||
-                            state == com.supermarsx.uberdisplay.ConnectionState.WAITING
-                        ) {
-                            R.string.session_pause
-                        } else {
-                            R.string.session_resume
-                        }
-                    )
+                while (isActive) {
+                    render()
+                    delay(500)
                 }
             }
         }
     }
 
-    private fun updateTcpStatus() {
-        val tcpView = findViewById<android.widget.TextView>(R.id.tcpStatus)
-        tcpView.text = getString(
-            R.string.tcp_status_summary,
-            TransportStatus.tcpConnections,
-            TransportStatus.tcpState.name
-        )
+    override fun onResume() {
+        super.onResume()
+        SessionUi.applyDisplayPrefs(this)
+        applyKeyboardPrefs()
+        router.reload()
+        if (!paused) sonarPen.start()
+        renderActionMenu()
+        render()
     }
 
-    private fun updateDecoderStatus() {
-        val banner = findViewById<android.widget.TextView>(R.id.mirrorInfoBanner)
-        val status = AppServices.decoderController.getStatus()
-        val surfaceLabel = if (status.surfaceBound) "surface" else "pending surface"
-        banner.text = getString(
-            R.string.mirror_info_decoder_status,
-            status.mimeType,
-            status.width,
-            status.height,
-            surfaceLabel
-        )
+    override fun onPause() {
+        super.onPause()
+        // The microphone is only held while this screen is in front.
+        sonarPen.stop()
     }
 
-    private fun startTcpStatusTicker() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    updateTcpStatus()
-                    updateDecoderStatus()
-                    delay(1000)
-                }
+    override fun onStop() {
+        super.onStop()
+        keyboard.releaseAll()
+        router.reset()
+        SessionUi.release(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The keyboard is sized from its container, which rotation changes.
+        keyboard.post { frame.apply() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) SessionUi.applyDisplayPrefs(this)
+    }
+
+    private fun applyKeyboardPrefs() {
+        val prefs = SessionUi.prefs(this)
+        keyboard.applyPrefs(prefs)
+        frame.apply()
+    }
+
+    private fun setControlsVisible(visible: Boolean) {
+        controlsPanel.visibility = if (visible) View.VISIBLE else View.GONE
+        controlsHandle.setText(if (visible) R.string.controls_hide else R.string.controls)
+        controlsHandle.alpha = if (visible) 0.85f else 0.45f
+    }
+
+    /** Draws what is really happening: listening, connected, or showing video. */
+    private fun render() {
+        val prefs = SessionUi.prefs(this)
+        val link = SessionUi.link()
+        val decoder = AppServices.decoderController.getStatus()
+        val streaming = link == SessionUi.Link.LINKED && decoder.decoderStarted
+
+        SessionUi.setDot(sessionDot, link)
+        sessionStatus.text = when {
+            streaming -> getString(R.string.link_streaming, decoder.width, decoder.height)
+            link == SessionUi.Link.LINKED -> getString(R.string.link_connected)
+            link == SessionUi.Link.WAITING -> getString(R.string.link_waiting)
+            else -> getString(R.string.link_off)
+        }
+        sessionToggle.setText(if (paused) R.string.resume else R.string.pause)
+
+        waitingOverlay.visibility = if (streaming) View.GONE else View.VISIBLE
+        if (!streaming) renderWaiting(link)
+
+        if (streaming && !videoSeen) {
+            videoSeen = true
+            if (prefs.getBoolean("display_auto_hide", true)) {
+                // Optionally leave the menu up for a moment so it can still be reached.
+                val delaySec = prefs.getString("display_auto_hide_delay", "0")?.toIntOrNull() ?: 0
+                controlsPanel.removeCallbacks(autoHide)
+                if (delaySec > 0) controlsPanel.postDelayed(autoHide, delaySec * 1000L) else autoHide.run()
+            }
+        } else if (!streaming && videoSeen) {
+            videoSeen = false
+            controlsPanel.removeCallbacks(autoHide)
+            setControlsVisible(true)
+        }
+
+        if (prefs.getBoolean("display_show_stats", false)) {
+            infoBanner.visibility = View.VISIBLE
+            val surface = if (decoder.surfaceBound) "surface" else "no surface"
+            val video = "${decoder.mimeType} ${decoder.width}x${decoder.height} $surface"
+            val network = "tcp ${TransportStatus.tcpState.name.lowercase()} " +
+                "in ${TransportStatus.tcpPacketsIn} out ${TransportStatus.tcpPacketsOut} " +
+                "queued ${TransportOutbox.tcpQueue.size()}"
+            infoBanner.text = when (prefs.getString("display_stats_content", "all")) {
+                "video" -> video
+                "network" -> network
+                else -> getString(R.string.stats_line, video, network)
+            }
+        } else {
+            infoBanner.visibility = View.GONE
+        }
+    }
+
+    private fun renderWaiting(link: SessionUi.Link) {
+        val addresses = SessionUi.addresses(this)
+        val usb = SessionUi.isUsbMode(this)
+        waitingAddress.visibility = View.GONE
+        waitingSpinner.visibility = View.VISIBLE
+        when {
+            paused || link == SessionUi.Link.OFF -> {
+                waitingSpinner.visibility = View.INVISIBLE
+                waitingTitle.setText(R.string.paused_title)
+                waitingBody.setText(R.string.paused_body)
+            }
+            link == SessionUi.Link.LINKED -> {
+                waitingTitle.setText(R.string.waiting_video_title)
+                waitingBody.setText(R.string.waiting_video_body)
+            }
+            usb -> {
+                waitingTitle.setText(R.string.waiting_title)
+                waitingBody.setText(R.string.waiting_body_usb)
+            }
+            addresses.isEmpty() -> {
+                waitingTitle.setText(R.string.waiting_title)
+                waitingBody.setText(R.string.waiting_body_none)
+            }
+            else -> {
+                waitingTitle.setText(R.string.waiting_title)
+                waitingBody.text = getString(R.string.waiting_body_wifi, SessionUi.port(this))
+                waitingAddress.visibility = View.VISIBLE
+                waitingAddress.text = addresses.joinToString("\n")
             }
         }
     }
@@ -217,44 +330,54 @@ class MirrorActivity : AppCompatActivity() {
     private fun renderActionMenu() {
         val container = findViewById<LinearLayout>(R.id.actionMenuContainer)
         container.removeAllViews()
-        val repo = ActionMenuRepository(this)
-        val items = repo.getItems().take(10)
+        val items = ActionMenuRepository(this).getItems().take(10)
+        findViewById<View>(R.id.actionMenuScroll).visibility =
+            if (items.isEmpty()) View.GONE else View.VISIBLE
         for (item in items) {
-            val button = Button(this)
+            val button = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle
+            )
             button.text = item.title
-            button.setOnClickListener {
-                actionMenuSender.sendTap(item)
-            }
+            button.setOnClickListener { actionMenuSender.sendTap(item) }
             button.setOnLongClickListener {
                 actionMenuSender.sendConfig(item)
-                Toast.makeText(this, getString(R.string.action_menu_config_sent, item.title), Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    getString(R.string.action_menu_config_sent, item.title),
+                    Toast.LENGTH_SHORT
+                ).show()
                 true
             }
-            container.addView(button)
-        }
-        if (items.isEmpty()) {
-            val hint = android.widget.TextView(this)
-            hint.text = getString(R.string.action_menu_empty_hint)
-            container.addView(hint)
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            params.marginEnd = (8 * resources.displayMetrics.density).toInt()
+            container.addView(button, params)
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        inputSender.sendKey(keyCode, true)
-        return super.onKeyDown(keyCode, event)
-    }
-
-    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        inputSender.sendKey(keyCode, false)
-        return super.onKeyUp(keyCode, event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The SonarPen button can arrive as a headset key; the SDK turns it into its callback.
+        if (sonarPen.handleKey(event)) return true
+        if (SessionUi.prefs(this).getBoolean("input_hw_keyboard", true) &&
+            RemoteKeys.isFromHardwareKeyboard(event) &&
+            (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)
+        ) {
+            // Consume it so Tab, Esc and friends act on the PC instead of this screen.
+            if (RemoteKeys.send(event.keyCode, event.action == KeyEvent.ACTION_DOWN)) return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(KEY_LAST_STATE, lastState.name)
+        outState.putBoolean(KEY_PAUSED, paused)
         super.onSaveInstanceState(outState)
     }
 
     companion object {
-        private const val KEY_LAST_STATE = "mirror_last_state"
+        private const val KEY_PAUSED = "mirror_paused"
     }
 }

@@ -12,7 +12,10 @@
     </queries>
 
     <application
+        android:name=".UberDisplayApp"
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.UberDisplay">
@@ -27,13 +30,40 @@
         </activity>
 
         <activity
-            android:name=".ui.MirrorActivity"
+            android:name=".ui.OnboardingActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".ui.MirrorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.MacroDeckActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/action_macro_title" />
+
+        <activity
+            android:name=".ui.KeyboardActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/keyboard_title" />
 
         <activity
             android:name=".settings.SettingsActivity"
             android:exported="false"
             android:label="@string/settings_title" />
+
+        <activity
+            android:name=".ui.PenTestActivity"
+            android:exported="false"
+            android:label="@string/pen_test_title" />
+
+        <activity
+            android:name=".settings.LibrariesActivity"
+            android:exported="false"
+            android:label="@string/pref_licenses" />
 
         <activity
             android:name=".sonarpen.SonarPenCalibrationActivity"

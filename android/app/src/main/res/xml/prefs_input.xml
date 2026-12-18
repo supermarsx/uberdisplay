@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:key="cat_forward" android:title="@string/settings_category_forward" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat android:key="input_touch" android:title="@string/pref_input_touch" android:summary="@string/pref_input_touch_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="input_pen" android:title="@string/pref_input_pen" android:summary="@string/pref_input_pen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="input_hw_keyboard" android:title="@string/pref_input_hw_keyboard" android:summary="@string/pref_input_hw_keyboard_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="input_touch_size" android:title="@string/pref_input_touch_size" android:summary="@string/pref_input_touch_size_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_keyboard" android:title="@string/settings_category_keyboard" app:initialExpandedChildrenCount="6" app:iconSpaceReserved="false">
+        <ListPreference android:key="kbd_layout" android:title="@string/pref_kbd_layout" android:entries="@array/kbd_layout_entries" android:entryValues="@array/kbd_layout_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <Preference android:key="kbd_frame_note" android:title="@string/pref_kbd_frame" android:summary="@string/pref_kbd_frame_summary" android:selectable="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_sticky_mods" android:title="@string/pref_kbd_sticky" android:summary="@string/pref_kbd_sticky_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_repeat" android:title="@string/pref_kbd_repeat" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_haptics" android:title="@string/pref_kbd_haptics" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_sound" android:title="@string/pref_kbd_sound" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="kbd_repeat_delay" android:title="@string/pref_kbd_repeat_delay" android:summary="@string/pref_kbd_repeat_delay_summary" app:min="150" android:max="1000" android:defaultValue="420" app:seekBarIncrement="10" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="kbd_repeat_interval" android:title="@string/pref_kbd_repeat_interval" android:summary="@string/pref_kbd_repeat_interval_summary" app:min="15" android:max="200" android:defaultValue="45" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="kbd_haptic_strength" android:title="@string/pref_kbd_haptic_strength" android:entries="@array/haptic_strength_entries" android:entryValues="@array/haptic_strength_values" android:defaultValue="normal" android:summary="%s" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="kbd_label_scale" android:title="@string/pref_kbd_label_scale" android:summary="@string/pref_kbd_label_scale_summary" app:min="70" android:max="150" android:defaultValue="100" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="kbd_layout_note" android:title="@string/pref_kbd_layout_note" android:summary="@string/pref_kbd_layout_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_macros" android:title="@string/settings_category_macros" app:initialExpandedChildrenCount="3" app:iconSpaceReserved="false">
+        <Preference android:key="macro_deck_open" android:title="@string/pref_macro_open" android:summary="@string/pref_macro_open_summary" app:iconSpaceReserved="false" />
+        <ListPreference android:key="macro_size" android:title="@string/pref_macro_size" android:entries="@array/macro_size_entries" android:entryValues="@array/macro_size_values" android:defaultValue="medium" android:summary="%s" app:iconSpaceReserved="false" />
+        <Preference android:key="macro_deck_reset" android:title="@string/pref_macro_reset" android:summary="@string/pref_macro_reset_summary" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="macro_hold_ms" android:title="@string/pref_macro_hold" android:summary="@string/pref_macro_hold_summary" app:min="5" android:max="200" android:defaultValue="25" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="macro_gap_ms" android:title="@string/pref_macro_gap" android:summary="@string/pref_macro_gap_summary" app:min="5" android:max="500" android:defaultValue="35" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_gestures" android:title="@string/settings_category_gestures" app:initialExpandedChildrenCount="2" app:iconSpaceReserved="false">
+        <EditTextPreference android:key="gesture_two_finger_tap" android:title="@string/pref_gesture_two" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="gesture_three_finger_tap" android:title="@string/pref_gesture_three" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="gesture_tap_ms" android:title="@string/pref_gesture_tap_ms" android:summary="@string/pref_gesture_tap_ms_summary" app:min="100" android:max="600" android:defaultValue="300" app:seekBarIncrement="10" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="gesture_tap_slop" android:title="@string/pref_gesture_tap_slop" android:summary="@string/pref_gesture_tap_slop_summary" app:min="8" android:max="64" android:defaultValue="24" app:seekBarIncrement="2" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_action_menu" android:title="@string/settings_category_action_menu" app:iconSpaceReserved="false">
+        <Preference android:key="action_menu_edit" android:title="@string/action_menu_edit" android:summary="@string/action_menu_subtitle" app:iconSpaceReserved="false" />
+        <Preference android:key="action_menu_send_config" android:title="@string/action_menu_send_config" android:summary="@string/action_menu_send_config_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

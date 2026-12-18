@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/settingsChangedAction"
+        android:title="@string/search_changed_chip"
+        android:visible="false"
+        app:showAsAction="ifRoom|withText" />
+    <item
+        android:id="@+id/settingsSearchAction"
+        android:icon="@drawable/ic_search"
+        android:title="@string/search_settings"
+        app:iconTint="@color/ud_text"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/settingsResetTabAction"
+        android:title="@string/reset_tab"
+        app:showAsAction="never" />
+</menu>

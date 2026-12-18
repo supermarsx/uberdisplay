@@ -22,6 +22,8 @@ class SonarPenSettingsTest {
                 PreferenceManager.getDefaultSharedPreferences(activity)
                     .edit().putString("sonarpen_pressure_curve", "1").commit()
             }
+            // Settings are tabbed; the SonarPen options live on the Pen tab.
+            onView(withText(R.string.tab_pen)).perform(click())
             onView(withText(R.string.sonarpen_pressure_curve)).perform(click())
             onView(withText("Low")).perform(click())
             scenario.onActivity { activity ->

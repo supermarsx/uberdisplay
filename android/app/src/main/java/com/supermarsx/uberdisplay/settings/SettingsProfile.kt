@@ -1,0 +1,161 @@
+package com.supermarsx.uberdisplay.settings
+
+import com.supermarsx.uberdisplay.input.Macro
+import com.supermarsx.uberdisplay.input.MacroButton
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * Settings as one portable document, for export, import and (later) syncing the same blob
+ * between tablets through the host.
+ *
+ * Shape, version 1:
+ * ```json
+ * {
+ *   "format": "uberdisplay-settings",
+ *   "version": 1,
+ *   "device": "SM-X910",
+ *   "settings": { "connection_port": "1445", "pen_hover": true, "pen_offset_x": -4 },
+ *   "macros": [ { "label": "Copy", "keys": "Ctrl+C", "color": "accent" } ]
+ * }
+ * ```
+ * - `settings` maps a preference key to its stored value: JSON `true`/`false` for switches,
+ *   a whole number for sliders, a string for lists and text. Keys are the same as in
+ *   `res/xml/prefs_*.xml`, plus the keyboard frame keys (`kbd_full_*`, `kbd_overlay_*`).
+ * - `macros` is the macro pad in order; it replaces the pad on import. Omit it to leave
+ *   the pad alone.
+ * - `device` is informational (the friendly name of the tablet that wrote the file).
+ * - Never exported, and ignored on import: whether the first-run guide was finished, and
+ *   the list of approved PCs, which belong to one tablet.
+ *
+ * A reader must reject a different `format` or a `version` newer than it knows, skip keys
+ * it does not know, and skip values of the wrong type instead of failing.
+ */
+object SettingsProfile {
+    const val FORMAT = "uberdisplay-settings"
+    const val VERSION = 1
+
+    /** Keys that stay on this tablet. The macro pad travels as `macros` instead. */
+    val EXCLUDED = setOf("onboarding_done", "connection_approved_hosts", "macro_deck")
+
+    class Profile(val settings: Map<String, Any>, val macros: List<MacroButton>?, val device: String)
+
+    /** What an import would do. */
+    class Plan(
+        val changes: Map<String, Any>,
+        val unchanged: Int,
+        val skipped: List<String>,
+        val macros: List<MacroButton>?
+    )
+
+    class InvalidProfile(message: String) : Exception(message)
+
+    // region pure logic
+
+    /** The stored values worth exporting: supported types only, without [EXCLUDED]. */
+    fun exportable(all: Map<String, *>): Map<String, Any> {
+        val out = sortedMapOf<String, Any>()
+        for ((key, value) in all) {
+            if (key in EXCLUDED) continue
+            if (value is Boolean || value is Int || value is String) out[key] = value
+        }
+        return out
+    }
+
+    /** Keys the app stores without a row in the preference XML. */
+    fun isFrameKey(key: String): Boolean =
+        (key.startsWith("kbd_full_") || key.startsWith("kbd_overlay_")) &&
+            key.substringAfterLast('_') in setOf("width", "height", "opacity", "anchor")
+
+    /**
+     * Compares [incoming] with what is stored now. A key is applied only when [schema] (or
+     * the frame keys) knows it and the value has the stored type.
+     */
+    fun plan(
+        incoming: Map<String, Any>,
+        current: Map<String, *>,
+        schema: Map<String, SettingsDefaults.Type>,
+        macros: List<MacroButton>? = null,
+        currentMacros: List<MacroButton>? = null
+    ): Plan {
+        val changes = sortedMapOf<String, Any>()
+        val skipped = ArrayList<String>()
+        var unchanged = 0
+        for ((key, raw) in incoming) {
+            val type = schema[key] ?: if (isFrameKey(key)) SettingsDefaults.Type.INT else null
+            val value: Any? = when {
+                key in EXCLUDED || type == null -> null
+                type == SettingsDefaults.Type.BOOL -> raw as? Boolean
+                type == SettingsDefaults.Type.INT -> wholeNumber(raw)
+                else -> raw as? String
+            }
+            when {
+                value == null -> skipped.add(key)
+                current[key] == value -> unchanged++
+                else -> changes[key] = value
+            }
+        }
+        val validMacros = macros?.filter { !Macro.parse(it.keys).isNullOrEmpty() }
+        return Plan(changes, unchanged, skipped, validMacros?.takeIf { it != currentMacros })
+    }
+
+    private fun wholeNumber(raw: Any): Int? = when (raw) {
+        is Int -> raw
+        is Long -> if (raw in Int.MIN_VALUE..Int.MAX_VALUE) raw.toInt() else null
+        is Double -> if (raw == Math.floor(raw) && Math.abs(raw) < 1e9) raw.toInt() else null
+        else -> null
+    }
+
+    // endregion
+
+    // region JSON
+
+    fun toJson(settings: Map<String, Any>, macros: List<MacroButton>, device: String): String {
+        val values = JSONObject()
+        for ((key, value) in settings) values.put(key, value)
+        val pad = JSONArray()
+        for (button in macros) {
+            pad.put(
+                JSONObject().put("label", button.label).put("keys", button.keys).put("color", button.color)
+            )
+        }
+        return JSONObject()
+            .put("format", FORMAT)
+            .put("version", VERSION)
+            .put("device", device)
+            .put("settings", values)
+            .put("macros", pad)
+            .toString(2)
+    }
+
+    /** Reads a profile, or throws [InvalidProfile] saying why the text is not one. */
+    fun parse(text: String): Profile {
+        try {
+            val root = JSONObject(text)
+            if (root.optString("format") != FORMAT) throw InvalidProfile("format")
+            val version = root.optInt("version", 0)
+            if (version < 1 || version > VERSION) throw InvalidProfile("version")
+            val values = root.optJSONObject("settings") ?: throw InvalidProfile("settings")
+            val settings = LinkedHashMap<String, Any>()
+            for (key in values.keys()) {
+                val value = values.get(key)
+                if (value is Boolean || value is Number || value is String) settings[key] = value
+            }
+            val pad = root.optJSONArray("macros")
+            val macros = pad?.let {
+                (0 until it.length()).mapNotNull { index ->
+                    val item = it.optJSONObject(index) ?: return@mapNotNull null
+                    MacroButton(
+                        item.optString("label"), item.optString("keys"), item.optString("color", "plain")
+                    )
+                }
+            }
+            return Profile(settings, macros, root.optString("device"))
+        } catch (e: JSONException) {
+            throw InvalidProfile("json")
+        }
+    }
+
+    // endregion
+}

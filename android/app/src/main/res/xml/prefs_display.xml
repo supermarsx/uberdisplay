@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:key="cat_appearance" android:title="@string/settings_category_appearance" app:iconSpaceReserved="false">
+        <ListPreference android:key="app_theme" android:title="@string/pref_theme" android:entries="@array/theme_entries" android:entryValues="@array/theme_values" android:defaultValue="system" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="backdrop_enabled" android:title="@string/pref_backdrop" android:summary="@string/pref_backdrop_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="backdrop_fade" android:title="@string/pref_backdrop_fade" android:entries="@array/backdrop_fade_entries" android:entryValues="@array/backdrop_fade_values" android:defaultValue="balanced" android:summary="%s" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_screen" android:title="@string/settings_category_screen" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat android:key="display_keep_awake" android:title="@string/pref_keep_awake" android:summary="@string/pref_keep_awake_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="display_fullscreen" android:title="@string/pref_fullscreen" android:summary="@string/pref_fullscreen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_orientation" android:title="@string/pref_orientation" android:entries="@array/orientation_entries" android:entryValues="@array/orientation_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="display_hfr" android:title="@string/pref_hfr" android:summary="@string/pref_hfr_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="decoder_low_latency" android:title="@string/pref_low_latency" android:summary="@string/pref_low_latency_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_overlay" android:title="@string/settings_category_overlay" app:initialExpandedChildrenCount="2" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat android:key="display_auto_hide" android:title="@string/pref_auto_hide" android:summary="@string/pref_auto_hide_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="display_show_stats" android:title="@string/pref_show_stats" android:summary="@string/pref_show_stats_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_auto_hide_delay" android:title="@string/pref_auto_hide_delay" android:entries="@array/auto_hide_delay_entries" android:entryValues="@array/auto_hide_delay_values" android:defaultValue="0" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_stats_content" android:title="@string/pref_stats_content" android:entries="@array/stats_content_entries" android:entryValues="@array/stats_content_values" android:defaultValue="all" android:summary="%s" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

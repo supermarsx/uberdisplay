@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:key="cat_pen_general" android:title="@string/settings_category_pen_general" app:initialExpandedChildrenCount="6" app:iconSpaceReserved="false">
+        <Preference android:key="pen_test_open" android:title="@string/pref_pen_test" android:summary="@string/pref_pen_test_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="pen_note" android:title="@string/pref_pen_note" android:summary="@string/pref_pen_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="pen_hover" android:title="@string/pref_pen_hover" android:summary="@string/pref_pen_hover_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="pen_tilt" android:title="@string/pref_pen_tilt" android:summary="@string/pref_pen_tilt_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="pen_eraser" android:title="@string/pref_pen_eraser" android:summary="@string/pref_pen_eraser_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="pen_palm_rejection" android:title="@string/pref_pen_palm" android:summary="@string/pref_pen_palm_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_palm_window" android:title="@string/pref_pen_palm_window" android:summary="@string/pref_pen_palm_window_summary" app:min="0" android:max="1500" android:defaultValue="400" app:seekBarIncrement="50" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_pen_pressure" android:title="@string/settings_category_pen_pressure" app:iconSpaceReserved="false">
+        <ListPreference android:key="pen_pressure_curve" android:title="@string/pref_pen_curve" android:entries="@array/pen_curve_entries" android:entryValues="@array/pen_curve_values" android:defaultValue="linear" android:summary="%s" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_pressure_min" android:title="@string/pref_pen_pressure_min" android:summary="@string/pref_pen_pressure_min_summary" app:min="0" android:max="60" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_pressure_max" android:title="@string/pref_pen_pressure_max" android:summary="@string/pref_pen_pressure_max_summary" app:min="40" android:max="100" android:defaultValue="100" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_pressure_smoothing" android:title="@string/pref_pen_pressure_smoothing" app:min="0" android:max="90" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_pen_position" android:title="@string/settings_category_pen_position" app:iconSpaceReserved="false">
+        <SeekBarPreference android:key="pen_position_smoothing" android:title="@string/pref_pen_position_smoothing" android:summary="@string/pref_pen_position_smoothing_summary" app:min="0" android:max="90" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_offset_x" android:title="@string/pref_pen_offset_x" android:summary="@string/pref_pen_offset_summary" app:min="-40" android:max="40" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_offset_y" android:title="@string/pref_pen_offset_y" app:min="-40" android:max="40" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_margin_x" android:title="@string/pref_pen_margin_x" android:summary="@string/pref_pen_margin_summary" app:min="0" android:max="40" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_margin_y" android:title="@string/pref_pen_margin_y" app:min="0" android:max="40" android:defaultValue="0" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="pen_calibrate_open" android:title="@string/pref_pen_calibrate" android:summary="@string/pref_pen_calibrate_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="pen_reset" android:title="@string/pref_pen_reset" android:summary="@string/pref_pen_reset_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_pen_button" android:title="@string/settings_category_pen_button" app:initialExpandedChildrenCount="3" app:iconSpaceReserved="false">
+        <ListPreference android:key="pen_side_button" android:title="@string/pref_pen_side_button" android:entries="@array/pen_side_button_entries" android:entryValues="@array/pen_side_button_values" android:defaultValue="barrel" android:summary="%s" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_click" android:title="@string/pref_pen_click" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_double_click" android:title="@string/pref_pen_double_click" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_swipe_up" android:title="@string/pref_pen_swipe_up" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_swipe_down" android:title="@string/pref_pen_swipe_down" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_swipe_left" android:title="@string/pref_pen_swipe_left" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="pen_macro_swipe_right" android:title="@string/pref_pen_swipe_right" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_click_ms" android:title="@string/pref_pen_click_ms" android:summary="@string/pref_pen_click_ms_summary" app:min="150" android:max="1000" android:defaultValue="450" app:seekBarIncrement="10" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_double_click_ms" android:title="@string/pref_pen_double_click_ms" android:summary="@string/pref_pen_double_click_ms_summary" app:min="150" android:max="1000" android:defaultValue="450" app:seekBarIncrement="10" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="pen_flick_dp" android:title="@string/pref_pen_flick_dp" android:summary="@string/pref_pen_flick_dp_summary" app:min="16" android:max="160" android:defaultValue="48" app:seekBarIncrement="4" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="pen_air_note" android:title="@string/pref_pen_air_note" android:summary="@string/pref_pen_air_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_sonarpen" android:title="@string/settings_category_sonarpen" app:iconSpaceReserved="false">
+        <Preference android:key="sonarpen_status" android:title="@string/sonarpen_status_title" android:summary="@string/sonarpen_status_unknown" android:selectable="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="sonarpen_session" android:title="@string/pref_sonarpen_session" android:summary="@string/pref_sonarpen_session_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="sonarpen_pressure_curve" android:title="@string/sonarpen_pressure_curve" android:entries="@array/sonarpen_pressure_entries" android:entryValues="@array/sonarpen_pressure_values" android:defaultValue="1" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="sonarpen_touch_size" android:title="@string/sonarpen_touch_size" android:summary="@string/sonarpen_touch_size_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="sonarpen_pen_only" android:title="@string/sonarpen_pen_only" android:summary="@string/sonarpen_pen_only_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="sonarpen_button_macro" android:title="@string/pref_sonarpen_button" android:dialogMessage="@string/macro_keys_help" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <Preference android:key="sonarpen_calibrate" android:title="@string/sonarpen_calibrate" android:summary="@string/sonarpen_calibrate_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

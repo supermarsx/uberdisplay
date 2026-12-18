@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:padding="@dimen/page_padding">
+
+    <LinearLayout
+        android:id="@+id/guideTop"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="640dp">
+
+        <TextView
+            android:id="@+id/guideStep"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.UD.Label" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/guideSkip"
+            style="@style/Widget.UD.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/guide_skip" />
+    </LinearLayout>
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/guideProgress"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        app:indicatorColor="@color/ud_primary"
+        app:layout_constraintEnd_toEndOf="@id/guideTop"
+        app:layout_constraintStart_toStartOf="@id/guideTop"
+        app:layout_constraintTop_toBottomOf="@id/guideTop"
+        app:trackColor="@color/ud_raised_high"
+        app:trackCornerRadius="2dp"
+        app:trackThickness="4dp" />
+
+    <ScrollView
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="24dp"
+        android:layout_marginBottom="16dp"
+        android:fillViewport="true"
+        app:layout_constraintBottom_toTopOf="@id/guideButtons"
+        app:layout_constraintEnd_toEndOf="@id/guideTop"
+        app:layout_constraintStart_toStartOf="@id/guideTop"
+        app:layout_constraintTop_toBottomOf="@id/guideProgress">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/guideIcon"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:background="@drawable/bg_icon_tile"
+                android:importantForAccessibility="no"
+                android:padding="18dp"
+                app:tint="@color/ud_on_accent" />
+
+            <ImageView
+                android:id="@+id/guideMark"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_mark"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/guideTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:textAppearance="@style/TextAppearance.UD.Headline"
+                android:textSize="32sp" />
+
+            <View
+                android:layout_width="48dp"
+                android:layout_height="1dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/rule_gold" />
+
+            <TextView
+                android:id="@+id/guideBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textAppearance="@style/TextAppearance.UD.Body"
+                android:textSize="17sp" />
+
+            <!-- Step: connection -->
+            <LinearLayout
+                android:id="@+id/guideConnect"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/guideMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/guideModeWifi"
+                        style="@style/Widget.UD.Button.Toggle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="52dp"
+                        android:text="@string/mode_wifi"
+                        app:icon="@drawable/ic_wifi" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/guideModeUsb"
+                        style="@style/Widget.UD.Button.Toggle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="52dp"
+                        android:text="@string/mode_usb"
+                        app:icon="@drawable/ic_usb" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <TextView
+                    android:id="@+id/guideModeHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:textAppearance="@style/TextAppearance.UD.Body"
+                    android:textSize="14sp" />
+
+                <!-- Shown for USB: is the tablet ready for the cable? -->
+                <LinearLayout
+                    android:id="@+id/guideUsbCheck"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_address"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/usb_check_title"
+                        android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                    <TextView
+                        android:id="@+id/guideUsbStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textAppearance="@style/TextAppearance.UD.Subtitle" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/guideUsbDeveloper"
+                        style="@style/Widget.UD.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/usb_open_developer"
+                        app:icon="@drawable/ic_usb" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Step: pens -->
+            <LinearLayout
+                android:id="@+id/guidePen"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/guide_pen_sonar_label"
+                    android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/guidePenAllow"
+                    style="@style/Widget.UD.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/guide_pen_allow"
+                    app:icon="@drawable/ic_mic" />
+
+                <TextView
+                    android:id="@+id/guidePenStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:textAppearance="@style/TextAppearance.UD.Body"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/guidePenSession"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:text="@string/pref_sonarpen_session"
+                    android:textColor="@color/ud_text"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/guide_pen_tune_label"
+                    android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                <LinearLayout
+                    android:id="@+id/guidePenLinks"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/guidePenTest"
+                        style="@style/Widget.UD.Button.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/guide_pen_test"
+                        app:icon="@drawable/ic_pen" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/guidePenSettings"
+                        style="@style/Widget.UD.Button.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/guide_pen_settings"
+                        app:icon="@drawable/ic_tune" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Step: comfort settings -->
+            <LinearLayout
+                android:id="@+id/guideComfort"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/guideKeepAwake"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:text="@string/pref_keep_awake"
+                    android:textColor="@color/ud_text"
+                    android:textSize="16sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/guideFullscreen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:text="@string/pref_fullscreen"
+                    android:textColor="@color/ud_text"
+                    android:textSize="16sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/guideHaptics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:text="@string/pref_kbd_haptics"
+                    android:textColor="@color/ud_text"
+                    android:textSize="16sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/guideSticky"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:text="@string/pref_kbd_sticky"
+                    android:textColor="@color/ud_text"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <!-- Steps that show the address -->
+            <LinearLayout
+                android:id="@+id/guideAddressBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/bg_address"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/address_label"
+                    android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                <TextView
+                    android:id="@+id/guideAddress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textAppearance="@style/TextAppearance.UD.Address" />
+
+                <TextView
+                    android:id="@+id/guideAddressPort"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.UD.Body" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/guideButtons"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="@id/guideTop"
+        app:layout_constraintStart_toStartOf="@id/guideTop">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/guideBack"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="56dp"
+            android:layout_marginEnd="12dp"
+            android:text="@string/guide_back" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/guideNext"
+            style="@style/Widget.UD.Button"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:text="@string/guide_next" />
+    </LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

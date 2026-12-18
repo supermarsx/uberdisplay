@@ -42,6 +42,7 @@ class SonarPenCalibrationActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_sonarpen_calibration)
+        com.supermarsx.uberdisplay.ui.Backdrop.install(this, R.drawable.bg_pen)
         status = findViewById(R.id.sonarpenTestStatus)
         testButton = findViewById(R.id.sonarpenToggleTest)
         pressure = findViewById(R.id.sonarpenPressureLabel)
