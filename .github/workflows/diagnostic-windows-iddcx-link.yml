@@ -24,7 +24,7 @@ jobs:
           $out += '\'
           New-Item -ItemType Directory -Path $out | Out-Null
           $project = 'pc/windows-vdd/UberDisplayVddInert.vcxproj'
-          & msbuild.exe $project /restore '-t:ClCompile;Link' /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$out" "/p:RestoreSources=https://api.nuget.org/v3/index.json"
+          & msbuild.exe $project /restore '-t:BuildCompile;BuildLink' /nologo /m /verbosity:normal /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$out" "/p:RestoreSources=https://api.nuget.org/v3/index.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $driver = Join-Path $out UberDisplayVddInert.dll
           $map = Join-Path $out UberDisplayVddInert.map
