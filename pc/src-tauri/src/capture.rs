@@ -343,7 +343,30 @@ pub struct TestPattern {
     nv12: Vec<u8>,
     frame: u64,
     bar_x: usize,
+    /// Draw the corner label and frame counter over the picture.
+    labelled: bool,
 }
+
+/// 5x7 glyphs for the label: the digits, then `T` and `L`. One row per byte, bit 4 leftmost.
+const LABEL_GLYPHS: [[u8; 7]; 12] = [
+    [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+    [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+    [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+    [0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E],
+    [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+    [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+    [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+    [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+    [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+    [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+    [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+    [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+];
+const GLYPH_T: usize = 10;
+const GLYPH_L: usize = 11;
+/// The label reads `TL 000000`: two letters, a gap, six counter digits.
+const LABEL_CHARS: usize = 9;
+const LABEL_DIGITS: usize = 6;
 
 impl TestPattern {
     const BAR_WIDTH: usize = 32;
@@ -370,9 +393,79 @@ impl TestPattern {
             pair[0] = (96 + x * 64 / (w / 2)) as u8;
             pair[1] = (160 - x * 64 / (w / 2)) as u8;
         }
-        let mut pattern = Self { width: w, height: h, background, nv12, frame: 0, bar_x: 0 };
+        let mut pattern =
+            Self { width: w, height: h, background, nv12, frame: 0, bar_x: 0, labelled: false };
         pattern.draw_bar(235);
         Ok(pattern)
+    }
+
+    /// The same picture with `TL` and a six-digit frame counter in a dark box in the top left
+    /// corner. The text reads correctly only the right way up and unmirrored, and the counter
+    /// (frames since the stream started, wrapping at a million) differs between two photos.
+    pub fn labelled(width: u32, height: u32) -> Result<Self, String> {
+        let mut pattern = Self::new(width, height)?;
+        pattern.labelled = true;
+        // Grey under the label, so the text is black and white whatever the background tint.
+        let (box_width, box_height) = pattern.label_box();
+        let (w, h) = (pattern.width, pattern.height);
+        for y in 0..box_height.div_ceil(2) {
+            let row = w * h + y * w;
+            pattern.nv12[row..row + (box_width + 1) / 2 * 2].fill(128);
+        }
+        pattern.draw_label();
+        Ok(pattern)
+    }
+
+    /// Pixels per glyph cell: the label is about a seventh of the picture's height.
+    fn label_scale(&self) -> usize {
+        (self.height / 60).min(self.width / 64).max(1)
+    }
+
+    /// Size of the label's box in pixels; it sits in the top left corner.
+    fn label_box(&self) -> (usize, usize) {
+        let scale = self.label_scale();
+        (
+            ((LABEL_CHARS * 6 + 2) * scale).min(self.width),
+            (9 * scale).min(self.height),
+        )
+    }
+
+    /// Draws the label box with the current frame number. The whole box is repainted, so the
+    /// bar passing underneath leaves nothing behind.
+    fn draw_label(&mut self) {
+        let scale = self.label_scale();
+        let (box_width, box_height) = self.label_box();
+        for y in 0..box_height {
+            let row = y * self.width;
+            self.nv12[row..row + box_width].fill(16);
+        }
+        let mut glyphs = [None; LABEL_CHARS];
+        glyphs[0] = Some(GLYPH_T);
+        glyphs[1] = Some(GLYPH_L);
+        let mut counter = self.frame % 10u64.pow(LABEL_DIGITS as u32);
+        for slot in (LABEL_CHARS - LABEL_DIGITS..LABEL_CHARS).rev() {
+            glyphs[slot] = Some((counter % 10) as usize);
+            counter /= 10;
+        }
+        for (index, glyph) in glyphs.iter().enumerate() {
+            let Some(glyph) = glyph else { continue };
+            let left = (1 + index * 6) * scale;
+            for (line, bits) in LABEL_GLYPHS[*glyph].iter().enumerate() {
+                for column in 0..5 {
+                    if bits & (0x10 >> column) == 0 {
+                        continue;
+                    }
+                    let x = left + column * scale;
+                    for y in (1 + line) * scale..(2 + line) * scale {
+                        if y >= box_height || x + scale > box_width {
+                            continue;
+                        }
+                        let row = y * self.width;
+                        self.nv12[row + x..row + x + scale].fill(235);
+                    }
+                }
+            }
+        }
     }
 
     fn draw_bar(&mut self, value: u8) {
@@ -394,6 +487,9 @@ impl TestPattern {
         self.frame += 1;
         self.bar_x = (self.frame as usize * Self::BAR_STEP) % (self.width - Self::BAR_WIDTH);
         self.draw_bar(235);
+        if self.labelled {
+            self.draw_label();
+        }
     }
 
     /// Fills a quarter-height band with fresh noise, which makes the frame hard to predict
@@ -1376,6 +1472,34 @@ mod tests {
         let first = TestPattern::new(256, 64).unwrap();
         assert_eq!(&pattern.frame()[256 * 64..], &first.frame()[256 * 64..]);
         assert!(TestPattern::new(31, 64).is_err());
+    }
+
+    #[test]
+    fn labelled_pattern_counts_frames_in_the_top_left_corner() {
+        let (w, h) = (640usize, 240usize);
+        let mut pattern = TestPattern::labelled(w as u32, h as u32).unwrap();
+        let plain = TestPattern::new(w as u32, h as u32).unwrap();
+        let (box_width, box_height) = pattern.label_box();
+        assert!(box_width < w / 2 && box_height < h / 2, "{box_width}x{box_height}");
+        let label = |pattern: &TestPattern| -> Vec<u8> {
+            (0..box_height)
+                .flat_map(|y| pattern.frame()[y * w..y * w + box_width].to_vec())
+                .collect()
+        };
+        // Black and white only, and the bar does not show through.
+        let first = label(&pattern);
+        assert!(first.iter().all(|&luma| luma == 16 || luma == 235));
+        assert!(first.contains(&235));
+        // The counter's last digit changes with every frame.
+        pattern.advance();
+        let second = label(&pattern);
+        assert_ne!(first, second);
+        // Outside the box the picture is the plain pattern's, apart from the bar.
+        let bottom = (h - 1) * w + w - 1;
+        assert_eq!(pattern.frame()[bottom], plain.frame()[bottom]);
+        // Sizes too small for the label still work.
+        let mut tiny = TestPattern::labelled(64, 16).unwrap();
+        tiny.advance();
     }
 
     #[test]

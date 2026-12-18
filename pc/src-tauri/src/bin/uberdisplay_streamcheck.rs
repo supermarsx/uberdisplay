@@ -1,5 +1,5 @@
-//! Headless check of the host's video path. Needs neither the tablet nor the GUI, and never
-//! injects input.
+//! Headless check of the host's video path. Needs no GUI, never injects input and saves
+//! nothing in the app data folder.
 //!
 //! ```text
 //! uberdisplay_streamcheck --list
@@ -7,23 +7,30 @@
 //!                         [--codec h264|h265] [--encoder auto|hardware|software]
 //!                         [--frames 240] [--synthetic] [--bitrate KBPS] [--out stream.h264]
 //! uberdisplay_streamcheck --loopback [--seconds 4] [--synthetic] [same options]
+//! uberdisplay_streamcheck --device <address>[:port] [--seconds 10] [live options]
+//! uberdisplay_streamcheck --usb [serial] [--device-port 1445] [--seconds 10] [live options]
 //! ```
 //!
 //! The default mode captures (or, with `--synthetic`, generates) frames, encodes them and
 //! checks the bitstream: Annex B, parameter sets plus a keyframe first, a keyframe on request.
 //! `--loopback` runs the real session code against a stand-in for the tablet on 127.0.0.1:
 //! handshake, capabilities, `Configure`, frames, `FrameDone`, parsed the way the tablet parses.
+//! `--device` and `--usb` send the same stream to a real tablet, the way the app's session
+//! start does, and report what the tablet answers; see `--help` for their options.
 //! Exit code 0 means every check passed.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use uberdisplay_pc::app_state::InputPermissions;
 use uberdisplay_pc::bitstream;
 use uberdisplay_pc::capture::{self, CaptureStatus, ScreenCapturer, TestPattern};
 use uberdisplay_pc::codec::{self, CodecId};
-use uberdisplay_pc::host_transport;
+use uberdisplay_pc::host_transport::{self, ConnectOptions, Endpoint, ADHOC_DEVICE_ID};
+use uberdisplay_pc::{adb_bridge, input_inject, pointer_inject, session};
 use uberdisplay_pc::mf_encoder::{EncoderConfig, EncoderPreference, MfEncoder};
 use uberdisplay_pc::protocol::client_sim::{
     capabilities_wire_bytes, frame_done_wire_bytes, ClientSim, SimPacket,
@@ -36,18 +43,79 @@ use uberdisplay_pc::stream_loop::{
     self, clamp_fps, default_bitrate_kbps, FrameSource, StreamParams,
 };
 
+/// Frame rate of the live mode when `--fps` is not given.
+const LIVE_DEFAULT_FPS: u32 = 60;
+/// Stream size of the live mode when neither the command line nor the tablet names one.
+const LIVE_DEFAULT_SIZE: (u32, u32) = (1920, 1200);
+/// Encoder id of the live session; the app's connection form defaults to the same.
+const LIVE_ENCODER_ID: i32 = 1;
+
+const HELP: &str = "\
+Headless check of the host's video path. Never injects input, saves nothing.
+
+  uberdisplay_streamcheck --list
+      Lists the displays, the host's codecs and its encoders.
+
+  uberdisplay_streamcheck [options]
+      Captures (or generates) frames, encodes them and checks the bitstream.
+
+  uberdisplay_streamcheck --loopback [options]
+      Runs the real session code against a stand-in tablet on 127.0.0.1.
+
+  uberdisplay_streamcheck --device <address>[:port] [options]
+  uberdisplay_streamcheck --usb [serial] [--device-port N] [options]
+      Live mode: connects to a real tablet, waits for its capabilities, negotiates the
+      codec as the app does, sends Configure and streams. Prints one status line a second
+      and a summary with checks. A session screen must be open on the tablet. Ctrl+C stops
+      early and cleans up (stream stopped, socket closed, adb forward removed).
+
+Options:
+  --synthetic          generated test pattern instead of a display (live mode: the default,
+                       with TL and a frame counter in the top left corner and a moving bar)
+  --display NAME       display to capture, e.g. \\\\.\\DISPLAY2 (see --list). Live mode
+                       captures a display only when this is given
+  --width W --height H stream size. Default: the display's size; with --synthetic 2560x1600;
+                       live mode: the screen size the tablet reports, else 1920x1200
+  --fps N              frame rate (default 120; live mode 60)
+  --codec h264|h265    codec, or in --loopback and live mode the preferred one (default h264)
+  --encoder auto|hardware|software
+  --bitrate KBPS       default: from the size and frame rate
+  --frames N           default mode: frames to encode (default 240)
+  --seconds S          how long to stream (default: --loopback 4, live mode 10)
+  --out FILE           default mode and --loopback: write the bitstream to FILE
+  --device ADDR[:PORT] live mode over the network (default port 1445)
+  --usb [SERIAL]       live mode over USB through an adb forward; the serial may be omitted
+                       when one device is attached
+  --device-port N      the tablet's TCP port for --usb, and for --device without :port
+
+Exit code 0 means every check passed. Live mode exits 1 with the reason when the tablet
+turned this PC away, is not listening, never acknowledged a frame, or the connection dropped.";
+
+/// Where the live mode finds the tablet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LiveTarget {
+    /// `--device`: the address as typed, with its optional `:port`.
+    Tcp(String),
+    /// `--usb`: the adb serial, or `None` for the only attached device.
+    Usb(Option<String>),
+}
+
 struct Options {
     list: bool,
     loopback: bool,
+    live: Option<LiveTarget>,
+    device_port: Option<u16>,
     synthetic: bool,
     display: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
-    fps: u32,
+    /// `None` is the mode's default.
+    fps: Option<u32>,
     codec: CodecId,
     encoder: EncoderPreference,
     frames: u32,
-    seconds: f32,
+    /// `None` is the mode's default.
+    seconds: Option<f32>,
     bitrate_kbps: Option<u32>,
     out: Option<String>,
 }
@@ -56,19 +124,28 @@ fn parse_options() -> Result<Options, String> {
     let mut options = Options {
         list: false,
         loopback: false,
+        live: None,
+        device_port: None,
         synthetic: false,
         display: None,
         width: None,
         height: None,
-        fps: stream_loop::DEFAULT_FPS,
+        fps: None,
         codec: CodecId::H264,
         encoder: EncoderPreference::Auto,
         frames: 240,
-        seconds: 4.0,
+        seconds: None,
         bitrate_kbps: None,
         out: None,
     };
-    let mut args = std::env::args().skip(1);
+    let set_live = |options: &mut Options, target: LiveTarget| {
+        if options.live.is_some() {
+            return Err("give one of --device and --usb, once".to_string());
+        }
+        options.live = Some(target);
+        Ok(())
+    };
+    let mut args = std::env::args().skip(1).peekable();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
@@ -78,13 +155,30 @@ fn parse_options() -> Result<Options, String> {
             "--display" => options.display = Some(value("--display")?),
             "--width" => options.width = Some(number(&value("--width")?)?),
             "--height" => options.height = Some(number(&value("--height")?)?),
-            "--fps" => options.fps = number(&value("--fps")?)?,
+            "--fps" => options.fps = Some(number(&value("--fps")?)?),
+            "--device" => {
+                let target = LiveTarget::Tcp(value("--device")?);
+                set_live(&mut options, target)?
+            }
+            "--usb" => {
+                // The serial is optional: take the next argument unless it is another option.
+                let serial = args.next_if(|next| !next.starts_with('-'));
+                set_live(&mut options, LiveTarget::Usb(serial))?
+            }
+            "--device-port" => {
+                let text = value("--device-port")?;
+                options.device_port = Some(parse_port(&text)?)
+            }
             "--frames" => options.frames = number(&value("--frames")?)?,
             "--bitrate" => options.bitrate_kbps = Some(number(&value("--bitrate")?)?),
             "--seconds" => {
-                options.seconds = value("--seconds")?
+                let seconds: f32 = value("--seconds")?
                     .parse()
-                    .map_err(|_| "--seconds needs a number".to_string())?
+                    .map_err(|_| "--seconds needs a number".to_string())?;
+                if !seconds.is_finite() || seconds < 0.0 {
+                    return Err("--seconds needs a number of seconds".to_string());
+                }
+                options.seconds = Some(seconds)
             }
             "--codec" => {
                 let name = value("--codec")?;
@@ -100,18 +194,52 @@ fn parse_options() -> Result<Options, String> {
             }
             "--out" => options.out = Some(value("--out")?),
             "--help" | "-h" => {
-                println!(
-                    "usage: uberdisplay_streamcheck [--list] [--loopback] [--synthetic] \
-                     [--display NAME] [--width W] [--height H] [--fps N] [--codec h264|h265] \
-                     [--encoder auto|hardware|software] [--frames N] [--seconds S] \
-                     [--bitrate KBPS] [--out FILE]"
-                );
+                println!("{HELP}");
                 std::process::exit(0);
             }
-            other => return Err(format!("unknown argument {other}")),
+            other => return Err(format!("unknown argument {other}; try --help")),
         }
     }
+    if options.live.is_some() {
+        if options.loopback || options.list {
+            return Err("--device and --usb do not combine with --loopback or --list".to_string());
+        }
+        if options.synthetic && options.display.is_some() {
+            return Err("give --synthetic or --display, not both".to_string());
+        }
+    } else if options.device_port.is_some() {
+        return Err("--device-port needs --usb or --device".to_string());
+    }
     Ok(options)
+}
+
+fn parse_port(text: &str) -> Result<u16, String> {
+    match text.parse::<u16>() {
+        Ok(port) if port > 0 => Ok(port),
+        _ => Err(format!("{text} is not a port")),
+    }
+}
+
+/// Splits `address[:port]`. An IPv6 address needs brackets to carry a port.
+fn split_address(text: &str) -> Result<(String, Option<u16>), String> {
+    let text = text.trim();
+    if let Some(rest) = text.strip_prefix('[') {
+        let (host, after) = rest
+            .split_once(']')
+            .ok_or_else(|| format!("{text}: missing ]"))?;
+        let port = match after.strip_prefix(':') {
+            Some(port) => Some(parse_port(port)?),
+            None if after.is_empty() => None,
+            None => return Err(format!("{text}: expected :port after ]")),
+        };
+        return Ok((host.to_string(), port));
+    }
+    match text.split_once(':') {
+        // More than one colon is a bare IPv6 address.
+        Some((host, port)) if !port.contains(':') => Ok((host.to_string(), Some(parse_port(port)?))),
+        _ if text.is_empty() => Err("--device needs an address".to_string()),
+        _ => Ok((text.to_string(), None)),
+    }
 }
 
 fn number(text: &str) -> Result<u32, String> {
@@ -224,7 +352,7 @@ fn pipeline_check(options: &Options, report: &mut Report) -> Result<(), String> 
     } else {
         resolve_target(options)?
     };
-    let fps = clamp_fps(options.fps, None);
+    let fps = clamp_fps(options.fps.unwrap_or(stream_loop::DEFAULT_FPS), None);
     let bitrate_kbps = options
         .bitrate_kbps
         .unwrap_or_else(|| default_bitrate_kbps(options.codec, width as i32, height as i32, fps, 80));
@@ -496,7 +624,7 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
     let codec_id = selected.unwrap_or(options.codec);
     session_state::update_codec(codec_id);
 
-    let fps = clamp_fps(options.fps, None);
+    let fps = clamp_fps(options.fps.unwrap_or(stream_loop::DEFAULT_FPS), None);
     let encoder_id = 7;
     let params = StreamParams {
         codec_id,
@@ -540,7 +668,7 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
         println!("encoder choice: {}", info.encoder_note);
     }
 
-    let run_for = Duration::from_secs_f32(options.seconds.max(2.5));
+    let run_for = Duration::from_secs_f32(options.seconds.unwrap_or(4.0).max(2.5));
     let request_at = run_for / 2;
     std::thread::sleep(request_at);
     // What the host does when the tablet sends Command(REQUEST_KEYFRAME).
@@ -714,6 +842,514 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Live mode: the same stream, to a real tablet
+// ---------------------------------------------------------------------------------------------
+
+/// Set by Ctrl+C; the live run then ends early and cleans up.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+const INPUT_OFF: InputPermissions = InputPermissions {
+    enable_input: false,
+    touch: false,
+    pen: false,
+    keyboard: false,
+};
+
+/// Makes sure nothing a tablet sends is injected into this PC, whatever the app's saved input
+/// settings say (this tool never reads them): the injectors are put in dry-run mode and the
+/// host-wide switches, which every connection's permissions are narrowed by, are all off.
+fn lock_input_off() {
+    input_inject::set_injection_enabled(false);
+    host_transport::apply_input_permissions(INPUT_OFF);
+}
+
+/// Stops the stream, closes every socket and removes every adb forward this process made.
+fn shut_down_live() {
+    stream_loop::stop_streaming();
+    host_transport::disconnect_all();
+}
+
+#[cfg(windows)]
+fn install_ctrl_handler() {
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::System::Console::{
+        SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT,
+    };
+
+    unsafe extern "system" fn handler(ctrl_type: u32) -> BOOL {
+        STOP.store(true, Ordering::SeqCst);
+        if ctrl_type != CTRL_C_EVENT && ctrl_type != CTRL_BREAK_EVENT {
+            // The console is closing: the process dies as soon as this returns, so clean up
+            // here instead of in the main thread.
+            shut_down_live();
+        }
+        BOOL(1)
+    }
+
+    if let Err(err) = unsafe { SetConsoleCtrlHandler(Some(handler), true) } {
+        eprintln!("warning: could not install the Ctrl+C handler: {err}");
+    }
+}
+
+#[cfg(not(windows))]
+fn install_ctrl_handler() {}
+
+/// Sleeps in short steps so Ctrl+C is noticed. Returns false when the run should end.
+fn wait_unless_stopped(duration: Duration) -> bool {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        if STOP.load(Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    !STOP.load(Ordering::SeqCst)
+}
+
+/// A failed connect in plain words, by the connection manager's reason code.
+fn connect_failure(reason_code: Option<&str>, detail: &str) -> String {
+    let kind = match reason_code {
+        Some(host_transport::REASON_REJECTED) => "turned away by the tablet",
+        Some(host_transport::REASON_NOT_LISTENING) => "the tablet is not listening",
+        Some(host_transport::REASON_UNREACHABLE) => "the tablet could not be reached",
+        Some(host_transport::REASON_LOST) => "the connection was lost",
+        _ => "could not connect",
+    };
+    format!("{kind}: {detail}")
+}
+
+fn codec_mask_names(mask: u32) -> String {
+    let names: Vec<&str> = [
+        CodecId::H264,
+        CodecId::H265,
+        CodecId::Av1,
+        CodecId::Vp9,
+        CodecId::H266,
+        CodecId::Evc,
+        CodecId::Lcevc,
+    ]
+    .into_iter()
+    .filter(|codec_id| mask & codec::codec_mask(*codec_id) != 0)
+    .map(codec::codec_name)
+    .collect();
+    if names.is_empty() {
+        "none".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// What the live run has counted so far.
+#[derive(Clone, Copy)]
+struct LiveSample {
+    at: Instant,
+    frames_sent: u64,
+    keyframes_sent: u64,
+    keyframe_requests: u64,
+    /// `FrameDone` packets this device sent, as counted by its connection.
+    frames_acked: u64,
+    bytes_out: u64,
+    queue_depth: usize,
+}
+
+fn live_sample(baseline: &stream_loop::StreamCounters) -> LiveSample {
+    let counters = stream_loop::counters();
+    let stats = host_transport::snapshot(ADHOC_DEVICE_ID)
+        .map(|link| link.stats)
+        .unwrap_or_default();
+    LiveSample {
+        at: Instant::now(),
+        frames_sent: counters.frames_sent - baseline.frames_sent,
+        keyframes_sent: counters.keyframes_sent - baseline.keyframes_sent,
+        keyframe_requests: counters.keyframe_requests - baseline.keyframe_requests,
+        frames_acked: stats.frames_acked,
+        bytes_out: stats.bytes_out,
+        queue_depth: stats.queue_depth,
+    }
+}
+
+fn byte_rate(bytes_per_second: f32) -> String {
+    if bytes_per_second >= 1_000_000.0 {
+        format!("{:.2} MB/s", bytes_per_second / 1_000_000.0)
+    } else {
+        format!("{:.1} kB/s", bytes_per_second / 1000.0)
+    }
+}
+
+fn live_check(target: &LiveTarget, options: &Options, report: &mut Report) -> Result<(), String> {
+    let default_port = options.device_port.unwrap_or(adb_bridge::DEVICE_PORT);
+    let endpoint = match target {
+        LiveTarget::Tcp(address) => {
+            let (host, port) = split_address(address)?;
+            Endpoint::Tcp { host, port: port.unwrap_or(default_port) }
+        }
+        LiveTarget::Usb(serial) => Endpoint::Usb {
+            serial: serial.clone(),
+            device_port: default_port,
+        },
+    };
+    // Checked before dialing, so a typo does not cost the tablet a connection.
+    let display = match options.display.as_deref() {
+        Some(name) => Some(
+            capture::list_outputs()
+                .into_iter()
+                .find(|output| output.name.eq_ignore_ascii_case(name))
+                .ok_or_else(|| format!("display {name} not found; try --list"))?,
+        ),
+        None => None,
+    };
+
+    install_ctrl_handler();
+    match &endpoint {
+        Endpoint::Tcp { host, port } => println!("connecting to {host}:{port} ..."),
+        Endpoint::Usb { serial, device_port } => println!(
+            "connecting over USB to {} (device port {device_port}) ...",
+            serial.as_deref().unwrap_or("the attached device"),
+        ),
+    }
+    let result = run_live(endpoint, display, options, report);
+    // Whatever happened: stream stopped, socket closed, adb forward removed.
+    shut_down_live();
+    result
+}
+
+fn run_live(
+    endpoint: Endpoint,
+    display: Option<capture::OutputInfo>,
+    options: &Options,
+    report: &mut Report,
+) -> Result<(), String> {
+    // The connection manager's ad-hoc device: it has no registry record, and this process
+    // never points the registry or the profile store at a folder, so nothing is saved.
+    host_transport::set_active_device(Some(ADHOC_DEVICE_ID));
+    let connect_options = ConnectOptions {
+        keep_trying: false,
+        permissions: INPUT_OFF,
+        target_display: None,
+        sync_enabled: false,
+    };
+    let baseline = stream_loop::counters();
+    if let Err(err) = host_transport::connect_endpoint(ADHOC_DEVICE_ID, endpoint, connect_options) {
+        let code = host_transport::snapshot(ADHOC_DEVICE_ID).and_then(|link| link.reason_code);
+        return Err(connect_failure(code, &err));
+    }
+    let (host, port) = match host_transport::snapshot(ADHOC_DEVICE_ID) {
+        Some(link) => match (link.forward, link.endpoint) {
+            (Some(forward), _) => {
+                println!(
+                    "adb forward: 127.0.0.1:{} -> {} tcp:{}",
+                    forward.local_port, forward.serial, forward.device_port
+                );
+                ("127.0.0.1".to_string(), forward.local_port)
+            }
+            (None, Some(Endpoint::Tcp { host, port })) => (host, port),
+            _ => (String::new(), 0),
+        },
+        None => (String::new(), 0),
+    };
+    println!("connected");
+
+    // The tablet announces its codecs as soon as it admits the host, and says who it is
+    // right after seeing the host's capabilities.
+    let caps_deadline = Instant::now() + Duration::from_secs(3);
+    let mut link = host_transport::snapshot(ADHOC_DEVICE_ID);
+    while link.as_ref().is_some_and(|link| link.peer_codec_mask.is_none())
+        && Instant::now() < caps_deadline
+        && host_transport::is_device_connected(ADHOC_DEVICE_ID)
+        && wait_unless_stopped(Duration::from_millis(20))
+    {
+        link = host_transport::snapshot(ADHOC_DEVICE_ID);
+    }
+    let announces_info = link
+        .as_ref()
+        .is_some_and(|link| host_transport::peer_feature_flags(link).0);
+    let info_deadline =
+        Instant::now() + Duration::from_millis(if announces_info { 2000 } else { 300 });
+    while link.as_ref().is_some_and(|link| link.device_info.is_none())
+        && Instant::now() < info_deadline
+        && host_transport::is_device_connected(ADHOC_DEVICE_ID)
+        && wait_unless_stopped(Duration::from_millis(20))
+    {
+        link = host_transport::snapshot(ADHOC_DEVICE_ID);
+    }
+    let link = link.ok_or_else(|| "the connection is gone".to_string())?;
+    let capabilities = link.peer_codec_mask;
+    match capabilities {
+        Some(mask) => println!(
+            "tablet capabilities: codec mask {mask:#b} ({}), flags {:#x}, refresh {}",
+            codec_mask_names(mask),
+            link.peer_flags,
+            link.peer_refresh_hz
+                .map(|hz| format!("{hz} Hz"))
+                .unwrap_or_else(|| "not reported".to_string()),
+        ),
+        None => println!("tablet capabilities: none received; treating it as an H.264-only client"),
+    }
+    match &link.device_info {
+        Some(info) => println!(
+            "tablet device info: model \"{}\", name \"{}\", app {}, screen {}x{} @ {} Hz, \
+             capabilities {:#x}, id {}",
+            info.model,
+            info.name,
+            info.app_version,
+            info.screen_width,
+            info.screen_height,
+            info.refresh_hz,
+            info.capabilities,
+            info.device_uid(),
+        ),
+        None => println!("tablet device info: none received"),
+    }
+    if STOP.load(Ordering::SeqCst) {
+        return Err("stopped by Ctrl+C before the stream started".to_string());
+    }
+    if !host_transport::is_device_connected(ADHOC_DEVICE_ID) {
+        return Err(dropped_reason(Duration::ZERO, 0, 0));
+    }
+
+    let reported_size = link
+        .device_info
+        .as_ref()
+        .filter(|info| info.screen_width > 0 && info.screen_height > 0)
+        .map(|info| (info.screen_width as u32, info.screen_height as u32));
+    let (default_width, default_height) = reported_size.unwrap_or(LIVE_DEFAULT_SIZE);
+    let width = options.width.unwrap_or(default_width) & !1;
+    let height = options.height.unwrap_or(default_height) & !1;
+    let size_from = match (options.width.is_some() || options.height.is_some(), reported_size) {
+        (true, _) => "the command line",
+        (false, Some(_)) => "the tablet's reported screen",
+        (false, None) => "the default",
+    };
+    let (host_width, host_height) = match &display {
+        Some(output) => (output.width, output.height),
+        None => (width, height),
+    };
+
+    // From here on this is what the app does when the user starts a session: the shared
+    // negotiation picks the codec and sends Configure, then the stream is started.
+    let selection = session::configure_connected_session(
+        host,
+        port,
+        session::SessionConfig {
+            width: width as i32,
+            height: height as i32,
+            host_width: host_width as i32,
+            host_height: host_height as i32,
+            encoder_id: LIVE_ENCODER_ID,
+            // A device that sent no capabilities is an old client; those decode H.264.
+            client_codec_mask: host_transport::device_codec_mask(ADHOC_DEVICE_ID).unwrap_or(1),
+            preferred_codec: Some(options.codec),
+        },
+    )
+    .map_err(|err| {
+        if host_transport::is_device_connected(ADHOC_DEVICE_ID) {
+            format!("codec negotiation failed: {err}")
+        } else {
+            dropped_reason(Duration::ZERO, 0, 0)
+        }
+    })?;
+    let codec_id = session_state::snapshot()
+        .codec_id
+        .ok_or_else(|| "no codec was negotiated".to_string())?;
+    println!(
+        "negotiated {} (host mask {:#b}, tablet mask {:#b}, preferred {}); Configure sent: \
+         {width}x{height} ({size_from}), encoder id {LIVE_ENCODER_ID}",
+        selection.codec_name,
+        selection.host_mask,
+        selection.client_mask,
+        codec::codec_name(options.codec),
+    );
+
+    let fps = clamp_fps(options.fps.unwrap_or(LIVE_DEFAULT_FPS), None);
+    let params = StreamParams {
+        codec_id,
+        encoder_id: LIVE_ENCODER_ID,
+        width: width as i32,
+        height: height as i32,
+        fps,
+        bitrate_kbps: options.bitrate_kbps.unwrap_or_else(|| {
+            default_bitrate_kbps(codec_id, width as i32, height as i32, fps, 80)
+        }),
+        keyframe_interval: 60,
+        display_target_id: display.as_ref().map(|output| output.name.clone()),
+        encoder_preference: options.encoder,
+        source: if display.is_some() {
+            FrameSource::Display
+        } else {
+            FrameSource::LabelledTestPattern
+        },
+    };
+    let info = stream_loop::start_streaming(params).map_err(|err| format!("start_streaming: {err}"))?;
+    println!(
+        "stream: {} {}x{} at {} fps, {} kbps, encoder {} ({}), capture {} ({})",
+        match &display {
+            Some(output) => format!("display {}", output.name),
+            None => "synthetic pattern (TL + frame counter top left, bar moving right)".to_string(),
+        },
+        info.width,
+        info.height,
+        info.fps,
+        info.bitrate_kbps,
+        info.encoder,
+        if info.hardware_encoder { "hardware" } else { "software" },
+        info.capture_path,
+        info.capture_scale,
+    );
+    if !info.encoder_note.is_empty() {
+        println!("encoder choice: {}", info.encoder_note);
+    }
+
+    let run_for = Duration::from_secs_f32(options.seconds.unwrap_or(10.0).max(1.0));
+    println!("streaming for {:.0} s; Ctrl+C stops early", run_for.as_secs_f32());
+    let started = Instant::now();
+    let first = live_sample(&baseline);
+    let mut previous = first;
+    let mut next_line = started + Duration::from_secs(1);
+    let mut dropped = false;
+    let mut stream_error = None;
+    while started.elapsed() < run_for && wait_unless_stopped(Duration::from_millis(40)) {
+        if !stream_loop::is_streaming() || !host_transport::is_device_connected(ADHOC_DEVICE_ID) {
+            // A lost link stops the stream; give the connection a moment to notice which it was.
+            std::thread::sleep(Duration::from_millis(300));
+            dropped = !host_transport::is_device_connected(ADHOC_DEVICE_ID);
+            if !dropped {
+                stream_error = Some(
+                    stream_loop::last_error()
+                        .unwrap_or_else(|| "the stream stopped on its own".to_string()),
+                );
+            }
+            break;
+        }
+        if Instant::now() < next_line {
+            continue;
+        }
+        let now = live_sample(&baseline);
+        let elapsed = (now.at - previous.at).as_secs_f32().max(0.001);
+        println!(
+            "[{:>3.0} s] sent {:>6}  acked {:>6}  keyframes {:>3}  keyframe requests {:>3}  \
+             queue {:>3}  {:>5.1} fps  {}",
+            (now.at - started).as_secs_f32(),
+            now.frames_sent,
+            now.frames_acked,
+            now.keyframes_sent,
+            now.keyframe_requests,
+            now.queue_depth,
+            (now.frames_sent - previous.frames_sent) as f32 / elapsed,
+            byte_rate((now.bytes_out - previous.bytes_out) as f32 / elapsed),
+        );
+        previous = now;
+        next_line += Duration::from_secs(1);
+    }
+    let interrupted = STOP.load(Ordering::SeqCst);
+    let sent = live_sample(&baseline);
+    let order = stream_loop::counters().configure_before_first_frame;
+    let effective = host_transport::snapshot(ADHOC_DEVICE_ID).map(|link| (link.effective, link.stats));
+    stream_loop::stop_streaming();
+    // Acknowledgements of the last frames are still on their way.
+    if !dropped {
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    let last = live_sample(&baseline);
+    let streamed = (sent.at - first.at).as_secs_f32().max(0.001);
+    let frames = sent.frames_sent - first.frames_sent;
+    let acked = last.frames_acked.max(sent.frames_acked);
+    let bytes = sent.bytes_out - first.bytes_out;
+
+    let send_rate = frames as f32 / streamed;
+    let ack_rate = acked as f32 / streamed;
+    println!(
+        "summary: {streamed:.1} s{}, {frames} frames sent ({send_rate:.1} fps), {acked} acked \
+         ({ack_rate:.1} per s), {} keyframes sent, {} keyframe requests received, {} bytes \
+         sent ({})",
+        if interrupted { " (stopped by Ctrl+C)" } else { "" },
+        sent.keyframes_sent,
+        last.keyframe_requests,
+        bytes,
+        byte_rate(bytes as f32 / streamed),
+    );
+
+    println!("checks:");
+    report.check(
+        capabilities.is_some(),
+        "the tablet's capabilities were received before the session was configured",
+    );
+    report.check(
+        order == Some(true),
+        match order {
+            Some(true) => "Configure was sent before the first Frame",
+            Some(false) => "Configure was sent before the first Frame (a Frame went out first)",
+            None => "Configure was sent before the first Frame (no Frame was sent)",
+        },
+    );
+    report.check(frames > 0, &format!("frames were sent ({frames})"));
+    report.check(acked > 0, &format!("the tablet acknowledged frames ({acked} FrameDone)"));
+    if frames > 0 {
+        report.note(&format!(
+            "ack rate {ack_rate:.1} per s against a send rate of {send_rate:.1} fps: {:.1}% of \
+             the frames sent were acknowledged",
+            acked as f32 * 100.0 / frames as f32,
+        ));
+    }
+    report.note(&format!(
+        "the tablet asked for a keyframe {} time(s) (Command 1){}",
+        last.keyframe_requests,
+        if last.keyframe_requests > 3 {
+            "; repeated requests mean its decoder keeps losing the stream"
+        } else {
+            ""
+        },
+    ));
+    report.check(!dropped, "the connection stayed up until the stream was stopped");
+    if let Some(error) = &stream_error {
+        report.check(false, &format!("the stream kept running ({error})"));
+    }
+    let injected = (input_inject::injected_count(), pointer_inject::injected_frames());
+    let input_off = effective.as_ref().map_or(true, |(permissions, _)| {
+        !permissions.keyboard && !permissions.touch && !permissions.pen
+    });
+    let input_seen = effective
+        .as_ref()
+        .map_or(0, |(_, stats)| stats.key_events + stats.touch_packets + stats.pen_packets);
+    report.check(
+        injected == (0, 0) && input_off,
+        &format!(
+            "no input was injected (keyboard, touch and pen off; {input_seen} input packet(s) \
+             from the tablet ignored)"
+        ),
+    );
+
+    if dropped {
+        return Err(dropped_reason(sent.at - started, frames, acked));
+    }
+    if let Some(error) = stream_error {
+        return Err(format!("the stream stopped on its own: {error}"));
+    }
+    if acked == 0 {
+        return Err(format!(
+            "the tablet never acknowledged a frame ({frames} sent in {streamed:.1} s)"
+        ));
+    }
+    Ok(())
+}
+
+/// Why the link went away, from the connection manager's reason for it.
+fn dropped_reason(after: Duration, frames: u64, acked: u64) -> String {
+    let link = host_transport::snapshot(ADHOC_DEVICE_ID);
+    let code = link.as_ref().and_then(|link| link.reason_code);
+    let detail = link.and_then(|link| link.reason);
+    let progress = format!(
+        "after {:.1} s, {frames} frames sent, {acked} acknowledged",
+        after.as_secs_f32()
+    );
+    match code {
+        Some(host_transport::REASON_REJECTED) | Some(host_transport::REASON_NOT_LISTENING) => {
+            connect_failure(code, &format!("{} ({progress})", detail.unwrap_or_default()))
+        }
+        _ => format!("the connection dropped {progress}"),
+    }
+}
+
 fn main() {
     let options = match parse_options() {
         Ok(options) => options,
@@ -722,12 +1358,16 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // No mode of this tool injects input, whatever a peer sends.
+    lock_input_off();
     if options.list {
         list_displays();
         return;
     }
     let mut report = Report::default();
-    let result = if options.loopback {
+    let result = if let Some(target) = &options.live {
+        live_check(target, &options, &mut report)
+    } else if options.loopback {
         loopback_check(&options, &mut report)
     } else {
         pipeline_check(&options, &mut report)

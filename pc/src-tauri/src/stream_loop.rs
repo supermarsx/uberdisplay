@@ -5,7 +5,7 @@
 //! with `Configure` followed by a keyframe that carries its parameter sets, so the tablet's
 //! decoder can start from the first frame it is handed.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::Mutex;
 use std::thread;
@@ -52,6 +52,49 @@ static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 /// suspended by a lost connection, so it can be started again after the reconnect.
 static RESUMABLE: Mutex<Option<StreamParams>> = Mutex::new(None);
 
+/// Running totals since the process started, for tools that watch a stream from outside.
+static CONFIGURES_SENT: AtomicU64 = AtomicU64::new(0);
+static FRAMES_SENT: AtomicU64 = AtomicU64::new(0);
+static KEYFRAMES_SENT: AtomicU64 = AtomicU64::new(0);
+static KEYFRAME_REQUESTS: AtomicU64 = AtomicU64::new(0);
+/// Whether the current stream's `Configure` was on the wire when its first `Frame` went out:
+/// `ORDER_NO_FRAME` until a frame has been sent.
+static FIRST_FRAME_ORDER: AtomicU8 = AtomicU8::new(ORDER_NO_FRAME);
+const ORDER_NO_FRAME: u8 = 0;
+const ORDER_CONFIGURE_FIRST: u8 = 1;
+const ORDER_FRAME_FIRST: u8 = 2;
+
+/// What the stream has put on the wire. The totals only grow, across streams; take one
+/// snapshot before a stream starts and subtract.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StreamCounters {
+    /// `Configure` packets written by streams as they opened.
+    pub configures_sent: u64,
+    /// `Frame` packets written.
+    pub frames_sent: u64,
+    /// Of those, keyframes.
+    pub keyframes_sent: u64,
+    /// `Command(REQUEST_KEYFRAME)` packets received from the client.
+    pub keyframe_requests: u64,
+    /// For the current (or last) stream: whether its `Configure` had been written when its
+    /// first `Frame` was. `None` until that stream has sent a frame.
+    pub configure_before_first_frame: Option<bool>,
+}
+
+pub fn counters() -> StreamCounters {
+    StreamCounters {
+        configures_sent: CONFIGURES_SENT.load(Ordering::Relaxed),
+        frames_sent: FRAMES_SENT.load(Ordering::Relaxed),
+        keyframes_sent: KEYFRAMES_SENT.load(Ordering::Relaxed),
+        keyframe_requests: KEYFRAME_REQUESTS.load(Ordering::Relaxed),
+        configure_before_first_frame: match FIRST_FRAME_ORDER.load(Ordering::SeqCst) {
+            ORDER_CONFIGURE_FIRST => Some(true),
+            ORDER_FRAME_FIRST => Some(false),
+            _ => None,
+        },
+    }
+}
+
 /// Where the pictures come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameSource {
@@ -60,6 +103,9 @@ pub enum FrameSource {
     /// A synthetic moving pattern at the full session frame rate. Lets a first run tell a
     /// capture problem from an encode, transport or decode problem.
     TestPattern,
+    /// The test pattern with a corner label and a running frame counter drawn into it, so a
+    /// photo of the tablet shows which way up the picture is and that it moves.
+    LabelledTestPattern,
 }
 
 impl FrameSource {
@@ -315,6 +361,7 @@ pub fn request_keyframe() {
 /// Handles a client `Command` that concerns the video stream. Returns true when it did.
 pub fn handle_client_command(command_id: i32) -> bool {
     if command_id == COMMAND_REQUEST_KEYFRAME {
+        KEYFRAME_REQUESTS.fetch_add(1, Ordering::Relaxed);
         request_keyframe();
         return true;
     }
@@ -483,6 +530,10 @@ fn open_pipeline(params: &StreamParams) -> Result<Pipeline, String> {
             pattern: TestPattern::new(width, height)?,
             started: false,
         },
+        FrameSource::LabelledTestPattern => Source::Pattern {
+            pattern: TestPattern::labelled(width, height)?,
+            started: false,
+        },
     };
     let display_refresh_hz = capturer.refresh_hz();
     let fps = clamp_fps(params.fps, Some(display_refresh_hz));
@@ -578,11 +629,15 @@ fn stream_frames(params: &StreamParams, generation: u64, pipeline: Pipeline) -> 
         info.height,
         capturer.source_size(),
     );
-    match send_if_current(generation, &configure) {
-        Ok(true) => {}
+    FIRST_FRAME_ORDER.store(ORDER_NO_FRAME, Ordering::SeqCst);
+    let configure_sent = match send_if_current(generation, &configure) {
+        Ok(true) => {
+            CONFIGURES_SENT.fetch_add(1, Ordering::Relaxed);
+            true
+        }
         Ok(false) => return Exit::Stopped,
         Err(_) => return Exit::Disconnected,
-    }
+    };
 
     let start = Instant::now();
     let mut pacer = FramePacer::new(info.fps, start);
@@ -695,6 +750,14 @@ fn stream_frames(params: &StreamParams, generation: u64, pipeline: Pipeline) -> 
                 keyframes.mark(captured_at);
                 keyframes_sent += 1;
             }
+            if frames_sent == 0 {
+                let order = if configure_sent { ORDER_CONFIGURE_FIRST } else { ORDER_FRAME_FIRST };
+                FIRST_FRAME_ORDER.store(order, Ordering::SeqCst);
+            }
+            if frame.keyframe {
+                KEYFRAMES_SENT.fetch_add(1, Ordering::Relaxed);
+            }
+            FRAMES_SENT.fetch_add(1, Ordering::Relaxed);
             frames_sent += 1;
             window_frames += 1;
             window_bytes += frame.data.len() as u64;
