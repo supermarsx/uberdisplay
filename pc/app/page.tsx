@@ -12,16 +12,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ConnectionFields, { useUsbDevices } from "./components/ConnectionFields";
 import { useToast } from "./components/Toast";
 import { Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Status, type Tone } from "./components/ui";
-import { useHost } from "./lib/host";
+import { useHost, useLingering } from "./lib/host";
 import { describeError, invoke } from "./lib/tauri";
 import {
   defaultConnectParams,
+  fallbackUsbModes,
   type CodecSelection,
   type ConnectParams,
   type DeviceView,
   type DisplayInfo,
+  type HostSettings,
   type InputPermissions,
   type ProfileSummary,
+  type StreamOverrides,
+  type UsbModeInfo,
+  type UsbPresence,
+  type UsbStatus,
 } from "./lib/types";
 
 const DEFAULT_STREAM = { width: 2560, height: 1600 };
@@ -44,17 +50,309 @@ const reasonOf = (device: DeviceView): string | null => {
       return "The tablet turned this PC away. Approve this PC on the tablet.";
     case "notListening":
       return "Open a session screen on the tablet.";
+    case "usbModeUnavailable":
+      return "Direct USB accessory mode is not available yet in this build. Set this device's USB mode to USB debugging bridge.";
     default:
       return device.stateReason ?? null;
   }
 };
 
+const USB_MODE_SHORT: Record<string, string> = { adb: "USB debugging bridge", accessory: "Direct USB accessory" };
+
+/** The route in use or the one a connect would take; older hosts only say `transport`. */
+const routeOf = (device: DeviceView): "usb" | "wifi" | null =>
+  device.route !== undefined ? device.route ?? null : device.transport === "usb" ? "usb" : device.address ? "wifi" : null;
+
 const endpointOf = (device: DeviceView): string => {
-  if (device.transport === "usb") {
-    return `USB (adb), ${device.adbSerial || "the only attached device"}, port ${device.port}`;
+  const route = routeOf(device);
+  if (route === "usb") {
+    return `USB (${USB_MODE_SHORT[device.usbMode ?? "adb"]}), ${device.adbSerial || "the only attached device"}, port ${device.port}`;
   }
-  return device.address ? `Wi-Fi or Ethernet, ${device.address}:${device.port}` : "Wi-Fi or Ethernet, no address saved";
+  if (route === "wifi") {
+    return `Wi-Fi or Ethernet, ${device.address}:${device.port}`;
+  }
+  return device.preferredRoute === "usb" ? "USB only, no USB connection known" : "Wi-Fi or Ethernet, no address saved";
 };
+
+/** What USB detection says about a cable, as a tone and a few words. */
+const USB_STATE: Record<string, { tone: Tone; label: string }> = {
+  ready: { tone: "ok", label: "Ready" },
+  checking: { tone: "busy", label: "Checking the tablet" },
+  unauthorized: { tone: "warn", label: "USB debugging not allowed yet" },
+  offline: { tone: "warn", label: "Not answering" },
+  noPermissions: { tone: "danger", label: "No USB permission" },
+  notReady: { tone: "warn", label: "Not ready" },
+  appNotInstalled: { tone: "warn", label: "App not installed" },
+  appNotOpen: { tone: "warn", label: "App not open" },
+};
+
+const usbStateOf = (usb: UsbPresence) => USB_STATE[usb.status] ?? { tone: "idle" as Tone, label: usb.status };
+
+/** adb can reach the tablet, so a connect can at least be tried. */
+const usbDialable = (usb: UsbPresence) => usb.adbState === "device";
+
+function UsbModeOptions({ modes, current }: { modes: UsbModeInfo[]; current?: string | null }) {
+  return (
+    <>
+      {modes.map((mode) => (
+        // A mode this build cannot use is shown, not offered; one that is already saved stays visible.
+        <option key={mode.mode} value={mode.mode} disabled={!mode.available && current !== mode.mode}>
+          {mode.label}
+          {mode.available ? "" : " (coming in a later build)"}
+        </option>
+      ))}
+    </>
+  );
+}
+
+// ---- A device's own stream settings -----------------------------------------------------
+
+const STREAM_CODECS = ["H.264 High", "H.265 HEVC", "H.266", "AV1"];
+
+type StreamNumberKey = "quality" | "refreshCapHz" | "keyframeInterval";
+
+const STREAM_NUMBERS: Array<{ key: StreamNumberKey; label: string; min: number; max: number }> = [
+  { key: "quality", label: "Quality (10 to 100)", min: 10, max: 100 },
+  { key: "refreshCapHz", label: "Frame rate cap (Hz)", min: 1, max: 480 },
+  { key: "keyframeInterval", label: "Keyframe interval (frames)", min: 0, max: 65535 },
+];
+
+/**
+ * Codec, quality, frame rate cap and keyframe interval for one device. Each shows the host
+ * default until it is overridden here, and can be reset to it.
+ */
+function StreamSettings({
+  device,
+  defaults,
+  busy,
+  save,
+}: {
+  device: DeviceView;
+  defaults: HostSettings;
+  busy: boolean;
+  save: (next: StreamOverrides, done: string) => void;
+}) {
+  const overrides = device.streamOverrides ?? {};
+  const [drafts, setDrafts] = useState<Partial<Record<StreamNumberKey, string>>>({});
+
+  const commit = (key: StreamNumberKey, min: number, max: number) => {
+    const draft = drafts[key];
+    if (draft === undefined) {
+      return;
+    }
+    setDrafts((current) => ({ ...current, [key]: undefined }));
+    const value = draft.trim() === "" ? null : Math.min(max, Math.max(min, Math.round(Number(draft))));
+    if (value !== null && Number.isNaN(value)) {
+      return;
+    }
+    if (value !== (overrides[key] ?? null)) {
+      save({ ...overrides, [key]: value }, value === null ? "Back to the default." : "Saved for this device.");
+    }
+  };
+
+  return (
+    <div className="stack">
+      <h4 className="subhead">Stream</h4>
+      <div className="form-grid">
+        <Field
+          label="Video encoder (codec)"
+          hint={overrides.codec ? "Set for this device." : "Follows the default under Display & codec."}
+        >
+          <select
+            className="input"
+            value={overrides.codec ?? ""}
+            disabled={busy}
+            onChange={(event) =>
+              save(
+                { ...overrides, codec: event.target.value || null },
+                event.target.value ? "Saved for this device." : "Back to the default."
+              )
+            }
+          >
+            <option value="">Default ({defaults.codec})</option>
+            {STREAM_CODECS.map((codec) => (
+              <option key={codec} value={codec}>
+                {codec}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {STREAM_NUMBERS.map(({ key, label, min, max }) => {
+          const overridden = overrides[key] != null;
+          return (
+            <Field
+              key={key}
+              label={label}
+              hint={
+                overridden ? (
+                  <button
+                    className="button small quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => save({ ...overrides, [key]: null }, "Back to the default.")}
+                  >
+                    Reset to default ({defaults[key]})
+                  </button>
+                ) : (
+                  "Follows the default."
+                )
+              }
+            >
+              <input
+                className="input"
+                type="number"
+                min={min}
+                max={max}
+                disabled={busy}
+                placeholder={`Default (${defaults[key]})`}
+                value={drafts[key] ?? (overridden ? String(overrides[key]) : "")}
+                onChange={(event) => setDrafts((current) => ({ ...current, [key]: event.target.value }))}
+                onBlur={() => commit(key, min, max)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commit(key, min, max);
+                  }
+                }}
+              />
+            </Field>
+          );
+        })}
+      </div>
+      <p className="note">
+        Empty fields follow the defaults for all devices under <Link href="/display">Display &amp; codec</Link>. These
+        apply the next time a stream to this device is started.
+      </p>
+    </div>
+  );
+}
+
+// ---- One detected device that is not added yet ------------------------------------------
+
+function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usbStatus: UsbStatus | null; leaving: boolean }) {
+  const host = useHost();
+  const toast = useToast();
+  const usb = device.usb as UsbPresence;
+  const modes = usbStatus?.modes ?? fallbackUsbModes;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [port, setPort] = useState(String(usb.devicePort));
+  const [mode, setMode] = useState<string>("");
+  const [autoConnect, setAutoConnect] = useState(true);
+  const state = usbStateOf(usb);
+  const defaultMode = usbStatus?.settings.defaultMode ?? "adb";
+  const chosenMode = mode || defaultMode;
+  const modeUsable = modes.find((entry) => entry.mode === chosenMode)?.available ?? true;
+
+  const portNumber = Number(port);
+  const portValid = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
+
+  /** The host checks "is the app listening" on this port, so tell it when the port changes. */
+  const commitPort = async () => {
+    if (!portValid || portNumber === usb.devicePort) {
+      return;
+    }
+    try {
+      await invoke("set_usb_device_port", { serial: usb.serial, port: portNumber });
+      host.refreshDevices();
+    } catch (err) {
+      toast(describeError(err, "Unable to set the tablet port."), "error");
+    }
+  };
+
+  const add = async (andConnect: boolean) => {
+    setBusy(andConnect ? "connect" : "add");
+    try {
+      const list = await invoke<DeviceView[]>(andConnect ? "connect_usb_device" : "add_usb_device", {
+        serial: usb.serial,
+        options: {
+          devicePort: portValid ? portNumber : null,
+          usbMode: mode || null,
+          autoConnect,
+        },
+      });
+      host.setDevices(list ?? []);
+      toast(andConnect ? `Added and connected ${device.name}.` : `Added ${device.name}.`, "success");
+    } catch (err) {
+      // The tablet is saved even when the first connect fails; the list shows it with the reason.
+      toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error");
+      host.refreshDevices();
+    } finally {
+      setBusy(null);
+      host.refreshAvailable();
+    }
+  };
+
+  return (
+    <li className={`device available${leaving ? " leaving" : ""}`}>
+      <div className="device-head">
+        <div className="device-name">
+          <h3>{device.name}</h3>
+          <span className="tag">USB</span>
+          <span className="device-serial">{usb.serial}</span>
+          <span key={state.label} className="status changes">
+            <span className={`dot ${state.tone}`} aria-hidden="true" />
+            <span>{state.label}</span>
+          </span>
+          {usb.message && <p className="note device-reason">{usb.message}</p>}
+          {!modeUsable && (
+            <p className="note device-reason">
+              Direct USB accessory mode is not available yet in this build. Connecting needs the USB debugging bridge.
+            </p>
+          )}
+        </div>
+        <div className="actions">
+          <button className="button small" type="button" disabled={busy !== null || leaving} onClick={() => add(false)}>
+            {busy === "add" ? "Adding" : "Add"}
+          </button>
+          <button
+            className="button small primary"
+            type="button"
+            disabled={busy !== null || leaving || !usbDialable(usb) || !modeUsable || !portValid}
+            title={
+              !usbDialable(usb)
+                ? usb.message ?? "The tablet is not ready over USB yet."
+                : !modeUsable
+                  ? "This USB mode is not available in this build."
+                  : undefined
+            }
+            onClick={() => add(true)}
+          >
+            {busy === "connect" ? "Connecting" : "Add and connect"}
+          </button>
+        </div>
+      </div>
+      <details className="disclosure">
+        <summary>Options before adding</summary>
+        <div className="disclosure-body">
+          <div className="inline-fields">
+            <label className="field narrow">
+              <span className="field-label">Tablet port</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={65535}
+                value={port}
+                aria-invalid={!portValid}
+                onChange={(event) => setPort(event.target.value)}
+                onBlur={commitPort}
+              />
+              <span className="field-hint">1445 unless changed on the tablet.</span>
+            </label>
+            <label className="field">
+              <span className="field-label">USB mode</span>
+              <select className="input" value={mode} onChange={(event) => setMode(event.target.value)}>
+                <option value="">Host default ({USB_MODE_SHORT[defaultMode]})</option>
+                <UsbModeOptions modes={modes} current={mode} />
+              </select>
+            </label>
+            <Check label="Connect automatically from now on" checked={autoConnect} onChange={setAutoConnect} />
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
 
 const inputNames = (permissions: InputPermissions): string[] =>
   permissions.enableInput
@@ -91,12 +389,16 @@ function DeviceCard({
   device,
   displays,
   streamingTo,
+  leaving,
 }: {
   device: DeviceView;
   displays: DisplayInfo[];
   streamingTo: DeviceView | null;
+  leaving?: boolean;
 }) {
   const host = useHost();
+  const usbModes = host.available?.usb.modes ?? fallbackUsbModes;
+  const hostDefaultMode = host.available?.usb.settings.defaultMode ?? "adb";
   const { setDevices, inputStatus, status } = host;
   const toast = useToast();
   const usb = useUsbDevices();
@@ -150,7 +452,8 @@ function DeviceCard({
   const hostSwitches = inputStatus?.settings;
   const narrowedByHost = allowed.length > effective.length;
   const syncSupported = device.capabilities.profileSync;
-  const canDial = device.transport === "usb" || Boolean(device.address);
+  const canDial = routeOf(device) !== null;
+  const cable = device.usb ?? null;
 
   const handleRename = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -233,7 +536,7 @@ function DeviceCard({
   };
 
   return (
-    <li className={`device${connected ? " live" : ""}`}>
+    <li className={`device${connected ? " live" : ""}${leaving ? " leaving" : ""}`}>
       <div className="device-head">
         <div className="device-name">
           {renaming ? (
@@ -281,10 +584,21 @@ function DeviceCard({
               </button>
             </>
           )}
-          <Status tone={state.tone}>{state.label}</Status>
+          <span key={state.label} className="status changes">
+            <span className={`dot ${state.tone}`} aria-hidden="true" />
+            <span>{state.label}</span>
+          </span>
+          {connected && routeOf(device) === "usb" && <span className="tag on">USB</span>}
+          {connected && routeOf(device) === "wifi" && <span className="tag on">Wi-Fi</span>}
+          {!connected && cable && (
+            <span key={cable.status} className="tag changes" title={cable.message ?? undefined}>
+              On USB: {usbStateOf(cable).label.toLowerCase()}
+            </span>
+          )}
           {streamingHere && <span className="tag on">Streaming here</span>}
           {device.isActive && !streamingHere && <span className="tag">Active device</span>}
           {reason && <p className={`note device-reason${device.state === "error" ? " error" : ""}`}>{reason}</p>}
+          {!connected && !reason && cable?.message && <p className="note device-reason">{cable.message}</p>}
           {device.namePendingPush && (
             <p className="note device-reason">The new name has not reached the tablet yet.</p>
           )}
@@ -504,7 +818,64 @@ function DeviceCard({
               </select>
             </Field>
 
-            <FieldGroup label="Connecting" hint="Connects when the host starts, and reconnects when the link drops.">
+            <Field
+              label="Preferred route"
+              hint={
+                device.routes?.usb && device.routes?.wifi
+                  ? "Known by cable and by address. Automatic uses USB while the cable is attached and Wi-Fi when it is not."
+                  : device.routes?.usb
+                    ? "Known by cable only. Save an address below to add a Wi-Fi route."
+                    : "Known by address only. Plug the tablet in and connect once to add a USB route."
+              }
+            >
+              <select
+                className="input"
+                value={device.preferredRoute ?? "auto"}
+                disabled={busy === "route"}
+                onChange={(event) =>
+                  run(
+                    "route",
+                    "set_device_usb_options",
+                    { preferredRoute: event.target.value },
+                    connected ? "Preferred route saved. It applies the next time this device connects." : "Preferred route saved.",
+                    "Unable to set the preferred route."
+                  )
+                }
+              >
+                <option value="auto">Automatic (USB when attached, else Wi-Fi)</option>
+                <option value="usb">USB only</option>
+                <option value="wifi">Wi-Fi only</option>
+              </select>
+            </Field>
+
+            <Field
+              label="USB mode"
+              hint={
+                device.usbModeAvailable === false
+                  ? "Direct USB accessory is not available yet in this build. Connecting over USB fails until this is set to the USB debugging bridge."
+                  : usbModes.find((mode) => mode.mode === (device.usbMode ?? "adb"))?.note
+              }
+            >
+              <select
+                className="input"
+                value={device.usbModeSetting ?? ""}
+                disabled={busy === "usbmode"}
+                onChange={(event) =>
+                  run(
+                    "usbmode",
+                    "set_device_usb_options",
+                    { usbMode: event.target.value || "default" },
+                    "USB mode saved.",
+                    "Unable to set the USB mode."
+                  )
+                }
+              >
+                <option value="">Host default ({USB_MODE_SHORT[hostDefaultMode]})</option>
+                <UsbModeOptions modes={usbModes} current={device.usbModeSetting} />
+              </select>
+            </Field>
+
+            <FieldGroup label="Connecting" hint="Connects when the host starts or the tablet is plugged in, and reconnects when the link drops.">
               <Check
                 label="Connect automatically"
                 checked={device.autoConnect}
@@ -567,6 +938,15 @@ function DeviceCard({
             </FieldGroup>
           </div>
 
+          <StreamSettings
+            device={device}
+            defaults={status.settings}
+            busy={busy === "stream-settings"}
+            save={(next, done) =>
+              run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
+            }
+          />
+
           <form className="stack" onSubmit={handleEndpointSave}>
             <h4 className="subhead">How to reach it</h4>
             <div className="form-grid">
@@ -623,6 +1003,10 @@ const initialForm: NewDeviceForm = {
 export default function DevicesPage() {
   const host = useHost();
   const { backend, status, devices, setDevices, connectedDevices, activeDevice, lifecycle, inputStatus } = host;
+  const { availableDevices, available } = host;
+  const usbStatus = available?.usb ?? null;
+  const savedRows = useLingering(devices, (device) => device.id);
+  const availableRows = useLingering(availableDevices, (device) => device.id);
   const toast = useToast();
   const usb = useUsbDevices();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -802,6 +1186,71 @@ export default function DevicesPage() {
       )}
 
       <Card
+        title="Available devices"
+        subtitle={
+          backend !== "online"
+            ? undefined
+            : availableDevices.length > 0
+              ? `${availableDevices.length} detected and not added yet`
+              : "Detected tablets that are not added yet appear here by themselves"
+        }
+        actions={
+          <button
+            className="button small quiet"
+            type="button"
+            onClick={async () => {
+              try {
+                await invoke("refresh_usb_devices");
+              } catch (_error) {
+                // The plain refresh below still runs.
+              }
+              host.refreshAvailable();
+              host.refreshDevices();
+            }}
+          >
+            Look again
+          </button>
+        }
+      >
+        {usbStatus && (usbStatus.adb.state === "missing" || usbStatus.adb.state === "error") && (
+          <p className="note error" role="status">
+            {usbStatus.adb.state === "missing" ? "USB detection is off: " : "USB detection is failing: "}
+            {usbStatus.adb.message}
+          </p>
+        )}
+
+        {availableRows.length > 0 ? (
+          <ul className="device-list">
+            {availableRows.map(({ item, leaving }) =>
+              item.usb ? <AvailableCard key={item.id} device={item} usbStatus={usbStatus} leaving={leaving} /> : null
+            )}
+          </ul>
+        ) : (
+          <EmptyState
+            title={usbStatus?.adb.state === "starting" ? "Looking for tablets on USB" : "Nothing new detected"}
+            actions={
+              <button className="button" type="button" onClick={() => setAdding(true)}>
+                Add by address
+              </button>
+            }
+          >
+            Plug a tablet in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here within a
+            few seconds, with Add and Add and connect. Tablets already added are listed under Saved devices, not here.
+          </EmptyState>
+        )}
+
+        <p className="note">
+          {usbStatus
+            ? usbStatus.adb.state === "ok"
+              ? `USB: watching for tablets (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
+              : ""
+            : "USB detection needs the host backend. "}
+          {available?.network.message ??
+            "Tablets on Wi-Fi are not found automatically yet. Add one by the address it shows."}
+        </p>
+      </Card>
+
+      <Card
         title="Saved devices"
         subtitle={
           backend === "online" ? `${devices.length} saved, ${connectedDevices.length} connected` : undefined
@@ -824,15 +1273,15 @@ export default function DevicesPage() {
               </>
             }
           >
-            Open UberDisplay on the tablet, then add it here with the address it shows, or plug it in and choose USB.
-            Saved devices keep their own name, input permissions and display.
+            Open UberDisplay on the tablet, then plug it in and add it from Available devices above, or add it here
+            with the address it shows. Saved devices keep their own name, input permissions and display.
           </EmptyState>
         )}
 
-        {devices.length > 0 && (
+        {savedRows.length > 0 && (
           <ul className="device-list">
-            {devices.map((device) => (
-              <DeviceCard key={device.id} device={device} displays={displays} streamingTo={streamingTo} />
+            {savedRows.map(({ item, leaving }) => (
+              <DeviceCard key={item.id} device={item} displays={displays} streamingTo={streamingTo} leaving={leaving} />
             ))}
           </ul>
         )}
@@ -847,8 +1296,26 @@ export default function DevicesPage() {
                 : "Display driver installed, idle"
               : "Display driver missing"}
           </Status>
-          <Status tone={status.transport.aoapAttached ? "ok" : "idle"}>
-            {status.transport.aoapAttached ? "USB accessory attached" : "No USB accessory"}
+          <Status
+            tone={
+              !usbStatus || usbStatus.adb.state === "off"
+                ? "idle"
+                : usbStatus.adb.state === "ok"
+                  ? "ok"
+                  : usbStatus.adb.state === "starting"
+                    ? "busy"
+                    : "warn"
+            }
+          >
+            {!usbStatus || usbStatus.adb.state === "off"
+              ? "USB detection off"
+              : usbStatus.adb.state === "ok"
+                ? `USB detection on, ${usbStatus.devices.length} attached`
+                : usbStatus.adb.state === "starting"
+                  ? "USB detection starting"
+                  : usbStatus.adb.state === "missing"
+                    ? "adb not installed"
+                    : "USB detection failing"}
           </Status>
           <Status tone={lifecycle === "error" ? "danger" : lifecycle === "streaming" ? "ok" : "idle"}>
             Session {lifecycle}

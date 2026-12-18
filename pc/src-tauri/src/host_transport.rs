@@ -41,6 +41,7 @@ use crate::protocol::packets::{
     TouchPacket,
 };
 use crate::session_state;
+use crate::usb_transport::{self, UsbMode};
 
 /// How long a USB connection is watched for an immediate close. adb accepts the local socket
 /// before it knows whether the device side is listening, and closes it right after if not.
@@ -70,6 +71,8 @@ pub const REASON_NOT_LISTENING: &str = "notListening";
 pub const REASON_UNREACHABLE: &str = "unreachable";
 /// An established link dropped.
 pub const REASON_LOST: &str = "lost";
+/// The device is set to a USB mode this build cannot use (`accessory`). Never retried.
+pub const REASON_USB_MODE_UNAVAILABLE: &str = usb_transport::REASON_MODE_UNAVAILABLE;
 
 fn rejected_message(over_usb: bool, serial: Option<&str>, device_port: u16) -> String {
     if over_usb {
@@ -104,7 +107,9 @@ pub fn backoff_delay(attempt: u32) -> Duration {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
     Tcp { host: String, port: u16 },
-    /// Through `adb forward`. Without a serial the only attached device is used.
+    /// Over the cable, through the device's USB transport (`usb_transport`; `adb forward`
+    /// unless `set_device_usb_mode` says otherwise). Without a serial the only attached
+    /// device is used.
     Usb { serial: Option<String>, device_port: u16 },
 }
 
@@ -176,6 +181,8 @@ pub struct ConnectionSnapshot {
     /// Machine-readable kind of `reason`: one of the `REASON_*` constants.
     pub reason_code: Option<&'static str>,
     pub endpoint: Option<Endpoint>,
+    /// The USB mode a USB endpoint of this device is dialed with.
+    pub usb_mode: UsbMode,
     pub forward: Option<adb_bridge::ForwardInfo>,
     pub is_active: bool,
     pub connected_since_ms: Option<u64>,
@@ -272,6 +279,8 @@ struct Conn {
     /// Bytes received on the current link. Zero when it closes means the tablet never spoke.
     link_bytes: AtomicU64,
     target_display: Mutex<Option<String>>,
+    /// Which USB transport a `Endpoint::Usb` of this device goes through.
+    usb_mode: Mutex<UsbMode>,
     state: Mutex<ConnState>,
 }
 
@@ -297,6 +306,7 @@ impl Conn {
             queue_depth: AtomicUsize::new(0),
             link_bytes: AtomicU64::new(0),
             target_display: Mutex::new(None),
+            usb_mode: Mutex::new(UsbMode::default()),
             state: Mutex::new(ConnState {
                 state: LinkState::Offline,
                 reason: None,
@@ -338,6 +348,10 @@ impl Conn {
             .lock()
             .ok()
             .and_then(|target| target.clone())
+    }
+
+    fn usb_mode(&self) -> UsbMode {
+        self.usb_mode.lock().map(|mode| *mode).unwrap_or_default()
     }
 
     fn reset_counters(&self) {
@@ -668,6 +682,8 @@ struct DialError {
     code: &'static str,
     /// The intent changed while dialing; nobody should act on this failure.
     cancelled: bool,
+    /// Dialing again cannot help, so not even an auto-connect device is retried.
+    fatal: bool,
 }
 
 impl DialError {
@@ -676,6 +692,7 @@ impl DialError {
             reason: reason.into(),
             code: REASON_UNREACHABLE,
             cancelled: false,
+            fatal: false,
         }
     }
 
@@ -684,6 +701,7 @@ impl DialError {
             reason,
             code: if over_usb { REASON_NOT_LISTENING } else { REASON_REJECTED },
             cancelled: false,
+            fatal: false,
         }
     }
 
@@ -692,6 +710,17 @@ impl DialError {
             reason: "Cancelled".to_string(),
             code: REASON_UNREACHABLE,
             cancelled: true,
+            fatal: false,
+        }
+    }
+
+    /// The USB transport could not make a route to the device.
+    fn no_usb_route(error: usb_transport::UsbRouteError) -> Self {
+        Self {
+            reason: error.message,
+            code: error.code,
+            cancelled: false,
+            fatal: error.fatal,
         }
     }
 }
@@ -730,30 +759,26 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
     let (host, port, over_usb) = match &endpoint {
         Endpoint::Tcp { host, port } => (host.clone(), *port, false),
         Endpoint::Usb { serial, device_port } => {
-            // adb drops a device's forwards when it goes away; put an existing one back on the
-            // same local port, or make a new one.
-            let existing = adb_bridge::forward_of(&conn.id).filter(|forward| {
-                serial.as_deref().map_or(true, |serial| serial == forward.serial)
-                    && forward.device_port == *device_port
-            });
-            let forward = match existing {
-                Some(forward) if adb_bridge::refresh_forward_for(&conn.id).is_ok() => forward,
-                _ => adb_bridge::open_forward_for(&conn.id, serial.as_deref(), *device_port)
-                    .map_err(DialError::new)?,
-            };
-            if serial.as_deref() != Some(forward.serial.as_str()) {
+            // The device's USB transport sets up the cable side and says where to dial. This
+            // is the one place the connection manager touches USB: a second transport (the
+            // accessory mode) plugs in behind `usb_transport::transport_for`.
+            let transport = usb_transport::transport_for(conn.usb_mode());
+            let route = transport
+                .open(&conn.id, serial.as_deref(), *device_port)
+                .map_err(DialError::no_usb_route)?;
+            if serial.as_deref() != Some(route.serial.as_str()) {
                 // Remember which device "the only attached one" turned out to be.
                 let mut state = conn.lock();
                 if conn.epoch() == epoch {
                     state.endpoint = Some(Endpoint::Usb {
-                        serial: Some(forward.serial.clone()),
+                        serial: Some(route.serial.clone()),
                         device_port: *device_port,
                     });
                 }
                 drop(state);
-                crate::devices::on_usb_serial(&conn.id, &forward.serial);
+                crate::devices::on_usb_serial(&conn.id, &route.serial);
             }
-            ("127.0.0.1".to_string(), forward.local_port, true)
+            (route.local_addr.ip().to_string(), route.local_addr.port(), true)
         }
     };
     if conn.epoch() != epoch {
@@ -763,7 +788,7 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
     let timeout = if over_usb { LOCAL_CONNECT_TIMEOUT } else { TCP_CONNECT_TIMEOUT };
     let mut stream = open_socket(&host, port, timeout).map_err(|err| {
         DialError::new(if over_usb {
-            format!("Could not reach the adb forward on 127.0.0.1:{port}: {err}")
+            format!("Could not reach the USB route on 127.0.0.1:{port}: {err}")
         } else {
             format!("Could not connect to {host}:{port}: {err}")
         })
@@ -906,12 +931,27 @@ fn link_is_current(conn: &Conn, link_id: u64) -> bool {
 
 /// Starts a new intent for the device: cancels earlier dial loops and drops a live link.
 fn begin_connect(id: &str, endpoint: Endpoint, options: ConnectOptions) -> (Arc<Conn>, u64) {
+    begin_connect_with(id, endpoint, options, false)
+}
+
+/// `begin_connect`, optionally keeping the session configuration although the endpoint
+/// changes: the same tablet reached another way (`switch_route`).
+fn begin_connect_with(
+    id: &str,
+    endpoint: Endpoint,
+    options: ConnectOptions,
+    keep_session: bool,
+) -> (Arc<Conn>, u64) {
     let conn = conn_or_create(id);
     let epoch = conn.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    if matches!(endpoint, Endpoint::Tcp { .. }) {
+        // Leaving the cable: whatever the USB transport still holds for this device goes.
+        usb_transport::close_all_for(id);
+    }
     let previous = {
         let mut state = conn.lock();
         let previous = state.link.take();
-        if state.endpoint.as_ref() != Some(&endpoint) {
+        if state.endpoint.as_ref() != Some(&endpoint) && !keep_session {
             state.session_packets = None;
         }
         state.endpoint = Some(endpoint);
@@ -967,6 +1007,50 @@ pub fn connect_in_background(id: &str, endpoint: Endpoint, options: ConnectOptio
     thread::spawn(move || retry_loop(conn, epoch, false));
 }
 
+/// Moves a device to another way of reaching the same tablet (USB to Wi-Fi when the cable is
+/// unplugged, or back) without waiting. The session configuration is kept and sent again on
+/// the new link, and a stream that was running comes back by itself, exactly as after a
+/// reconnect. The earlier link, if one is still up, is dropped.
+pub fn switch_route(id: &str, endpoint: Endpoint, options: ConnectOptions) {
+    if let Some(conn) = conn_of(id) {
+        if conn.is_connected() && is_active(&conn) {
+            // The link is about to be replaced under a running stream: park the stream so
+            // `resume_stream_if_suspended` restarts it on the new link.
+            crate::stream_loop::suspend_for_reconnect();
+            session_state::reset_stats();
+        }
+    }
+    let (conn, epoch) = begin_connect_with(id, endpoint, options, true);
+    conn.lock().retrying = true;
+    thread::spawn(move || retry_loop(conn, epoch, false));
+}
+
+/// Sets which USB transport a USB endpoint of this device goes through. Takes effect at the
+/// next dial; a live link stays as it is.
+pub fn set_device_usb_mode(id: &str, mode: UsbMode) {
+    let conn = conn_or_create(id);
+    let changed = {
+        let mut current = conn.usb_mode.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let changed = *current != mode;
+        *current = mode;
+        changed
+    };
+    if changed {
+        notify_changed();
+    }
+}
+
+/// Whether the user wants this device connected right now: it is connected, being dialed, or
+/// waited for.
+pub fn is_device_wanted(id: &str) -> bool {
+    conn_of(id).is_some_and(|conn| {
+        matches!(
+            conn.lock().state,
+            LinkState::Connected | LinkState::Connecting | LinkState::Waiting
+        )
+    })
+}
+
 /// Decides what follows the failed first dial: keep waiting for the device (auto-connect),
 /// or give up.
 fn after_failed_dial(conn: &Arc<Conn>, epoch: u64, error: &DialError) {
@@ -977,7 +1061,7 @@ fn after_failed_dial(conn: &Arc<Conn>, epoch: u64, error: &DialError) {
         }
         state.reason = Some(error.reason.clone());
         state.reason_code = Some(error.code);
-        if state.desired && state.keep_trying {
+        if state.desired && state.keep_trying && !error.fatal {
             state.state = LinkState::Waiting;
             let spawn = !state.retrying;
             state.retrying = true;
@@ -990,7 +1074,7 @@ fn after_failed_dial(conn: &Arc<Conn>, epoch: u64, error: &DialError) {
         }
     };
     if gave_up {
-        adb_bridge::close_forward_for(&conn.id);
+        usb_transport::close_all_for(&conn.id);
         set_lifecycle_if_active(conn, SessionLifecycle::Error);
     } else if spawn {
         let conn = conn.clone();
@@ -1039,8 +1123,9 @@ fn retry_loop(conn: Arc<Conn>, epoch: u64, wait_first: bool) {
                     }
                     // A PC the tablet turned away is not dialed again and again on its own:
                     // every attempt may put an approval prompt on the tablet's screen.
-                    let give_up = !state.keep_trying
-                        && (attempt >= RECONNECT_ATTEMPTS || error.code == REASON_REJECTED);
+                    let give_up = error.fatal
+                        || (!state.keep_trying
+                            && (attempt >= RECONNECT_ATTEMPTS || error.code == REASON_REJECTED));
                     let changed = state.reason.as_deref() != Some(error.reason.as_str())
                         || state.state != LinkState::Waiting;
                     state.reason = Some(error.reason.clone());
@@ -1055,7 +1140,7 @@ fn retry_loop(conn: Arc<Conn>, epoch: u64, wait_first: bool) {
                     (give_up, changed)
                 };
                 if give_up {
-                    adb_bridge::close_forward_for(&conn.id);
+                    usb_transport::close_all_for(&conn.id);
                     set_lifecycle_if_active(&conn, SessionLifecycle::Error);
                     notify_changed();
                     return;
@@ -1098,7 +1183,7 @@ pub fn disconnect_device(id: &str) -> Result<(), String> {
         session_state::reset_stats();
         session_state::update_lifecycle(SessionLifecycle::Idle);
     }
-    adb_bridge::close_forward_for(id);
+    usb_transport::close_all_for(id);
     if was_connected {
         crate::devices::on_disconnected(id);
     }
@@ -1329,7 +1414,7 @@ fn on_link_closed(conn: &Arc<Conn>, link_id: u64) {
             thread::spawn(move || retry_loop(conn, epoch, true));
         }
     } else {
-        adb_bridge::close_forward_for(&conn.id);
+        usb_transport::close_all_for(&conn.id);
         let gave_up = conn.lock().state == LinkState::Error;
         set_lifecycle_if_active(
             conn,
@@ -1638,6 +1723,7 @@ fn snapshot_of(conn: &Conn) -> ConnectionSnapshot {
         reason: state.reason.clone(),
         reason_code: state.reason_code,
         endpoint: state.endpoint.clone(),
+        usb_mode: conn.usb_mode(),
         forward: adb_bridge::forward_of(&conn.id),
         is_active: active,
         connected_since_ms: state.connected_since_ms,
@@ -2073,6 +2159,59 @@ mod tests {
         assert_eq!(capabilities_refresh_hz(&[17, 1, 0, 0, 0, 0, 0, 0, 0]), None);
         assert_eq!(capabilities_refresh_hz(&[17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]), None);
         assert_eq!(capabilities_refresh_hz(&[4, 1, 0, 0, 0, 0, 0, 0, 0, 120, 0]), None);
+    }
+
+    #[test]
+    fn accessory_mode_fails_plainly_and_is_not_retried() {
+        let id = unique_id("accessory");
+        set_device_usb_mode(&id, UsbMode::Accessory);
+        let endpoint = Endpoint::Usb {
+            serial: Some("TEST-ACCESSORY".to_string()),
+            device_port: 1445,
+        };
+        // Even a device set to auto-connect is not left waiting for a mode that does not exist.
+        let options = ConnectOptions {
+            keep_trying: true,
+            ..no_input()
+        };
+        let error = connect_endpoint(&id, endpoint.clone(), options.clone()).unwrap_err();
+        assert!(error.contains("not available yet in this build"), "{error}");
+        let link = snapshot(&id).unwrap();
+        assert_eq!(link.state, LinkState::Error);
+        assert_eq!(link.reason_code, Some(REASON_USB_MODE_UNAVAILABLE));
+        assert_eq!(link.usb_mode, UsbMode::Accessory);
+        assert!(link.forward.is_none());
+        assert!(!is_device_wanted(&id));
+
+        // The background path ends the same way.
+        connect_in_background(&id, endpoint, options);
+        wait_for("the error", || snapshot(&id).unwrap().state == LinkState::Error);
+        assert_eq!(snapshot(&id).unwrap().reason_code, Some(REASON_USB_MODE_UNAVAILABLE));
+        forget_device(&id);
+    }
+
+    #[test]
+    fn switching_the_route_keeps_the_session_and_drops_the_old_link() {
+        let cable = FakeTablet::start();
+        let wifi = FakeTablet::start();
+        let id = unique_id("route");
+        connect_endpoint(&id, cable.endpoint(), no_input()).unwrap();
+        let mut first = cable.accept();
+        first.expect_type(17);
+        set_device_session(&id, host_capabilities_packet(), vec![1, 0xAB, 0xCD]);
+
+        // The cable goes; the same tablet is reached at its other address.
+        switch_route(&id, wifi.endpoint(), no_input());
+        let mut second = wifi.accept();
+        second.expect_type(17);
+        assert_eq!(second.expect_type(1), vec![1, 0xAB, 0xCD]);
+        wait_for("the new link", || snapshot(&id).unwrap().state == LinkState::Connected);
+        assert_eq!(snapshot(&id).unwrap().endpoint, Some(wifi.endpoint()));
+        assert!(is_device_wanted(&id));
+        // The first link was closed by the host and is not dialed again.
+        assert!(first.next_packet().is_none());
+        assert!(cable.sessions.recv_timeout(Duration::from_millis(300)).is_err());
+        forget_device(&id);
     }
 
     #[test]

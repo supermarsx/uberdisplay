@@ -116,7 +116,6 @@ function Frame({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
-          <p className="sidebar-foot">An independent project. Not affiliated with Uber Technologies.</p>
         </nav>
         <div className="view" data-view={current.view}>
           <div className="view-scroll" ref={scroller}>
@@ -132,7 +131,10 @@ function Frame({ children }: { children: React.ReactNode }) {
                   </button>
                 </div>
               )}
-              {children}
+              {/* Keyed by view, so each one fades and settles in (globals.css: view-in). */}
+              <div className="view-transition" key={current.href}>
+                {children}
+              </div>
             </main>
           </div>
         </div>

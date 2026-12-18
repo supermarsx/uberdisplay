@@ -1843,6 +1843,112 @@ dialog.sheet form {
   .wide-8 { grid-column: span 8; }
 }
 
+/* ---------- 17b. Transitions ---------- */
+
+/* A view arriving: a short fade with a small rise. Only opacity and transform move, so the
+   layout never jumps; the reduced-motion rule below switches it off. */
+.view-transition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  min-width: 0;
+  animation: view-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* List rows that matter: a device appearing, and one leaving (kept for 180 ms by
+   useLingering). */
+.device,
+.rows > li {
+  animation: row-in 180ms ease-out backwards;
+}
+
+.device.leaving {
+  animation: row-out 180ms ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes row-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* A state badge that changed is redrawn (it is keyed by its text) and eases in. */
+.status.changes,
+.tag.changes {
+  animation: badge-in 200ms ease-out backwards;
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.device,
+.tag,
+.dot {
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+/* Available devices */
+.device.available {
+  border-style: dashed;
+}
+
+.device-serial {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inline-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3) var(--s4);
+}
+
+.inline-fields .field {
+  flex: 0 1 220px;
+  min-width: 140px;
+}
+
+.inline-fields .field.narrow {
+  flex: 0 0 120px;
+  min-width: 100px;
+}
+
 /* ---------- 18. Motion and data ---------- */
 
 @media (prefers-reduced-data: reduce) {

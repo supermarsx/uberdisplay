@@ -8,9 +8,10 @@
 use serde::Serialize;
 
 use crate::adb_bridge;
-use crate::app_state::{InputPermissions, SessionLifecycle, SessionStats};
+use crate::app_state::{HostSettings, InputPermissions, SessionLifecycle, SessionStats};
 use crate::device_store::{
-    self, now_ms, sanitize_name, DeviceRecord, DEFAULT_PORT, TRANSPORT_TCP, TRANSPORT_USB,
+    self, now_ms, sanitize_name, DeviceRecord, RoutePreference, StreamOverrides, DEFAULT_PORT,
+    TRANSPORT_TCP, TRANSPORT_USB,
 };
 use crate::host_transport::{self, ConnectOptions, Endpoint, LinkState, LinkStats};
 use crate::profile_sync::{self, SyncStatus};
@@ -19,6 +20,93 @@ use crate::protocol::device::{
     DEVICE_CAP_PROFILE_SYNC, DEVICE_CAP_SET_NAME, DEVICE_CAP_TOUCH, DEVICE_CAP_VIDEO,
 };
 use crate::session_state;
+use crate::usb_discovery::{self, UsbDeviceView, UsbMatch};
+use crate::usb_transport::{self, UsbMode};
+
+/// Ids of list entries for tablets that are attached over USB but not saved start with this,
+/// followed by the adb serial. `connect_device` accepts such an id: it saves the tablet first.
+pub const DISCOVERED_ID_PREFIX: &str = "usb:";
+
+// ---------------------------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------------------------
+
+/// A way of reaching a tablet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Route {
+    Usb,
+    Wifi,
+}
+
+/// Which ways a device can be reached at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutesView {
+    /// The device can be dialed over USB (its adb serial is known).
+    pub usb: bool,
+    /// An address is saved, so it can be dialed over Wi-Fi or Ethernet.
+    pub wifi: bool,
+    /// The cable is attached and adb can use the device. `None` when that is not known.
+    pub usb_attached: Option<bool>,
+}
+
+/// Picks the route a device is dialed over.
+///
+/// `usb_attached` is what USB detection says about the cable (`None`: not known). With the
+/// automatic preference a device known both ways takes the cable while it is attached and
+/// Wi-Fi while it is not; when the cable's state is not known, the way the device was saved
+/// with decides (`saved_as_usb`). A preference for one route never falls back to the other.
+/// `None` when the preferred route is not possible.
+pub fn choose_route(
+    preference: RoutePreference,
+    has_usb: bool,
+    has_address: bool,
+    usb_attached: Option<bool>,
+    saved_as_usb: bool,
+) -> Option<Route> {
+    match preference {
+        RoutePreference::Usb => has_usb.then_some(Route::Usb),
+        RoutePreference::Wifi => has_address.then_some(Route::Wifi),
+        RoutePreference::Auto => match (has_usb, has_address) {
+            (false, false) => None,
+            (true, false) => Some(Route::Usb),
+            (false, true) => Some(Route::Wifi),
+            (true, true) => Some(match usb_attached {
+                Some(true) => Route::Usb,
+                Some(false) => Route::Wifi,
+                None if saved_as_usb => Route::Usb,
+                None => Route::Wifi,
+            }),
+        },
+    }
+}
+
+/// What USB detection knows about this device's cable.
+fn usb_attached(record: &DeviceRecord) -> Option<bool> {
+    if !record.has_usb() {
+        return None;
+    }
+    usb_discovery::attachment(record.adb_serial.as_deref())
+}
+
+/// The route this device is dialed over right now, if any.
+fn route_of(record: &DeviceRecord) -> Option<Route> {
+    choose_route(
+        record.route_preference(),
+        record.has_usb(),
+        record.has_address(),
+        usb_attached(record),
+        record.transport == TRANSPORT_USB,
+    )
+}
+
+/// The USB mode this device is dialed with: its own, or the host default.
+pub fn effective_usb_mode(record: &DeviceRecord) -> UsbMode {
+    record
+        .usb_mode_setting()
+        .unwrap_or_else(|| usb_discovery::settings().default_mode)
+}
 
 // ---------------------------------------------------------------------------------------------
 // The list
@@ -113,7 +201,10 @@ pub struct ProfileView {
 /// One row of the device list: the saved record plus its live state.
 ///
 /// The first six fields are the shape the device list had before (`PairedDevice`), so older
-/// frontend code keeps working.
+/// frontend code keeps working. The USB fields at the end (`discovered`, `usb`, `usbMode`,
+/// `usbModeSetting`, `usbModeAvailable`, `preferredRoute`, `route`, `routes`) were added
+/// later; code that does not know them can ignore them, except that it should skip rows with
+/// `discovered: true`, which are attached tablets that are not saved yet.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceView {
@@ -169,6 +260,46 @@ pub struct DeviceView {
     /// The device's app reported its identity (`DeviceInfo`). False for older apps.
     pub reports_identity: bool,
     pub profile: ProfileView,
+
+    /// An attached tablet that is not in the registry. Its `id` is `usb:<serial>`; everything
+    /// that is saved per device shows its default. `connect_usb_device` (or `connect_device`
+    /// with this id) saves and connects it.
+    pub discovered: bool,
+    /// The cable: what USB detection sees for this device's serial. `None` when it is not
+    /// attached (or has no serial, or detection is not running).
+    pub usb: Option<UsbDeviceView>,
+    /// The USB mode this device is dialed with: `adb` or `accessory`.
+    pub usb_mode: UsbMode,
+    /// The mode saved for this device; `None` follows the host default.
+    pub usb_mode_setting: Option<UsbMode>,
+    /// This build can use `usb_mode`. False for `accessory`.
+    pub usb_mode_available: bool,
+    /// `auto`, `usb` or `wifi`.
+    pub preferred_route: RoutePreference,
+    /// The route in use while the device is connected or being dialed, otherwise the one a
+    /// connect would take now: `usb` or `wifi`. `None` when the device cannot be dialed.
+    pub route: Option<Route>,
+    pub routes: RoutesView,
+    /// This device's own stream settings (`codec`, `quality`, `refreshCapHz`,
+    /// `keyframeInterval`); a field that is null follows the host's stream settings.
+    pub stream_overrides: StreamOverrides,
+}
+
+/// The stream settings a session of `device_id` runs with: the device's overrides over the
+/// host settings. Without a device (or for one that is not saved) the host settings as is.
+pub fn effective_stream_settings(device_id: Option<&str>, defaults: &HostSettings) -> HostSettings {
+    device_id
+        .and_then(device_store::get)
+        .map_or_else(|| defaults.clone(), |record| record.stream.resolve(defaults))
+}
+
+/// Sets a device's own stream settings. Fields that are null follow the host settings again.
+/// They apply from the next session configuration and stream start of that device.
+pub fn set_stream_overrides(id: &str, overrides: StreamOverrides) -> Result<DeviceRecord, String> {
+    let overrides = overrides.cleaned();
+    let record = device_store::update(id, |device| device.stream = overrides.clone())?;
+    host_transport::notify_changed();
+    Ok(record)
 }
 
 fn status_label(state: LinkState) -> &'static str {
@@ -247,6 +378,16 @@ fn view_of(
         Some(link) => sync_status_label(link.sync_status),
         None => "idle",
     };
+    let usb_mode = effective_usb_mode(record);
+    let attached = usb_attached(record);
+    // A link that is up or being dialed says which route it uses; otherwise the next one.
+    let live_route = link
+        .filter(|link| !matches!(link.state, LinkState::Offline | LinkState::Error))
+        .and_then(|link| link.endpoint.as_ref())
+        .map(|endpoint| match endpoint {
+            Endpoint::Usb { .. } => Route::Usb,
+            Endpoint::Tcp { .. } => Route::Wifi,
+        });
 
     DeviceView {
         id: record.id.clone(),
@@ -308,22 +449,92 @@ fn view_of(
             host_timestamp_ms: host_profile_ms,
             up_to_date: host_profile_ms.is_some() && record.profile_timestamp_ms == host_profile_ms,
         },
+        discovered: false,
+        usb: None,
+        usb_mode,
+        usb_mode_setting: record.usb_mode_setting(),
+        usb_mode_available: usb_transport::transport_for(usb_mode).info().available,
+        preferred_route: record.route_preference(),
+        route: live_route.or_else(|| route_of(record)),
+        routes: RoutesView {
+            usb: record.has_usb(),
+            wifi: record.has_address(),
+            usb_attached: attached,
+        },
+        stream_overrides: record.stream.clone(),
     }
 }
 
-/// Every known device with its live state, in the order they were added.
+/// The list entry of an attached tablet that is not saved: what it would look like once it
+/// is, with nothing of it stored anywhere.
+fn discovered_view(usb: &UsbDeviceView, host_profile_ms: Option<u64>, now: u64) -> DeviceView {
+    let name = usb
+        .model
+        .clone()
+        .unwrap_or_else(|| default_name(TRANSPORT_USB, None, Some(&usb.serial)));
+    let mut record = DeviceRecord::new(&name, TRANSPORT_USB);
+    record.id = format!("{DISCOVERED_ID_PREFIX}{}", usb.serial);
+    record.name_is_default = true;
+    record.adb_serial = Some(usb.serial.clone());
+    record.port = usb.device_port;
+    record.model = usb.model.clone();
+    // What a one-click connect would save.
+    record.auto_connect = true;
+    let mut view = view_of(&record, None, host_profile_ms, now);
+    view.discovered = true;
+    view.usb = Some(usb.clone());
+    view.route = Some(Route::Usb);
+    view.routes.usb_attached = Some(usb.adb_state == "device");
+    view
+}
+
+/// Every saved device with its live state, in the order they were added, followed by the
+/// tablets that are attached over USB but not saved (`discovered: true`).
 pub fn list_views() -> Vec<DeviceView> {
     let records = device_store::list();
     let links = host_transport::snapshots();
     let host_profile_ms = profile_sync::summary().map(|profile| profile.timestamp_ms);
     let now = now_ms();
-    records
+    let attached = usb_discovery::views();
+    let mut list: Vec<DeviceView> = records
         .iter()
         .map(|record| {
             let link = links.iter().find(|link| link.id == record.id);
-            view_of(record, link, host_profile_ms, now)
+            let mut view = view_of(record, link, host_profile_ms, now);
+            view.usb = record
+                .adb_serial
+                .as_deref()
+                .and_then(|serial| attached.iter().find(|usb| usb.serial == serial))
+                .cloned();
+            view
         })
-        .collect()
+        .collect();
+    list.extend(
+        attached
+            .iter()
+            .filter(|usb| !records.iter().any(|record| record.adb_serial.as_deref() == Some(usb.serial.as_str())))
+            .map(|usb| discovered_view(usb, host_profile_ms, now)),
+    );
+    list
+}
+
+/// The saved devices only: `list_views` without the discovered entries.
+pub fn saved_views() -> Vec<DeviceView> {
+    list_views().into_iter().filter(|device| !device.discovered).collect()
+}
+
+/// What the registry knows about an attached adb serial, for USB detection.
+pub fn usb_match(serial: &str) -> Option<UsbMatch> {
+    let record = device_store::with(|registry| registry.find_by_serial(serial).cloned())?;
+    let connected = host_transport::snapshot(&record.id).is_some_and(|link| {
+        link.state == LinkState::Connected && matches!(link.endpoint, Some(Endpoint::Usb { .. }))
+    });
+    Some(UsbMatch {
+        device_id: record.id,
+        name: record.name,
+        port: record.port,
+        connected,
+    })
 }
 
 pub fn view(id: &str) -> Option<DeviceView> {
@@ -348,6 +559,27 @@ pub struct NewDevice {
     pub target_display_id: Option<String>,
     pub input_permissions: Option<InputPermissions>,
     pub sync_enabled: Option<bool>,
+    /// `adb` or `accessory`; left out, the device follows the host default.
+    pub usb_mode: Option<String>,
+    /// `auto` (default), `usb` or `wifi`.
+    pub preferred_route: Option<String>,
+}
+
+/// Reads a USB mode argument: `adb`, `accessory`, or `default` / empty for "follow the host
+/// default".
+fn parse_usb_mode_setting(name: &str) -> Result<Option<UsbMode>, String> {
+    let name = name.trim();
+    if name.is_empty() || name.eq_ignore_ascii_case("default") {
+        return Ok(None);
+    }
+    UsbMode::parse(name)
+        .map(Some)
+        .ok_or_else(|| format!("Unknown USB mode \"{name}\". Use adb, accessory or default."))
+}
+
+fn parse_route_preference(name: &str) -> Result<RoutePreference, String> {
+    RoutePreference::parse(name)
+        .ok_or_else(|| format!("Unknown route \"{}\". Use auto, usb or wifi.", name.trim()))
 }
 
 fn clean(text: Option<String>) -> Option<String> {
@@ -372,6 +604,8 @@ pub fn add_device(new: NewDevice) -> Result<DeviceRecord, String> {
     let serial = clean(new.adb_serial);
     let port = new.port.filter(|port| *port != 0).unwrap_or(DEFAULT_PORT);
     let name = clean(new.name);
+    let usb_mode = new.usb_mode.as_deref().map(parse_usb_mode_setting).transpose()?;
+    let preferred_route = new.preferred_route.as_deref().map(parse_route_preference).transpose()?;
     let record = device_store::with(|registry| {
         let known = match (&address, &serial) {
             (Some(address), _) if transport == TRANSPORT_TCP => {
@@ -390,6 +624,12 @@ pub fn add_device(new: NewDevice) -> Result<DeviceRecord, String> {
                 if let Some(auto_connect) = new.auto_connect {
                     device.auto_connect = auto_connect;
                 }
+                if let Some(mode) = usb_mode {
+                    device.usb_mode = mode.map(|mode| mode.as_str().to_string());
+                }
+                if let Some(route) = preferred_route {
+                    device.preferred_route = route.as_str().to_string();
+                }
             });
         }
         let mut record = DeviceRecord::new(
@@ -407,7 +647,126 @@ pub fn add_device(new: NewDevice) -> Result<DeviceRecord, String> {
         if let Some(permissions) = new.input_permissions.clone() {
             record.input_permissions = permissions;
         }
+        record.usb_mode = usb_mode.flatten().map(|mode| mode.as_str().to_string());
+        if let Some(route) = preferred_route {
+            record.preferred_route = route.as_str().to_string();
+        }
         registry.add(record)
+    })?;
+    host_transport::notify_changed();
+    Ok(record)
+}
+
+/// What a one-click add or connect of a detected tablet may override. Everything is optional.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UsbConnectOptions {
+    /// A friendly name. Left out, the tablet's model is used until the tablet reports its
+    /// own name.
+    pub name: Option<String>,
+    /// The port the tablet's app listens on, when it is not the default 1445.
+    pub device_port: Option<u16>,
+    /// `adb` or `accessory`; left out, the host default.
+    pub usb_mode: Option<String>,
+    /// Connect this tablet by itself from now on (default: yes).
+    pub auto_connect: Option<bool>,
+}
+
+/// Saves the attached tablet with that adb serial, or returns the device that already has
+/// it. A new device is named after its model until it reports a name of its own, is set to
+/// connect automatically unless told otherwise, and takes the tablet port the user set for
+/// it. For a device that is already saved only the options that are given are applied.
+pub fn adopt_usb_device(serial: &str, options: UsbConnectOptions) -> Result<DeviceRecord, String> {
+    let serial = serial.trim();
+    if serial.is_empty() {
+        return Err("No USB device was chosen.".to_string());
+    }
+    let seen = usb_discovery::attached_device(serial);
+    let port = options
+        .device_port
+        .filter(|port| *port != 0)
+        .or_else(|| usb_discovery::port_override(serial));
+    let name = clean(options.name.clone());
+    let usb_mode = options.usb_mode.as_deref().map(parse_usb_mode_setting).transpose()?;
+    let model = seen.as_ref().and_then(|device| device.model.clone());
+
+    let record = device_store::with(|registry| {
+        if let Some(id) = registry.find_by_serial(serial).map(|device| device.id.clone()) {
+            return registry.update(&id, |device| {
+                if let Some(name) = &name {
+                    device.name = name.clone();
+                    device.name_is_default = false;
+                }
+                if let Some(port) = port {
+                    device.port = port;
+                }
+                if let Some(mode) = usb_mode {
+                    device.usb_mode = mode.map(|mode| mode.as_str().to_string());
+                }
+                if let Some(auto_connect) = options.auto_connect {
+                    device.auto_connect = auto_connect;
+                }
+                if device.model.is_none() {
+                    device.model = model.clone();
+                }
+            });
+        }
+        let placeholder = model
+            .clone()
+            .unwrap_or_else(|| default_name(TRANSPORT_USB, None, Some(serial)));
+        let mut record = DeviceRecord::new(name.as_deref().unwrap_or(&placeholder), TRANSPORT_USB);
+        record.name_is_default = name.is_none();
+        record.adb_serial = Some(serial.to_string());
+        record.port = port.unwrap_or(DEFAULT_PORT);
+        record.model = model.clone();
+        record.auto_connect = options.auto_connect.unwrap_or(true);
+        record.usb_mode = usb_mode.flatten().map(|mode| mode.as_str().to_string());
+        registry.add(record)
+    })?;
+    // The port now lives in the registry.
+    if usb_discovery::port_override(serial).is_some() {
+        usb_discovery::set_port_override(serial, None);
+    }
+    host_transport::notify_changed();
+    Ok(record)
+}
+
+/// One click on a detected tablet: saves it (see `adopt_usb_device`) and connects it over the
+/// cable, waiting for the first attempt. Returns the device's registry id.
+pub fn connect_usb_device(serial: &str, options: UsbConnectOptions) -> Result<String, String> {
+    let record = adopt_usb_device(serial, options)?;
+    if host_transport::is_device_connected(&record.id) {
+        return Ok(record.id);
+    }
+    let options = options_of(&record);
+    host_transport::set_device_usb_mode(&record.id, effective_usb_mode(&record));
+    activate_if_free(&record.id);
+    // The user chose the cable, whatever route the device would take by itself.
+    let endpoint = Endpoint::Usb {
+        serial: record.adb_serial.clone(),
+        device_port: record.port,
+    };
+    host_transport::connect_endpoint(&record.id, endpoint, options)?;
+    Ok(record.id)
+}
+
+/// Sets a device's USB mode and preferred route. `usb_mode`: `adb`, `accessory`, or `default`
+/// to follow the host default; `preferred_route`: `auto`, `usb` or `wifi`. Arguments left
+/// out keep their saved value. A connected device keeps its link until it is reconnected.
+pub fn set_usb_options(
+    id: &str,
+    usb_mode: Option<String>,
+    preferred_route: Option<String>,
+) -> Result<DeviceRecord, String> {
+    let usb_mode = usb_mode.as_deref().map(parse_usb_mode_setting).transpose()?;
+    let preferred_route = preferred_route.as_deref().map(parse_route_preference).transpose()?;
+    let record = device_store::update(id, |device| {
+        if let Some(mode) = usb_mode {
+            device.usb_mode = mode.map(|mode| mode.as_str().to_string());
+        }
+        if let Some(route) = preferred_route {
+            device.preferred_route = route.as_str().to_string();
+        }
     })?;
     host_transport::notify_changed();
     Ok(record)
@@ -442,24 +801,36 @@ pub fn forget_device(id: &str) -> Result<bool, String> {
     Ok(removed)
 }
 
+/// Where a device is dialed right now: over the cable or at its address, by its preferred
+/// route and by whether the cable is attached (see `choose_route`).
 fn endpoint_of(record: &DeviceRecord) -> Result<Endpoint, String> {
-    if record.transport == TRANSPORT_USB {
-        return Ok(Endpoint::Usb {
+    match route_of(record) {
+        Some(Route::Usb) => Ok(Endpoint::Usb {
             serial: record.adb_serial.clone(),
             device_port: record.port,
-        });
-    }
-    match record.address.as_deref().map(str::trim) {
-        Some(address) if !address.is_empty() => Ok(Endpoint::Tcp {
-            host: address.to_string(),
+        }),
+        Some(Route::Wifi) => Ok(Endpoint::Tcp {
+            host: record.address.as_deref().unwrap_or_default().trim().to_string(),
             port: record.port,
         }),
-        _ => Err(format!(
+        None if record.route_preference() == RoutePreference::Usb => Err(format!(
+            "{} is set to connect over USB only, but no USB connection is known for it. Plug \
+             the tablet in, or set its preferred route to automatic.",
+            record.name
+        )),
+        None => Err(format!(
             "No address is saved for {}. Edit the device and enter the tablet's IP address, or \
              connect it over USB.",
             record.name
         )),
     }
+}
+
+/// Everything a dial needs, with the device's USB mode handed to the connection manager.
+fn prepare_dial(record: &DeviceRecord) -> Result<(Endpoint, ConnectOptions), String> {
+    let endpoint = endpoint_of(record)?;
+    host_transport::set_device_usb_mode(&record.id, effective_usb_mode(record));
+    Ok((endpoint, options_of(record)))
 }
 
 fn options_of(record: &DeviceRecord) -> ConnectOptions {
@@ -483,13 +854,17 @@ fn activate_if_free(id: &str) {
 /// Dials a device from its registry record and waits for the first attempt. Devices that are
 /// already connected stay as they are.
 pub fn connect_device(id: &str) -> Result<(), String> {
+    if let Some(serial) = id.strip_prefix(DISCOVERED_ID_PREFIX) {
+        // An attached tablet that is not saved yet: save it, then connect it.
+        return connect_usb_device(serial, UsbConnectOptions::default()).map(|_| ());
+    }
     let record = device_store::get(id).ok_or_else(|| format!("Unknown device {id}"))?;
     if host_transport::is_device_connected(id) {
         return Ok(());
     }
-    let endpoint = endpoint_of(&record)?;
+    let (endpoint, options) = prepare_dial(&record)?;
     activate_if_free(id);
-    host_transport::connect_endpoint(id, endpoint, options_of(&record))
+    host_transport::connect_endpoint(id, endpoint, options)
 }
 
 pub fn disconnect_device(id: &str) -> Result<(), String> {
@@ -519,11 +894,11 @@ fn connect_matching(wanted: impl Fn(&DeviceRecord) -> bool) -> usize {
         if busy {
             continue;
         }
-        let Ok(endpoint) = endpoint_of(&record) else {
+        let Ok((endpoint, options)) = prepare_dial(&record) else {
             continue;
         };
         activate_if_free(&record.id);
-        host_transport::connect_in_background(&record.id, endpoint, options_of(&record));
+        host_transport::connect_in_background(&record.id, endpoint, options);
         started += 1;
     }
     started
@@ -614,7 +989,12 @@ pub fn connect_adhoc_tcp(host: &str, port: u16) -> Result<String, String> {
         ..NewDevice::default()
     })?;
     host_transport::set_active_device(Some(&record.id));
-    host_transport::connect_endpoint(&record.id, endpoint_of(&record)?, options_of(&record))?;
+    // The caller asked for this address, whatever route the device would take by itself.
+    let endpoint = Endpoint::Tcp {
+        host: host.to_string(),
+        port: record.port,
+    };
+    host_transport::connect_endpoint(&record.id, endpoint, options_of(&record))?;
     Ok(record.id)
 }
 
@@ -637,10 +1017,88 @@ pub fn connect_adhoc_usb(serial: Option<&str>) -> Result<(String, adb_bridge::Fo
         }
     }
     host_transport::set_active_device(Some(&record.id));
-    host_transport::connect_endpoint(&record.id, endpoint_of(&record)?, options_of(&record))?;
+    host_transport::set_device_usb_mode(&record.id, effective_usb_mode(&record));
+    // The caller asked for the cable, whatever route the device would take by itself.
+    let endpoint = Endpoint::Usb {
+        serial: record.adb_serial.clone(),
+        device_port: record.port,
+    };
+    host_transport::connect_endpoint(&record.id, endpoint, options_of(&record))?;
     let forward = adb_bridge::forward_of(&record.id)
         .ok_or_else(|| "The adb forward is gone.".to_string())?;
     Ok((record.id, forward))
+}
+
+// ---------------------------------------------------------------------------------------------
+// What USB detection reports
+// ---------------------------------------------------------------------------------------------
+
+/// Dials a device again over the route it takes now, in the background, keeping its session.
+fn redial(record: &DeviceRecord) -> bool {
+    let Ok((endpoint, options)) = prepare_dial(record) else {
+        return false;
+    };
+    activate_if_free(&record.id);
+    host_transport::switch_route(&record.id, endpoint, options);
+    true
+}
+
+/// A tablet on USB became usable: it was plugged in, authorized, or its app was opened.
+///
+/// - A saved device the host is waiting for is dialed at once, over the cable when that is
+///   its route now (a device waiting on Wi-Fi moves to the cable).
+/// - A saved device that is set to connect automatically is connected, when the host setting
+///   "connect USB devices when they are plugged in" is on.
+/// - A tablet the host has never seen is saved and connected only when the host setting for
+///   unknown devices is on.
+///
+/// A device that is connected (over either route) is left alone: a working session is not
+/// interrupted to move it onto the cable.
+pub(crate) fn on_usb_ready(serial: &str) {
+    let settings = usb_discovery::settings();
+    let saved = device_store::with(|registry| registry.find_by_serial(serial).cloned());
+    let (record, fresh) = match saved {
+        Some(record) => (record, false),
+        None => {
+            if !settings.auto_connect_new {
+                return;
+            }
+            match adopt_usb_device(serial, UsbConnectOptions::default()) {
+                Ok(record) => (record, true),
+                Err(_) => return,
+            }
+        }
+    };
+    let state = host_transport::snapshot(&record.id).map_or(LinkState::Offline, |link| link.state);
+    let wanted = match state {
+        LinkState::Connected | LinkState::Connecting => false,
+        LinkState::Waiting => true,
+        LinkState::Offline | LinkState::Error => fresh || (record.auto_connect && settings.auto_connect),
+    };
+    if wanted && route_of(&record) == Some(Route::Usb) {
+        redial(&record);
+    }
+}
+
+/// A tablet was unplugged. Whatever the USB transport held for it is removed, and a session
+/// that ran over the cable moves to Wi-Fi when the device's route allows it; otherwise the
+/// usual reconnect rules apply and the device is dialed again when it comes back.
+pub(crate) fn on_usb_detached(serial: &str) {
+    let Some(record) = device_store::with(|registry| registry.find_by_serial(serial).cloned()) else {
+        return;
+    };
+    usb_transport::close_all_for(&record.id);
+    let Some(link) = host_transport::snapshot(&record.id) else {
+        return;
+    };
+    let over_usb = matches!(link.endpoint, Some(Endpoint::Usb { .. }));
+    let wanted = matches!(
+        link.state,
+        LinkState::Connected | LinkState::Connecting | LinkState::Waiting
+    );
+    if over_usb && wanted && route_of(&record) == Some(Route::Wifi) {
+        redial(&record);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -882,6 +1340,222 @@ mod tests {
         assert_eq!(decision.name, "Kitchen");
         assert!(decision.push);
         assert!(!decide_name(&device, &[device.clone()], "", "SM-X710", false).push);
+    }
+
+    #[test]
+    fn the_route_follows_the_preference_and_the_cable() {
+        use RoutePreference::{Auto, Usb, Wifi};
+        // Known both ways, automatic: the cable while it is attached, Wi-Fi when it is not.
+        assert_eq!(choose_route(Auto, true, true, Some(true), false), Some(Route::Usb));
+        assert_eq!(choose_route(Auto, true, true, Some(false), true), Some(Route::Wifi));
+        // The cable's state is not known: the way the device was saved decides.
+        assert_eq!(choose_route(Auto, true, true, None, true), Some(Route::Usb));
+        assert_eq!(choose_route(Auto, true, true, None, false), Some(Route::Wifi));
+        // Known one way only: that way, attached or not.
+        assert_eq!(choose_route(Auto, true, false, Some(false), true), Some(Route::Usb));
+        assert_eq!(choose_route(Auto, false, true, Some(true), false), Some(Route::Wifi));
+        assert_eq!(choose_route(Auto, false, false, None, false), None);
+        // A fixed preference never falls back.
+        assert_eq!(choose_route(Usb, true, true, Some(false), false), Some(Route::Usb));
+        assert_eq!(choose_route(Usb, false, true, Some(true), false), None);
+        assert_eq!(choose_route(Wifi, true, true, Some(true), true), Some(Route::Wifi));
+        assert_eq!(choose_route(Wifi, true, false, Some(true), true), None);
+    }
+
+    #[test]
+    fn a_device_known_both_ways_is_dialed_by_its_preferred_route() {
+        let mut device = record("Both ways");
+        device.address = Some(" 192.168.1.30 ".into());
+        device.adb_serial = Some("SERIAL-BOTH".into());
+        device.port = 1500;
+        // Detection does not run in tests, so the saved transport decides for "automatic".
+        assert_eq!(
+            endpoint_of(&device).unwrap(),
+            Endpoint::Tcp { host: "192.168.1.30".into(), port: 1500 }
+        );
+        device.transport = "usb".into();
+        let usb = Endpoint::Usb { serial: Some("SERIAL-BOTH".into()), device_port: 1500 };
+        assert_eq!(endpoint_of(&device).unwrap(), usb);
+        device.preferred_route = "wifi".into();
+        assert!(matches!(endpoint_of(&device).unwrap(), Endpoint::Tcp { .. }));
+        device.transport = "tcp".into();
+        device.preferred_route = "usb".into();
+        assert_eq!(endpoint_of(&device).unwrap(), usb);
+
+        let view = view_of(&device, None, None, 0);
+        assert_eq!(view.route, Some(Route::Usb));
+        assert_eq!(view.preferred_route, RoutePreference::Usb);
+        assert!(view.routes.usb && view.routes.wifi);
+        assert_eq!(view.routes.usb_attached, None);
+
+        // A fixed route that is not possible says so instead of taking the other one.
+        device.adb_serial = None;
+        let error = endpoint_of(&device).unwrap_err();
+        assert!(error.contains("over USB only"), "{error}");
+        device.preferred_route = "wifi".into();
+        device.address = None;
+        assert!(endpoint_of(&device).unwrap_err().contains("No address is saved"));
+        assert_eq!(view_of(&device, None, None, 0).route, None);
+    }
+
+    #[test]
+    fn each_device_streams_with_its_own_effective_settings() {
+        let defaults = HostSettings::default();
+        let plain = device_store::with(|registry| registry.add(record("Stream plain"))).unwrap();
+        let tuned = device_store::with(|registry| registry.add(record("Stream tuned"))).unwrap();
+        let saved = set_stream_overrides(
+            &tuned.id,
+            StreamOverrides {
+                codec: Some(" H.265 HEVC ".into()),
+                quality: Some(200),
+                ..StreamOverrides::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(saved.stream.codec.as_deref(), Some("H.265 HEVC"));
+        assert_eq!(saved.stream.quality, Some(100));
+
+        let effective = effective_stream_settings(Some(&tuned.id), &defaults);
+        assert_eq!(effective.codec, "H.265 HEVC");
+        assert_eq!(effective.quality, 100);
+        assert_eq!(effective.refresh_cap_hz, defaults.refresh_cap_hz);
+        // The other device, no device and an unknown device all get the defaults.
+        for id in [Some(plain.id.as_str()), None, Some("dev-unknown")] {
+            let effective = effective_stream_settings(id, &defaults);
+            assert_eq!(effective.codec, defaults.codec);
+            assert_eq!(effective.quality, defaults.quality);
+        }
+        let json = serde_json::to_value(view(&tuned.id).unwrap()).unwrap();
+        assert_eq!(json["streamOverrides"]["codec"], "H.265 HEVC");
+        assert_eq!(json["streamOverrides"]["refreshCapHz"], serde_json::Value::Null);
+
+        // Resetting everything goes back to the defaults.
+        set_stream_overrides(&tuned.id, StreamOverrides::default()).unwrap();
+        assert_eq!(effective_stream_settings(Some(&tuned.id), &defaults).codec, defaults.codec);
+        forget_device(&plain.id).unwrap();
+        forget_device(&tuned.id).unwrap();
+    }
+
+    #[test]
+    fn the_view_carries_the_usb_fields() {
+        let mut device = record("Sofa");
+        device.adb_serial = Some("SERIAL-VIEW".into());
+        device.usb_mode = Some("accessory".into());
+        let json = serde_json::to_value(view_of(&device, None, None, 0)).unwrap();
+        assert_eq!(json["discovered"], false);
+        assert_eq!(json["usb"], serde_json::Value::Null);
+        assert_eq!(json["usbMode"], "accessory");
+        assert_eq!(json["usbModeSetting"], "accessory");
+        assert_eq!(json["usbModeAvailable"], false);
+        assert_eq!(json["preferredRoute"], "auto");
+        assert_eq!(json["route"], "usb");
+        assert_eq!(json["routes"]["usb"], true);
+        assert_eq!(json["routes"]["wifi"], false);
+
+        // Without a mode of its own a device follows the host default, which works.
+        device.usb_mode = None;
+        let json = serde_json::to_value(view_of(&device, None, None, 0)).unwrap();
+        assert_eq!(json["usbMode"], "adb");
+        assert_eq!(json["usbModeSetting"], serde_json::Value::Null);
+        assert_eq!(json["usbModeAvailable"], true);
+    }
+
+    #[test]
+    fn a_detected_tablet_is_listed_as_a_discovered_entry() {
+        let usb = usb_discovery::build_views(
+            &[usb_discovery::Attached {
+                device: adb_bridge::AdbDevice {
+                    serial: "SERIAL-FOUND".into(),
+                    state: "device".into(),
+                    model: Some("SM X906B".into()),
+                    product: None,
+                    device: None,
+                },
+                installed: Some(true),
+                probe: None,
+            }],
+            |_| None,
+            |_| Some(1500),
+        )
+        .remove(0);
+        let view = discovered_view(&usb, None, 0);
+        assert!(view.discovered);
+        assert_eq!(view.id, "usb:SERIAL-FOUND");
+        assert_eq!(view.name, "SM X906B");
+        assert_eq!(view.transport, "usb");
+        assert_eq!(view.state, LinkState::Offline);
+        assert_eq!(view.adb_serial.as_deref(), Some("SERIAL-FOUND"));
+        assert_eq!(view.port, 1500);
+        assert_eq!(view.route, Some(Route::Usb));
+        assert_eq!(view.usb.as_ref().map(|usb| usb.status), Some("ready"));
+        // The legacy keys are all there, so older list code can render the row.
+        let json = serde_json::to_value(&view).unwrap();
+        for key in ["id", "name", "transport", "status", "lastSeen", "inputPermissions"] {
+            assert!(json.get(key).is_some(), "missing {key}");
+        }
+        assert_eq!(json["usb"]["serial"], "SERIAL-FOUND");
+        assert_eq!(json["usb"]["adbState"], "device");
+    }
+
+    #[test]
+    fn a_detected_tablet_is_saved_once_with_what_the_user_chose() {
+        let first = adopt_usb_device(
+            " SERIAL-ADOPT ",
+            UsbConnectOptions {
+                device_port: Some(1500),
+                ..UsbConnectOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(first.adb_serial.as_deref(), Some("SERIAL-ADOPT"));
+        assert_eq!(first.transport, "usb");
+        assert_eq!(first.port, 1500);
+        assert_eq!(first.name, "Tablet (USB SERIAL-ADOPT)");
+        // A placeholder: the tablet's own name replaces it when it connects.
+        assert!(first.name_is_default);
+        assert!(first.auto_connect);
+        assert_eq!(first.usb_mode, None);
+        assert_eq!(usb_match("SERIAL-ADOPT").unwrap().device_id, first.id);
+        assert!(!usb_match("SERIAL-ADOPT").unwrap().connected);
+
+        // A second click updates the same device instead of adding another.
+        let again = adopt_usb_device(
+            "SERIAL-ADOPT",
+            UsbConnectOptions {
+                name: Some("Drawing".into()),
+                usb_mode: Some("accessory".into()),
+                auto_connect: Some(false),
+                ..UsbConnectOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(again.id, first.id);
+        assert_eq!(again.name, "Drawing");
+        assert_eq!(again.port, 1500);
+        assert_eq!(again.usb_mode.as_deref(), Some("accessory"));
+        assert!(!again.auto_connect);
+        assert!(adopt_usb_device("  ", UsbConnectOptions::default()).is_err());
+        assert!(adopt_usb_device(
+            "SERIAL-ADOPT",
+            UsbConnectOptions { usb_mode: Some("smoke signals".into()), ..UsbConnectOptions::default() }
+        )
+        .is_err());
+
+        // Accessory mode is offered but does not exist yet: connecting says so and stops.
+        let error = connect_device(&first.id).unwrap_err();
+        assert!(error.contains("not available yet in this build"), "{error}");
+        let shown = view(&first.id).unwrap();
+        assert_eq!(shown.state, LinkState::Error);
+        assert_eq!(shown.state_reason_code.as_deref(), Some("usbModeUnavailable"));
+        assert!(!shown.usb_mode_available);
+        assert!(shown.usb_forward.is_none());
+
+        // The mode and the route can be changed afterwards.
+        let changed = set_usb_options(&first.id, Some("default".into()), Some("wifi".into())).unwrap();
+        assert_eq!(changed.usb_mode, None);
+        assert_eq!(changed.preferred_route, "wifi");
+        assert!(set_usb_options(&first.id, None, Some("teleport".into())).is_err());
+        assert!(forget_device(&first.id).unwrap());
     }
 
     #[test]

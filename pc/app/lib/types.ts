@@ -77,7 +77,88 @@ export type DeviceView = {
     hostTimestampMs?: number | null;
     upToDate: boolean;
   };
+  /** An attached tablet that is not saved yet. Its id is `usb:<serial>`. */
+  discovered?: boolean;
+  /** The cable: what USB detection sees for this device. Null when it is not attached. */
+  usb?: UsbPresence | null;
+  /** The USB mode this device is dialed with. */
+  usbMode?: UsbMode;
+  /** The mode saved for this device; null follows the host default. */
+  usbModeSetting?: UsbMode | null;
+  /** This build can use `usbMode`. False for `accessory`. */
+  usbModeAvailable?: boolean;
+  preferredRoute?: RoutePreference;
+  /** The route in use, or the one a connect would take now. Null when it cannot be dialed. */
+  route?: "usb" | "wifi" | null;
+  routes?: { usb: boolean; wifi: boolean; usbAttached?: boolean | null };
+  /** This device's own stream settings; a null field follows the host settings. */
+  streamOverrides?: StreamOverrides;
 };
+
+/** `set_device_stream_overrides`: each field a value, or null to follow the host settings. */
+export type StreamOverrides = {
+  codec?: string | null;
+  quality?: number | null;
+  refreshCapHz?: number | null;
+  keyframeInterval?: number | null;
+};
+
+export type UsbMode = "adb" | "accessory";
+export type RoutePreference = "auto" | "usb" | "wifi";
+
+/** One attached Android device (`UsbDeviceView` in pc/src-tauri/src/usb_discovery.rs). */
+export type UsbPresence = {
+  serial: string;
+  model?: string | null;
+  product?: string | null;
+  /** adb's own state: device, unauthorized, offline, no permissions, ... */
+  adbState: string;
+  /** ready, checking, unauthorized, offline, noPermissions, notReady, appNotInstalled or appNotOpen. */
+  status: string;
+  /** What to do, when there is something to do. */
+  message?: string | null;
+  appInstalled?: boolean | null;
+  appRunning?: boolean | null;
+  listening?: boolean | null;
+  devicePort: number;
+  deviceId?: string | null;
+  deviceName?: string | null;
+  connected: boolean;
+};
+
+export type UsbSettings = {
+  /** Connect saved auto-connect devices when they are plugged in. */
+  autoConnect: boolean;
+  /** Also save and connect tablets this host has never seen. */
+  autoConnectNew: boolean;
+  defaultMode: UsbMode;
+};
+
+export type UsbModeInfo = { mode: UsbMode; label: string; available: boolean; note: string };
+
+/** `list_usb_devices`. */
+export type UsbStatus = {
+  adb: { state: "starting" | "ok" | "missing" | "error" | "off"; message?: string | null; path?: string | null };
+  /** polling+notifications, polling or off. */
+  watching: string;
+  pollIntervalMs: number;
+  devices: UsbPresence[];
+  settings: UsbSettings;
+  modes: UsbModeInfo[];
+  staleForwardsCleared: number;
+};
+
+/** `available_devices`: what is detected but not added yet, and where it was looked for. */
+export type AvailableDevices = {
+  devices: DeviceView[];
+  usb: UsbStatus;
+  network: { state: string; message: string };
+};
+
+export const fallbackUsbModes: UsbModeInfo[] = [
+  { mode: "adb", label: "USB debugging bridge", available: true, note: "Needs USB debugging on the tablet and adb on this PC." },
+  { mode: "accessory", label: "Direct USB accessory", available: false, note: "Coming in a later build." },
+];
 
 /** What the status snapshot carries per device: the first fields of `DeviceView`. */
 export type PairedDevice = Pick<DeviceView, "id" | "name" | "transport" | "status" | "lastSeen"> & {

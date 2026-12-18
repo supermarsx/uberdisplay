@@ -223,7 +223,7 @@ export default function AboutPage() {
       <PageHeader
         eyebrow="About"
         title={data.project.name}
-        lede="A second display for your PC on an Android device. An independent open-source project, not affiliated with Uber Technologies."
+        lede="A second display for your PC on an Android device. An independent open-source project."
       >
         {data.project.links.map((link) => (
           <ExternalLink key={link.url} className="button" href={link.url}>

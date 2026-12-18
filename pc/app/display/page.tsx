@@ -184,7 +184,7 @@ export default function DisplayPage() {
       <PageHeader
         eyebrow="Display & codec"
         title="Tune the stream"
-        lede="Codec and quality defaults for new sessions, and the display a session captures."
+        lede="Codec and quality defaults for all devices, and the display a session captures. A device can override any of them in its own settings on the Devices view."
       >
         <button className="button" type="button" onClick={handleReset}>
           Reset defaults

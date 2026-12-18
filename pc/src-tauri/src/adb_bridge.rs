@@ -12,19 +12,25 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The TCP port the client listens on, on the device.
 pub const DEVICE_PORT: u16 = 1445;
+/// The Android package of the UberDisplay app.
+pub const APP_PACKAGE: &str = "com.supermarsx.uberdisplay";
+/// The file in the app data folder that lists the forwards this app made.
+pub const LEDGER_FILE: &str = "usb_forwards.json";
 
 const ADB_TIMEOUT: Duration = Duration::from_secs(15);
+/// The background checks (device list, app state) give up sooner than a user action does.
+const ADB_PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 /// Starting the adb server can take a while on a cold machine.
 const ADB_START_TIMEOUT: Duration = Duration::from_secs(30);
 const FORWARD_ATTEMPTS: usize = 3;
@@ -52,6 +58,12 @@ pub struct AdbDevice {
     /// `device` when usable; otherwise `unauthorized`, `offline`, ...
     pub state: String,
     pub model: Option<String>,
+    /// `product:` of `adb devices -l`, such as `gts8uxeea`.
+    #[serde(default)]
+    pub product: Option<String>,
+    /// `device:` of `adb devices -l`, such as `gts8u`.
+    #[serde(default)]
+    pub device: Option<String>,
 }
 
 impl AdbDevice {
@@ -74,7 +86,7 @@ struct Forward {
     info: ForwardInfo,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForwardInfo {
     pub serial: String,
@@ -220,6 +232,10 @@ fn start_server(adb: &Path) -> Result<(), String> {
 }
 
 fn run_adb(adb: &Path, args: &[&str]) -> Result<AdbOutput, String> {
+    run_adb_within(adb, args, ADB_TIMEOUT)
+}
+
+fn run_adb_within(adb: &Path, args: &[&str], timeout: Duration) -> Result<AdbOutput, String> {
     let what = args.join(" ");
     let mut child = adb_command(adb, args)
         .stdout(Stdio::piped())
@@ -239,7 +255,7 @@ fn run_adb(adb: &Path, args: &[&str]) -> Result<AdbOutput, String> {
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
 
-    let success = wait_with_timeout(&mut child, ADB_TIMEOUT, &what)?;
+    let success = wait_with_timeout(&mut child, timeout, &what)?;
     Ok(AdbOutput {
         success,
         stdout: stdout.join().unwrap_or_default(),
@@ -251,25 +267,45 @@ fn run_adb(adb: &Path, args: &[&str]) -> Result<AdbOutput, String> {
 // Devices
 // ---------------------------------------------------------------------------------------------
 
-/// Parses the output of `adb devices -l`.
+/// Parses the output of `adb devices -l` (and of plain `adb devices`).
+///
+/// A line is `<serial> <state> [key:value ...]`, separated by any run of spaces or tabs. The
+/// state is one word, except `no permissions (...); see [...]`, which is reported as
+/// `no permissions`. Daemon chatter (`* daemon ...`), the heading and adb's own error lines
+/// are skipped.
 pub fn parse_devices(output: &str) -> Vec<AdbDevice> {
     output
         .lines()
         .map(str::trim)
         .filter(|line| {
-            !line.is_empty() && !line.starts_with('*') && !line.starts_with("List of devices")
+            !line.is_empty()
+                && !line.starts_with('*')
+                && !line.starts_with("List of devices")
+                && !line.starts_with("adb:")
+                && !line.starts_with("adb.exe:")
+                && !line.starts_with("error:")
         })
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let serial = fields.next()?;
-            let state = fields.next()?;
-            let model = fields
-                .find_map(|field| field.strip_prefix("model:"))
-                .map(|model| model.replace('_', " "));
+            let first = fields.next()?;
+            let rest: Vec<&str> = fields.collect();
+            let state = if first == "no" && rest.first().is_some_and(|word| word.starts_with("permissions")) {
+                "no permissions".to_string()
+            } else {
+                first.to_string()
+            };
+            let value = |key: &str| {
+                rest.iter()
+                    .find_map(|field| field.strip_prefix(key))
+                    .filter(|value| !value.is_empty())
+            };
             Some(AdbDevice {
                 serial: serial.to_string(),
-                state: state.to_string(),
-                model,
+                state,
+                model: value("model:").map(|model| model.replace('_', " ")),
+                product: value("product:").map(str::to_string),
+                device: value("device:").map(str::to_string),
             })
         })
         .collect()
@@ -354,6 +390,135 @@ pub fn list_devices() -> Result<Vec<AdbDevice>, String> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Background checks (used by `usb_discovery`)
+// ---------------------------------------------------------------------------------------------
+
+/// The TCP port of the adb server on this PC.
+fn server_port() -> u16 {
+    std::env::var("ANDROID_ADB_SERVER_PORT")
+        .ok()
+        .and_then(|port| port.trim().parse().ok())
+        .unwrap_or(5037)
+}
+
+/// Whether an adb server answers on this PC. Costs one local connect and no process.
+pub fn server_running() -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], server_port()));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+}
+
+/// One cheap look at the attached devices: `adb devices -l`, starting the adb server first
+/// only when none answers. Meant to be called every couple of seconds.
+pub fn poll_devices(adb: &Path) -> Result<Vec<AdbDevice>, String> {
+    if !server_running() {
+        start_server(adb)?;
+    }
+    let output = run_adb_within(adb, &["devices", "-l"], ADB_PROBE_TIMEOUT)?;
+    if !output.success {
+        return Err(format!("adb devices failed: {}", output.failure_text()));
+    }
+    Ok(parse_devices(&output.stdout))
+}
+
+/// Whether the package is installed on the device (`pm path <package>`).
+pub fn app_installed(adb: &Path, serial: &str, package: &str) -> Result<bool, String> {
+    let output = run_adb_within(adb, &["-s", serial, "shell", "pm", "path", package], ADB_PROBE_TIMEOUT)?;
+    parse_pm_path(&output.stdout, &output.stderr, output.success)
+}
+
+/// Reads the answer of `pm path`: a `package:` line when installed, nothing (and a failing
+/// exit code) when not. Anything adb itself complains about is an error, not a "no".
+pub fn parse_pm_path(stdout: &str, stderr: &str, success: bool) -> Result<bool, String> {
+    if stdout.lines().any(|line| line.trim().starts_with("package:")) {
+        return Ok(true);
+    }
+    let complaint = stderr.trim();
+    if complaint.starts_with("adb") || complaint.starts_with("error:") {
+        return Err(complaint.to_string());
+    }
+    if success || stdout.trim().is_empty() {
+        return Ok(false);
+    }
+    Err(stdout.trim().to_string())
+}
+
+/// What the app is doing on the device, as far as a shell can tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppProbe {
+    /// The app's process exists. `None` when the device could not say.
+    pub running: Option<bool>,
+    /// TCP ports something listens on, on the device. `None` when the device could not say.
+    pub listening_ports: Option<Vec<u16>>,
+}
+
+impl AppProbe {
+    /// Whether something listens on `port`; `None` when unknown.
+    pub fn listens_on(&self, port: u16) -> Option<bool> {
+        self.listening_ports.as_ref().map(|ports| ports.contains(&port))
+    }
+}
+
+const PROBE_MARK: &str = "---ud-probe---";
+
+/// Asks the device whether the app's process runs and which TCP ports are listened on. One
+/// read-only shell call; nothing on the device is started or changed.
+pub fn app_probe(adb: &Path, serial: &str, package: &str) -> Result<AppProbe, String> {
+    let script = format!(
+        "pidof {package} 2>/dev/null; echo {PROBE_MARK}; ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null"
+    );
+    let output = run_adb_within(adb, &["-s", serial, "shell", &script], ADB_PROBE_TIMEOUT)?;
+    if !output.stdout.contains(PROBE_MARK) {
+        return Err(output.failure_text());
+    }
+    Ok(parse_app_probe(&output.stdout))
+}
+
+/// Parses the output of the `app_probe` script: the pids of the app, a marker line, then the
+/// listening sockets as `ss -ltn` or `netstat -ltn` print them.
+pub fn parse_app_probe(output: &str) -> AppProbe {
+    let Some((pids, sockets)) = output.split_once(PROBE_MARK) else {
+        return AppProbe::default();
+    };
+    let running = pids
+        .split_whitespace()
+        .any(|word| !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()));
+    AppProbe {
+        running: Some(running),
+        listening_ports: parse_listening_ports(sockets),
+    }
+}
+
+/// The TCP ports with a listening socket in `ss -ltn` / `netstat -ltn` output. `None` when
+/// the output has neither a heading nor a socket, which means the tool did not run.
+pub fn parse_listening_ports(output: &str) -> Option<Vec<u16>> {
+    let mut seen_table = false;
+    let mut ports = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if line.starts_with("State") || line.starts_with("Proto") || line.starts_with("Active") {
+            seen_table = true;
+            continue;
+        }
+        if !line.contains("LISTEN") {
+            continue;
+        }
+        seen_table = true;
+        // The local address is the first column that ends in `:<port>`; the peer column of a
+        // listening socket ends in `:*`.
+        let port = line.split_whitespace().find_map(|field| {
+            let (_, port) = field.rsplit_once(':')?;
+            port.parse::<u16>().ok()
+        });
+        if let Some(port) = port {
+            if !ports.contains(&port) {
+                ports.push(port);
+            }
+        }
+    }
+    seen_table.then_some(ports)
+}
+
+// ---------------------------------------------------------------------------------------------
 // Forwarding
 // ---------------------------------------------------------------------------------------------
 
@@ -379,6 +544,110 @@ fn add_forward(adb: &Path, info: &ForwardInfo) -> Result<(), String> {
             output.failure_text()
         ))
     }
+}
+
+/// Parses `adb forward --list`: one `<serial> tcp:<local> tcp:<remote>` per line. Forwards
+/// that are not TCP to TCP are not ours and are skipped.
+pub fn parse_forward_list(output: &str) -> Vec<ForwardInfo> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let serial = fields.next()?;
+            let local = fields.next()?.strip_prefix("tcp:")?.parse().ok()?;
+            let remote = fields.next()?.strip_prefix("tcp:")?.parse().ok()?;
+            Some(ForwardInfo {
+                serial: serial.to_string(),
+                local_port: local,
+                device_port: remote,
+            })
+        })
+        .collect()
+}
+
+/// Which forwards from an earlier run are still set up in adb and should be removed: those
+/// the ledger lists that adb still has with the same serial, local port and device port, and
+/// that this run does not hold itself. Forwards made by anything else are never touched.
+pub fn stale_forwards(
+    ledger: &[ForwardInfo],
+    listed: &[ForwardInfo],
+    live: &[ForwardInfo],
+) -> Vec<ForwardInfo> {
+    let mut stale: Vec<ForwardInfo> = Vec::new();
+    for entry in ledger {
+        if listed.contains(entry) && !live.contains(entry) && !stale.contains(entry) {
+            stale.push(entry.clone());
+        }
+    }
+    stale
+}
+
+static LEDGER_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn live_forwards() -> Vec<ForwardInfo> {
+    forwards()
+        .lock()
+        .map(|forwards| forwards.values().map(|forward| forward.info.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Writes the forwards this process holds to the ledger, when one is set up.
+fn save_ledger() {
+    let Some(path) = LEDGER_PATH.lock().ok().and_then(|path| path.clone()) else {
+        return;
+    };
+    let mut live = live_forwards();
+    live.sort_by(|a, b| (&a.serial, a.local_port).cmp(&(&b.serial, b.local_port)));
+    if let Ok(payload) = serde_json::to_string_pretty(&live) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, payload);
+    }
+}
+
+/// Starts keeping the forward ledger in `dir` and removes the forwards an earlier run of this
+/// app left behind (after a crash, for example). Only forwards the ledger lists are removed.
+/// Returns the ones that were removed. The command line tools never call this.
+pub fn init_ledger(dir: &Path) -> Vec<ForwardInfo> {
+    let path = dir.join(LEDGER_FILE);
+    let earlier: Vec<ForwardInfo> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    if let Ok(mut guard) = LEDGER_PATH.lock() {
+        *guard = Some(path);
+    }
+    let mut removed = Vec::new();
+    // Without a running server adb holds no forwards at all, so there is nothing to clear.
+    if !earlier.is_empty() && server_running() {
+        if let Ok(adb) = find_adb() {
+            if let Ok(output) = run_adb_within(&adb, &["forward", "--list"], ADB_PROBE_TIMEOUT) {
+                let listed = parse_forward_list(&output.stdout);
+                for info in stale_forwards(&earlier, &listed, &live_forwards()) {
+                    let forward = Forward { adb: adb.clone(), info };
+                    if remove_forward(&forward).is_ok() {
+                        removed.push(forward.info);
+                    }
+                }
+            }
+        }
+    }
+    save_ledger();
+    removed
+}
+
+/// Every forward this process holds, with its owner key.
+pub fn owned_forwards() -> Vec<(String, ForwardInfo)> {
+    forwards()
+        .lock()
+        .map(|forwards| {
+            forwards
+                .iter()
+                .map(|(owner, forward)| (owner.clone(), forward.info.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn remove_forward(forward: &Forward) -> Result<(), String> {
@@ -432,6 +701,7 @@ pub fn open_forward_for(
                         },
                     );
                 }
+                save_ledger();
                 return Ok(info);
             }
             Err(error) => last_error = error,
@@ -488,6 +758,7 @@ pub fn close_forward_for(owner: &str) -> bool {
         Some(forward) => {
             // Already gone when the device was unplugged; nothing useful to report then.
             let _ = remove_forward(&forward);
+            save_ledger();
             true
         }
         None => false,
@@ -503,6 +774,7 @@ pub fn close_all_forwards() -> usize {
     for forward in &all {
         let _ = remove_forward(forward);
     }
+    save_ledger();
     all.len()
 }
 
@@ -515,7 +787,173 @@ mod tests {
             serial: serial.to_string(),
             state: state.to_string(),
             model: None,
+            product: None,
+            device: None,
         }
+    }
+
+    #[test]
+    fn parses_several_devices_in_every_state() {
+        let output = "List of devices attached\r\n\
+            R52T10C0JHF            device product:gts8uxeea model:SM_X906B device:gts8u transport_id:1\r\n\
+            R9TT20AAAAA\tunauthorized usb:1-4 transport_id:3\r\n\
+            HT7A1BBBBBB     offline   transport_id:5\r\n\
+            0a1b2c3d   no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html] usb:1-2 transport_id:7\r\n\
+            192.168.1.20:5555      device product:gts9 model:SM_X710 device:gts9 transport_id:9\r\n\
+            emulator-5554\tdevice\r\n";
+        let devices = parse_devices(output);
+        let states: Vec<(&str, &str)> = devices
+            .iter()
+            .map(|device| (device.serial.as_str(), device.state.as_str()))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("R52T10C0JHF", "device"),
+                ("R9TT20AAAAA", "unauthorized"),
+                ("HT7A1BBBBBB", "offline"),
+                ("0a1b2c3d", "no permissions"),
+                ("192.168.1.20:5555", "device"),
+                ("emulator-5554", "device"),
+            ]
+        );
+        assert_eq!(devices[0].model.as_deref(), Some("SM X906B"));
+        assert_eq!(devices[0].product.as_deref(), Some("gts8uxeea"));
+        assert_eq!(devices[0].device.as_deref(), Some("gts8u"));
+        assert_eq!(devices[1].model, None);
+        assert_eq!(devices[3].model, None);
+        assert!(!devices[3].is_ready());
+        assert_eq!(devices[5].product, None);
+    }
+
+    #[test]
+    fn skips_adb_chatter_and_odd_spacing() {
+        let output = "* daemon not running; starting now at tcp:5037\n\
+            * daemon started successfully\n\
+            adb.exe: failed to check server version: cannot connect to daemon\n\
+            error: protocol fault (couldn't read status)\n\
+            List of devices attached\n\
+            \n   \n\
+            \t  ABC123   \t  device   \t model:Pixel_Tablet   product:   \n";
+        let devices = parse_devices(output);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].serial, "ABC123");
+        assert_eq!(devices[0].state, "device");
+        assert_eq!(devices[0].model.as_deref(), Some("Pixel Tablet"));
+        // An empty value is no value.
+        assert_eq!(devices[0].product, None);
+    }
+
+    #[test]
+    fn reads_pm_path_answers() {
+        assert_eq!(
+            parse_pm_path("package:/data/app/~~x==/com.supermarsx.uberdisplay-y==/base.apk\n", "", true),
+            Ok(true)
+        );
+        assert_eq!(parse_pm_path("", "", false), Ok(false));
+        assert_eq!(parse_pm_path("\r\n", "", true), Ok(false));
+        assert!(parse_pm_path("", "adb.exe: device 'X' not found\n", false).is_err());
+        assert!(parse_pm_path("", "error: device unauthorized.\n", false).is_err());
+    }
+
+    #[test]
+    fn reads_the_app_probe() {
+        let listening = "21716\n---ud-probe---\n\
+            State       Recv-Q Send-Q Local Address:Port               Peer Address:Port\n\
+            Cannot open netlink socket: Permission denied\n\
+            LISTEN      0      0        [::ffff:10.10.10.247]:53601                    *:*\n\
+            LISTEN      0      50           *:1445                     *:*\n\
+            LISTEN      0      0            [::]:40885                    [::]:*\n";
+        let probe = parse_app_probe(listening);
+        assert_eq!(probe.running, Some(true));
+        assert_eq!(probe.listening_ports, Some(vec![53601, 1445, 40885]));
+        assert_eq!(probe.listens_on(1445), Some(true));
+        assert_eq!(probe.listens_on(1446), Some(false));
+
+        // The app is not running and nothing of interest listens.
+        let idle = "---ud-probe---\nState Recv-Q Send-Q Local Address:Port Peer Address:Port\n";
+        let probe = parse_app_probe(idle);
+        assert_eq!(probe.running, Some(false));
+        assert_eq!(probe.listens_on(1445), Some(false));
+
+        // netstat's layout.
+        let netstat = "1234 5678\n---ud-probe---\n\
+            Active Internet connections (only servers)\n\
+            Proto Recv-Q Send-Q Local Address           Foreign Address         State\n\
+            tcp6       0      0 :::1445                 :::*                    LISTEN\n\
+            tcp        0      0 127.0.0.1:5037          0.0.0.0:*               LISTEN\n";
+        let probe = parse_app_probe(netstat);
+        assert_eq!(probe.running, Some(true));
+        assert_eq!(probe.listening_ports, Some(vec![1445, 5037]));
+
+        // Neither tool ran: the ports are unknown rather than "none".
+        let blind = parse_app_probe("21716\n---ud-probe---\n");
+        assert_eq!(blind.running, Some(true));
+        assert_eq!(blind.listens_on(1445), None);
+        assert_eq!(parse_app_probe("garbage"), AppProbe::default());
+    }
+
+    fn forward(serial: &str, local_port: u16, device_port: u16) -> ForwardInfo {
+        ForwardInfo {
+            serial: serial.to_string(),
+            local_port,
+            device_port,
+        }
+    }
+
+    #[test]
+    fn parses_the_forward_list() {
+        let output = "R52T10C0JHF tcp:53211 tcp:1445\n\
+            R9TT20AAAAA tcp:53999 tcp:1500\r\n\
+            R52T10C0JHF tcp:6100 localabstract:scrcpy\n\
+            \n\
+            nonsense\n";
+        assert_eq!(
+            parse_forward_list(output),
+            vec![forward("R52T10C0JHF", 53211, 1445), forward("R9TT20AAAAA", 53999, 1500)]
+        );
+        assert!(parse_forward_list("").is_empty());
+    }
+
+    #[test]
+    fn only_this_apps_leftover_forwards_are_stale() {
+        let ledger = [
+            forward("A", 50001, 1445),
+            forward("B", 50002, 1445),
+            forward("C", 50003, 1500),
+            forward("A", 50001, 1445),
+        ];
+        let listed = [
+            // Ours from the earlier run, still set up.
+            forward("A", 50001, 1445),
+            // Someone else's forward to the same device port.
+            forward("A", 60000, 1445),
+            // Same local port as a ledger entry, but it now leads elsewhere: not ours any more.
+            forward("C", 50003, 8080),
+            // Ours, and held again by this run.
+            forward("B", 50002, 1445),
+        ];
+        let live = [forward("B", 50002, 1445)];
+        assert_eq!(stale_forwards(&ledger, &listed, &live), vec![forward("A", 50001, 1445)]);
+        assert!(stale_forwards(&[], &listed, &[]).is_empty());
+        assert!(stale_forwards(&ledger, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn the_ledger_follows_the_forwards_of_this_process() {
+        let dir = std::env::temp_dir().join(format!("uberdisplay-ledger-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(LEDGER_FILE);
+        // A ledger that names forwards adb does not have: nothing is removed, the file is reset.
+        std::fs::write(&path, r#"[{"serial":"NOPE-NOT-ATTACHED","localPort":1,"devicePort":1445}]"#).unwrap();
+        let removed = init_ledger(&dir);
+        assert!(removed.is_empty());
+        let saved: Vec<ForwardInfo> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved.iter().all(|info| info.serial != "NOPE-NOT-ATTACHED"));
+        if let Ok(mut guard) = LEDGER_PATH.lock() {
+            *guard = None;
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

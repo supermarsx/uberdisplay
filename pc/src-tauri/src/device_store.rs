@@ -13,7 +13,53 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::app_state::InputPermissions;
+use crate::app_state::{HostSettings, InputPermissions};
+use crate::usb_transport::UsbMode;
+
+/// Stream settings a device sets for itself. Each field that is `None` follows the host's
+/// stream settings, which are the defaults for every device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StreamOverrides {
+    /// Preferred codec, by the names the host settings use ("H.264 High", "H.265 HEVC", ...).
+    pub codec: Option<String>,
+    /// Quality, 10 to 100.
+    pub quality: Option<u8>,
+    /// Frame rate cap in Hz.
+    pub refresh_cap_hz: Option<u16>,
+    /// Frames between keyframes.
+    pub keyframe_interval: Option<u16>,
+}
+
+impl StreamOverrides {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Brings the values into range and drops empty ones, so what is saved can be used as is.
+    pub fn cleaned(self) -> Self {
+        Self {
+            codec: self
+                .codec
+                .map(|codec| codec.trim().to_string())
+                .filter(|codec| !codec.is_empty()),
+            quality: self.quality.map(|quality| quality.clamp(10, 100)),
+            refresh_cap_hz: self.refresh_cap_hz.filter(|hz| *hz > 0).map(|hz| hz.min(480)),
+            keyframe_interval: self.keyframe_interval,
+        }
+    }
+
+    /// The settings a session of this device runs with: each override, else the default.
+    pub fn resolve(&self, defaults: &HostSettings) -> HostSettings {
+        HostSettings {
+            codec: self.codec.clone().unwrap_or_else(|| defaults.codec.clone()),
+            quality: self.quality.unwrap_or(defaults.quality),
+            refresh_cap_hz: self.refresh_cap_hz.unwrap_or(defaults.refresh_cap_hz),
+            keyframe_interval: self.keyframe_interval.unwrap_or(defaults.keyframe_interval),
+            input_mode: defaults.input_mode.clone(),
+        }
+    }
+}
 
 pub const REGISTRY_FILE: &str = "devices.json";
 pub const LEGACY_REGISTRY_FILE: &str = "paired_devices.json";
@@ -35,6 +81,44 @@ fn default_true() -> bool {
 
 fn default_transport() -> String {
     TRANSPORT_TCP.to_string()
+}
+
+fn default_route() -> String {
+    RoutePreference::Auto.as_str().to_string()
+}
+
+/// Which way a device that can be reached both over USB and over Wi-Fi is dialed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RoutePreference {
+    /// USB while the cable is attached, Wi-Fi otherwise.
+    #[default]
+    Auto,
+    /// USB only: never falls back to Wi-Fi.
+    Usb,
+    /// Wi-Fi only, even while the cable is attached.
+    Wifi,
+}
+
+impl RoutePreference {
+    /// The name used in the registry, the commands and the views: `auto`, `usb` or `wifi`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RoutePreference::Auto => "auto",
+            RoutePreference::Usb => "usb",
+            RoutePreference::Wifi => "wifi",
+        }
+    }
+
+    /// Reads a preference name. Unknown names are `None`.
+    pub fn parse(name: &str) -> Option<RoutePreference> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "auto" | "automatic" => Some(RoutePreference::Auto),
+            "usb" => Some(RoutePreference::Usb),
+            "wifi" | "wi-fi" | "tcp" | "lan" => Some(RoutePreference::Wifi),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +147,17 @@ pub struct DeviceRecord {
     /// adb serial (USB).
     #[serde(default)]
     pub adb_serial: Option<String>,
+    /// How the device is reached over the cable: `adb` or `accessory`. `None` follows the
+    /// host default.
+    #[serde(default)]
+    pub usb_mode: Option<String>,
+    /// `auto`, `usb` or `wifi`: which way is dialed when the device is known both by its adb
+    /// serial and by its address.
+    #[serde(default = "default_route")]
+    pub preferred_route: String,
+    /// This device's own stream settings; what is not set follows the host settings.
+    #[serde(default)]
+    pub stream: StreamOverrides,
     #[serde(default)]
     pub input_permissions: InputPermissions,
     /// GDI device name of the display this device's touch and pen map onto, such as
@@ -115,6 +210,9 @@ impl DeviceRecord {
             address: None,
             port: DEFAULT_PORT,
             adb_serial: None,
+            usb_mode: None,
+            preferred_route: default_route(),
+            stream: StreamOverrides::default(),
             input_permissions: InputPermissions::default(),
             target_display_id: None,
             auto_connect: false,
@@ -138,8 +236,30 @@ impl DeviceRecord {
         if self.transport == TRANSPORT_USB {
             true
         } else {
-            self.address.as_deref().is_some_and(|address| !address.trim().is_empty())
+            self.has_address()
         }
+    }
+
+    /// An address is saved, so the device can be dialed over Wi-Fi.
+    pub fn has_address(&self) -> bool {
+        self.address.as_deref().is_some_and(|address| !address.trim().is_empty())
+    }
+
+    /// The device can be dialed over USB: its adb serial is known, or it was added as a USB
+    /// device without one ("the only attached device").
+    pub fn has_usb(&self) -> bool {
+        self.transport == TRANSPORT_USB
+            || self.adb_serial.as_deref().is_some_and(|serial| !serial.trim().is_empty())
+    }
+
+    /// The saved route preference; anything unreadable counts as automatic.
+    pub fn route_preference(&self) -> RoutePreference {
+        RoutePreference::parse(&self.preferred_route).unwrap_or_default()
+    }
+
+    /// The USB mode set for this device, or `None` when it follows the host default.
+    pub fn usb_mode_setting(&self) -> Option<UsbMode> {
+        self.usb_mode.as_deref().and_then(UsbMode::parse)
     }
 }
 
@@ -289,6 +409,8 @@ impl Registry {
             if device.port == 0 {
                 device.port = DEFAULT_PORT;
             }
+            device.preferred_route = device.route_preference().as_str().to_string();
+            device.usb_mode = device.usb_mode_setting().map(|mode| mode.as_str().to_string());
             repaired.push(device);
         }
         self.devices = repaired;
@@ -425,6 +547,11 @@ impl Registry {
                 keep.auto_connect = other.auto_connect || keep.auto_connect;
                 keep.sync_enabled = other.sync_enabled;
                 keep.created_ms = other.created_ms;
+                keep.preferred_route = other.preferred_route.clone();
+                keep.stream = other.stream.clone();
+                if other.usb_mode.is_some() {
+                    keep.usb_mode = other.usb_mode.clone();
+                }
             }
             if keep.address.is_none() {
                 keep.address = other.address.clone();
@@ -636,5 +763,108 @@ mod tests {
         assert_eq!(merged.transport, "tcp");
         assert_eq!(merged.address.as_deref(), Some("192.168.1.9"));
         assert_eq!(merged.adb_serial.as_deref(), Some("SERIAL1"));
+        // One device now, reachable both ways.
+        assert!(merged.has_usb() && merged.has_address());
+    }
+
+    #[test]
+    fn a_device_uses_its_own_stream_settings_and_the_defaults_for_the_rest() {
+        let defaults = HostSettings {
+            codec: "H.264 High".into(),
+            quality: 80,
+            refresh_cap_hz: 120,
+            keyframe_interval: 60,
+            input_mode: "Touch + Pen".into(),
+        };
+        // No overrides: exactly the defaults.
+        let none = StreamOverrides::default();
+        assert!(none.is_empty());
+        let resolved = none.resolve(&defaults);
+        assert_eq!(
+            (resolved.codec.as_str(), resolved.quality, resolved.refresh_cap_hz, resolved.keyframe_interval),
+            ("H.264 High", 80, 120, 60)
+        );
+
+        // Some overrides: those win, the rest still follows the defaults, also when they change.
+        let some = StreamOverrides {
+            codec: Some("H.265 HEVC".into()),
+            refresh_cap_hz: Some(60),
+            ..StreamOverrides::default()
+        };
+        let resolved = some.resolve(&defaults);
+        assert_eq!(
+            (resolved.codec.as_str(), resolved.quality, resolved.refresh_cap_hz, resolved.keyframe_interval),
+            ("H.265 HEVC", 80, 60, 60)
+        );
+        let later = HostSettings { quality: 55, refresh_cap_hz: 144, ..defaults.clone() };
+        let resolved = some.resolve(&later);
+        assert_eq!((resolved.quality, resolved.refresh_cap_hz), (55, 60));
+
+        // Two devices with different overrides do not see each other's.
+        let other = StreamOverrides { quality: Some(30), ..StreamOverrides::default() };
+        assert_eq!(other.resolve(&defaults).codec, "H.264 High");
+        assert_eq!(other.resolve(&defaults).quality, 30);
+        assert_eq!(some.resolve(&defaults).quality, 80);
+
+        // Out-of-range and empty values are tidied before they are saved.
+        let cleaned = StreamOverrides {
+            codec: Some("  ".into()),
+            quality: Some(3),
+            refresh_cap_hz: Some(0),
+            keyframe_interval: Some(0),
+        }
+        .cleaned();
+        assert_eq!(cleaned.codec, None);
+        assert_eq!(cleaned.quality, Some(10));
+        assert_eq!(cleaned.refresh_cap_hz, None);
+        assert_eq!(cleaned.keyframe_interval, Some(0));
+    }
+
+    #[test]
+    fn stream_overrides_are_saved_with_the_device_and_old_files_have_none() {
+        let dir = temp_dir("stream");
+        fs::write(
+            dir.join(REGISTRY_FILE),
+            r#"{"version":2,"devices":[{"id":"dev-1","name":"Old"}]}"#,
+        )
+        .unwrap();
+        let mut registry = Registry::load(&dir);
+        assert!(registry.get("dev-1").unwrap().stream.is_empty());
+        registry
+            .update("dev-1", |device| device.stream.quality = Some(42))
+            .unwrap();
+        let reloaded = Registry::load(&dir);
+        assert_eq!(reloaded.get("dev-1").unwrap().stream.quality, Some(42));
+        assert_eq!(reloaded.get("dev-1").unwrap().stream.codec, None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn route_and_usb_mode_settings_survive_and_tolerate_junk() {
+        let dir = temp_dir("routes");
+        fs::write(
+            dir.join(REGISTRY_FILE),
+            r#"{"version":2,"devices":[
+                {"id":"dev-1","name":"Old"},
+                {"id":"dev-2","name":"Set","adbSerial":"S2","usbMode":"accessory","preferredRoute":"wifi"},
+                {"id":"dev-3","name":"Junk","usbMode":"carrier pigeon","preferredRoute":"??"}
+            ]}"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&dir);
+        let old = registry.get("dev-1").unwrap();
+        assert_eq!(old.route_preference(), RoutePreference::Auto);
+        assert_eq!(old.usb_mode_setting(), None);
+        assert!(!old.has_usb() && !old.has_address());
+        let set = registry.get("dev-2").unwrap();
+        assert_eq!(set.route_preference(), RoutePreference::Wifi);
+        assert_eq!(set.usb_mode_setting(), Some(UsbMode::Accessory));
+        assert!(set.has_usb());
+        let junk = registry.get("dev-3").unwrap();
+        assert_eq!(junk.preferred_route, "auto");
+        assert_eq!(junk.usb_mode, None);
+        assert_eq!(RoutePreference::parse("Wi-Fi"), Some(RoutePreference::Wifi));
+        assert_eq!(RoutePreference::parse("usb"), Some(RoutePreference::Usb));
+        let _ = fs::remove_dir_all(dir);
     }
 }

@@ -6,17 +6,16 @@ mod driver_manager;
 mod driver_ipc;
 mod linux_vdd;
 mod service_manager;
-use uberdisplay_pc::{device_store, devices, profile_sync};
+use uberdisplay_pc::{device_store, devices, profile_sync, usb_discovery};
 mod driver_probe;
 mod host_log;
 mod input_settings;
-mod session;
 mod transport_probe;
 mod settings_registry;
 
 // Modules shared with the other binaries live in the library crate.
 use uberdisplay_pc::{
-    adb_bridge, app_state, codec, encoder, host_transport, protocol, session_state, stream_loop,
+    adb_bridge, app_state, codec, host_transport, session, session_state, stream_loop,
     vdd_protocol,
 };
 
@@ -38,9 +37,9 @@ fn platform_name() -> String {
     std::env::consts::OS.to_string()
 }
 
-/// The device list in the shape `app_status` has always carried.
+/// The device list in the shape `app_status` has always carried: saved devices only.
 fn legacy_devices() -> Vec<app_state::PairedDevice> {
-    devices::list_views()
+    devices::saved_views()
         .into_iter()
         .map(|device| app_state::PairedDevice {
             id: device.id,
@@ -53,10 +52,174 @@ fn legacy_devices() -> Vec<app_state::PairedDevice> {
         .collect()
 }
 
-/// Every known device with its saved settings and live state.
+/// Every known device with its saved settings and live state, followed by the tablets that
+/// are attached over USB but not saved yet (`discovered: true`, id `usb:<serial>`).
 #[tauri::command]
 fn list_devices() -> Vec<devices::DeviceView> {
     devices::list_views()
+}
+
+/// What USB detection sees right now: whether adb can be used, every attached Android device
+/// (saved or not) with its state, the host's USB settings and the USB modes. Answers from the
+/// last background look; it never waits for adb.
+#[tauri::command]
+fn list_usb_devices() -> usb_discovery::UsbStatus {
+    usb_discovery::status()
+}
+
+/// Asks USB detection to look now instead of at its next tick, and answers like
+/// `list_usb_devices` (with what is known so far; the fresh look arrives as `devices-changed`).
+#[tauri::command]
+fn refresh_usb_devices() -> usb_discovery::UsbStatus {
+    usb_discovery::refresh_now();
+    usb_discovery::status()
+}
+
+/// Whether tablets can be found on the local network.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NetworkDiscoveryStatus {
+    /// `unavailable`: the tablet app does not announce itself, so nothing is searched for.
+    state: &'static str,
+    message: &'static str,
+}
+
+/// What `available_devices` answers.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AvailableDevices {
+    /// Detected devices that are not saved yet (the `discovered: true` rows of `list_devices`).
+    devices: Vec<devices::DeviceView>,
+    usb: usb_discovery::UsbStatus,
+    network: NetworkDiscoveryStatus,
+}
+
+/// The devices that are detected but not added yet, with where they were looked for. Tablets
+/// on USB come from USB detection. The local network is not searched: the tablet app does not
+/// announce itself yet, and the host does not scan address ranges.
+#[tauri::command]
+fn available_devices() -> AvailableDevices {
+    AvailableDevices {
+        devices: devices::list_views()
+            .into_iter()
+            .filter(|device| device.discovered)
+            .collect(),
+        usb: usb_discovery::status(),
+        network: NetworkDiscoveryStatus {
+            state: "unavailable",
+            message: "Tablets on Wi-Fi are not found automatically yet: the tablet app does not \
+                      announce itself on the network. Add one by the address it shows.",
+        },
+    }
+}
+
+/// Saves a detected tablet without connecting it. `options` may carry a name, the tablet
+/// port, a USB mode and whether it connects by itself from now on.
+#[tauri::command]
+fn add_usb_device(
+    app_handle: tauri::AppHandle,
+    serial: String,
+    options: Option<devices::UsbConnectOptions>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let added = devices::adopt_usb_device(&serial, options.unwrap_or_default())?;
+    let _ = host_log::append_log(&app_handle, format!("Added USB device {} ({serial})", added.name));
+    Ok(devices::list_views())
+}
+
+/// One click on a detected tablet: saves it and connects it over the cable. Waits for the
+/// first attempt and fails with the reason when the tablet does not answer; the device stays
+/// saved either way.
+#[tauri::command(async)]
+fn connect_usb_device(
+    app_handle: tauri::AppHandle,
+    serial: String,
+    options: Option<devices::UsbConnectOptions>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let _ = host_log::append_log(&app_handle, format!("Connecting USB device {serial}"));
+    devices::connect_usb_device(&serial, options.unwrap_or_default())?;
+    Ok(devices::list_views())
+}
+
+/// Sets the tablet port of an attached device that is not saved yet: the port its "is the app
+/// listening" check looks at and a first connect goes to. `null` goes back to 1445.
+#[tauri::command]
+fn set_usb_device_port(serial: String, port: Option<u16>) -> usb_discovery::UsbStatus {
+    usb_discovery::set_port_override(&serial, port);
+    usb_discovery::refresh_now();
+    usb_discovery::status()
+}
+
+/// Sets a device's USB mode (`adb`, `accessory`, or `default` for the host default) and its
+/// preferred route (`auto`, `usb`, `wifi`). Arguments left out keep their saved value.
+#[tauri::command]
+fn set_device_usb_options(
+    device_id: String,
+    usb_mode: Option<String>,
+    preferred_route: Option<String>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    devices::set_usb_options(&device_id, usb_mode, preferred_route)?;
+    Ok(devices::list_views())
+}
+
+/// The stream settings the next session runs with: the active device's own settings over the
+/// host settings, which are the defaults for every device.
+fn session_settings(app_handle: &tauri::AppHandle) -> app_state::HostSettings {
+    devices::effective_stream_settings(
+        host_transport::active_device().as_deref(),
+        &settings_registry::load_settings(app_handle),
+    )
+}
+
+/// Sets a device's own stream settings: `{ codec, quality, refreshCapHz, keyframeInterval }`,
+/// each a value or `null` to follow the host settings. They apply the next time a session is
+/// configured and started for that device.
+#[tauri::command]
+fn set_device_stream_overrides(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    overrides: device_store::StreamOverrides,
+) -> Result<Vec<devices::DeviceView>, String> {
+    if let Some(name) = overrides.codec.as_deref().filter(|name| !name.trim().is_empty()) {
+        let codec_id =
+            codec::codec_id_from_name(name).ok_or_else(|| "Unsupported codec".to_string())?;
+        if codec::codec_mask(codec_id) & codec::host_codec_mask() == 0 {
+            return Err("Codec not available on this host".to_string());
+        }
+    }
+    let device = devices::set_stream_overrides(&device_id, overrides)?;
+    let _ = host_log::append_log(
+        &app_handle,
+        if device.stream.is_empty() {
+            format!("{} follows the default stream settings", device.name)
+        } else {
+            format!("Updated stream settings for {}", device.name)
+        },
+    );
+    Ok(devices::list_views())
+}
+
+#[tauri::command]
+fn get_usb_settings() -> usb_discovery::UsbSettings {
+    usb_discovery::settings()
+}
+
+#[tauri::command]
+fn set_usb_settings(
+    app_handle: tauri::AppHandle,
+    settings: usb_discovery::UsbSettings,
+) -> Result<usb_discovery::UsbSettings, String> {
+    let saved = usb_discovery::set_settings(settings)?;
+    let on_off = |enabled: bool| if enabled { "on" } else { "off" };
+    let _ = host_log::append_log(
+        &app_handle,
+        format!(
+            "USB settings: connect on plug-in {}, unknown devices {}, default mode {}",
+            on_off(saved.auto_connect),
+            on_off(saved.auto_connect_new),
+            saved.default_mode.as_str()
+        ),
+    );
+    Ok(saved)
 }
 
 /// What the older pairing form sends: a name, a transport and permissions. Newer callers may
@@ -310,12 +473,37 @@ fn start_device_events(app_handle: tauri::AppHandle) {
     })));
     std::thread::spawn(move || {
         let mut logged: HashMap<String, (String, Option<String>)> = HashMap::new();
+        // adb serial -> what USB detection last said about it.
+        let mut cables: HashMap<String, &'static str> = HashMap::new();
         while rx.recv().is_ok() {
             // Changes come in bursts (a connect touches several things); send one event.
             std::thread::sleep(std::time::Duration::from_millis(60));
             while rx.try_recv().is_ok() {}
             let list = devices::list_views();
-            for device in &list {
+            for usb in list.iter().filter_map(|device| device.usb.as_ref()) {
+                if cables.insert(usb.serial.clone(), usb.status) != Some(usb.status) {
+                    let label = usb
+                        .device_name
+                        .as_deref()
+                        .or(usb.model.as_deref())
+                        .unwrap_or("Android device");
+                    let line = match &usb.message {
+                        Some(message) => format!("USB: {label} ({}) {}: {message}", usb.serial, usb.status),
+                        None => format!("USB: {label} ({}) {}", usb.serial, usb.status),
+                    };
+                    let _ = host_log::append_log(&app_handle, line);
+                }
+            }
+            cables.retain(|serial, _| {
+                let attached = list
+                    .iter()
+                    .any(|device| device.usb.as_ref().is_some_and(|usb| &usb.serial == serial));
+                if !attached {
+                    let _ = host_log::append_log(&app_handle, format!("USB: {serial} unplugged"));
+                }
+                attached
+            });
+            for device in list.iter().filter(|device| !device.discovered) {
                 let now = (device.status.clone(), device.state_reason.clone());
                 let before = logged.insert(device.id.clone(), now.clone());
                 let was_offline = before.is_none() && device.status == "Offline";
@@ -669,9 +857,10 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     let codec_id = state.codec_id.ok_or_else(|| "No negotiated codec".to_string())?;
     let config = session_state::config_snapshot().ok_or_else(|| "No session config".to_string())?;
     let display_target_id = state.display_target_id.clone();
-    let settings = settings_registry::load_settings(&app_handle);
-    // Frame rate, bitrate and keyframe spacing all come from the host settings; the stream
-    // clamps the rate to what the captured display can deliver.
+    let settings = session_settings(&app_handle);
+    // Frame rate, bitrate and keyframe spacing come from the active device's own stream
+    // settings, else from the host settings; the stream clamps the rate to what the captured
+    // display can deliver.
     let params = stream_loop::StreamParams::from_settings(
         codec_id,
         config.encoder_id,
@@ -828,53 +1017,22 @@ fn configure_connected_session(
     encoder_id: i32,
     client_codec_mask: u32,
 ) -> Result<app_state::CodecSelection, String> {
-    // Carries the feature flags, so it must not differ from the one sent at connect.
-    let caps_packet = host_transport::host_capabilities_packet();
-    host_transport::send_framed_packet(&caps_packet)?;
-
-    // The tablet announces what it can decode as soon as the host connects. Give that a
-    // moment to arrive and never pick a codec it did not list.
-    let caps_deadline = std::time::Instant::now() + std::time::Duration::from_millis(750);
-    let mut announced_mask = host_transport::take_last_client_codec_mask();
-    while announced_mask.is_none() && std::time::Instant::now() < caps_deadline {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        announced_mask = host_transport::take_last_client_codec_mask();
-    }
-    let client_codec_mask = match announced_mask {
-        Some(mask) => client_codec_mask & mask,
-        None => client_codec_mask,
-    };
-
-    let settings = settings_registry::load_settings(app_handle);
-    let preferred = codec::codec_id_from_name(&settings.codec);
-    let result = session::prepare_session(session::SessionConfig {
-        width,
-        height,
-        host_width,
-        host_height,
-        encoder_id,
-        client_codec_mask,
-        preferred_codec: preferred,
-    })
-    .map_err(|err| {
-        session_state::update_lifecycle(app_state::SessionLifecycle::Error);
-        err
-    })?;
-    if let Some(codec_id) = codec::codec_id_from_name(&result.selection.codec_name) {
-        session_state::update_codec(codec_id);
-    }
-    session_state::update_config(width, height, encoder_id);
-    host_transport::send_framed_packet(&result.configure_bytes)?;
-    host_transport::set_last_session(
+    // The negotiation itself is shared with the headless stream check. The preferred codec is
+    // the active device's own, else the host's.
+    let settings = session_settings(app_handle);
+    session::configure_connected_session(
         host,
         port,
-        caps_packet.clone(),
-        result.configure_bytes.clone(),
-    );
-    session_state::update_lifecycle(app_state::SessionLifecycle::Configured);
-    let backend = encoder::select_backend(None);
-    session_state::update_backend(backend);
-    Ok(result.selection)
+        session::SessionConfig {
+            width,
+            height,
+            host_width,
+            host_height,
+            encoder_id,
+            client_codec_mask,
+            preferred_codec: codec::codec_id_from_name(&settings.codec),
+        },
+    )
 }
 
 #[tauri::command]
@@ -1033,10 +1191,29 @@ fn input_status(app_handle: tauri::AppHandle) -> InputStatus {
     }
 }
 
-/// Android devices adb sees over USB, in any state.
-#[tauri::command]
+/// Android devices adb sees over USB, in any state. Older name; `list_usb_devices` says more.
+/// Answers from USB detection when it has looked, so the two never run adb at the same time.
+#[tauri::command(async)]
 fn usb_list_devices() -> Result<Vec<adb_bridge::AdbDevice>, String> {
-    adb_bridge::list_devices()
+    let status = usb_discovery::status();
+    match status.adb.state {
+        "ok" => Ok(status
+            .devices
+            .into_iter()
+            .map(|device| adb_bridge::AdbDevice {
+                serial: device.serial,
+                state: device.adb_state,
+                model: device.model,
+                product: device.product,
+                device: None,
+            })
+            .collect()),
+        "missing" | "error" => Err(status
+            .adb
+            .message
+            .unwrap_or_else(|| "adb could not list the attached devices.".to_string())),
+        _ => adb_bridge::list_devices(),
+    }
 }
 
 #[tauri::command]
@@ -1065,11 +1242,22 @@ fn main() {
             // Nothing is injected until the saved switches say so.
             apply_input_settings(&handle);
             start_device_events(handle.clone());
-            // Devices set to auto-connect are dialed in the background from here on.
-            let started = devices::auto_connect_all();
-            if started > 0 {
-                let _ = host_log::append_log(&handle, format!("Auto-connecting {started} device(s)"));
-            }
+            // Tablets on USB are looked for from here on, without the user asking.
+            usb_discovery::start(&data_dir);
+            // Devices set to auto-connect are dialed in the background from here on. The dial
+            // waits a moment for the first look at USB, so a tablet that is known both by
+            // cable and by address starts on the cable when it is plugged in.
+            let auto_handle = handle.clone();
+            std::thread::spawn(move || {
+                usb_discovery::wait_first_round(std::time::Duration::from_secs(4));
+                let started = devices::auto_connect_all();
+                if started > 0 {
+                    let _ = host_log::append_log(
+                        &auto_handle,
+                        format!("Auto-connecting {started} device(s)"),
+                    );
+                }
+            });
             Ok(())
         })
         .on_window_event(|event| {
@@ -1083,6 +1271,16 @@ fn main() {
             app_status,
             platform_name,
             list_devices,
+            list_usb_devices,
+            refresh_usb_devices,
+            available_devices,
+            add_usb_device,
+            connect_usb_device,
+            set_usb_device_port,
+            set_device_usb_options,
+            set_device_stream_overrides,
+            get_usb_settings,
+            set_usb_settings,
             upsert_device,
             remove_device,
             connect_device,

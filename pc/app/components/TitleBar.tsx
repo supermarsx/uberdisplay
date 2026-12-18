@@ -138,8 +138,12 @@ function ThemeButton() {
 
 /** How many devices the host is connected to right now, linking to the Devices view. */
 function DeviceIndicator() {
-  const { backend, devices, connectedDevices, activeDevice } = useHost();
+  const { backend, devices, availableDevices, connectedDevices, activeDevice } = useHost();
   const count = connectedDevices.length;
+  const overUsb = connectedDevices.filter((device) => device.route === "usb").length;
+  // Tablets on the cable: saved ones that are attached but not connected, and new ones.
+  const attached =
+    availableDevices.length + devices.filter((device) => device.usb && device.state !== "connected").length;
   const trying = devices.some((device) => device.state === "connecting");
   const waiting = devices.some((device) => device.state === "waiting");
   const failed = devices.some((device) => device.state === "error");
@@ -153,6 +157,9 @@ function DeviceIndicator() {
   } else if (count > 0) {
     tone = "ok";
     text = count === 1 ? connectedDevices[0].name : `${count} devices connected`;
+    if (overUsb > 0) {
+      text = count === 1 ? `${text} over USB` : `${text}, ${overUsb} over USB`;
+    }
     if (streamingTo) {
       text = count === 1 ? `${text}, streaming` : `${text}, streaming to ${streamingTo.name}`;
     }
@@ -165,19 +172,25 @@ function DeviceIndicator() {
   } else if (failed) {
     tone = "danger";
     text = "Connection error";
+  } else if (attached > 0) {
+    tone = "warn";
+    text = attached === 1 ? "1 tablet on USB, not connected" : `${attached} tablets on USB, not connected`;
   }
 
   return (
     <Link
       className="device-indicator"
       href="/"
-      aria-label={`Devices: ${text}. ${count} of ${devices.length} connected. Open the Devices view.`}
+      aria-label={`Devices: ${text}. ${count} of ${devices.length} connected${
+        availableDevices.length > 0 ? `, ${availableDevices.length} detected and not added` : ""
+      }. Open the Devices view.`}
       title="Open Devices"
     >
       <span className={`dot ${tone}`} aria-hidden="true" />
       <span className="indicator-text">{text}</span>
       <span className="indicator-count" aria-hidden="true">
         {count}/{devices.length}
+        {availableDevices.length > 0 ? ` +${availableDevices.length}` : ""}
       </span>
     </Link>
   );

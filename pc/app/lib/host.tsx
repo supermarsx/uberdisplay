@@ -11,6 +11,7 @@ import {
   fallbackStats,
   fallbackStatus,
   type AppStatus,
+  type AvailableDevices,
   type CodecSelection,
   type ConnectParams,
   type DeviceView,
@@ -30,7 +31,12 @@ type HostContextValue = {
   platform: string;
   /** Every saved device with its live state (`list_devices`, kept fresh by `devices-changed`). */
   devices: DeviceView[];
-  /** Device commands resolve to the fresh list; hand it here. */
+  /** Detected but not added yet: the `discovered` rows of the same list (tablets on USB). */
+  availableDevices: DeviceView[];
+  /** `available_devices`: USB detection's state and why the network is not searched. */
+  available: AvailableDevices | null;
+  refreshAvailable: () => Promise<void>;
+  /** Device commands resolve to the fresh list (saved and discovered rows); hand it here. */
   setDevices: (devices: DeviceView[]) => void;
   /** Devices with a live link right now. */
   connectedDevices: DeviceView[];
@@ -60,7 +66,9 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState<SessionStats>(fallbackStats);
   const [inputStatus, setInputStatus] = useState<InputStatus | null>(null);
   const [platform, setPlatform] = useState("unknown");
-  const [devices, setDevices] = useState<DeviceView[]>([]);
+  // The host's list as it comes: saved devices, then discovered ones.
+  const [rows, setDevices] = useState<DeviceView[]>([]);
+  const [available, setAvailable] = useState<AvailableDevices | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const alive = useRef(true);
 
@@ -88,6 +96,19 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       return list ?? [];
     } catch (_error) {
       return null;
+    }
+  }, []);
+
+  const refreshAvailable = useCallback(async () => {
+    try {
+      const data = await invoke<AvailableDevices>("available_devices");
+      if (alive.current) {
+        setAvailable(data ?? null);
+      }
+    } catch (_error) {
+      if (alive.current) {
+        setAvailable(null);
+      }
     }
   }, []);
 
@@ -127,6 +148,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
 
     refreshStatus();
     refreshDevices();
+    refreshAvailable();
     refreshStats();
     refreshInputStatus();
 
@@ -139,6 +161,8 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
           const stop = await listen<DeviceView[]>("devices-changed", (event) => {
             if (alive.current && Array.isArray(event.payload)) {
               setDevices(event.payload);
+              // A plug, an unplug or adb going away changes what is available too.
+              refreshAvailable();
             }
           });
           if (alive.current) {
@@ -156,6 +180,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       refreshStats();
       refreshInputStatus();
       refreshDevices();
+      refreshAvailable();
     }, 2000);
     const slow = setInterval(refreshStatus, 5000);
     return () => {
@@ -164,7 +189,10 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       clearInterval(slow);
       unlisten?.();
     };
-  }, [refreshStatus, refreshDevices, refreshStats, refreshInputStatus]);
+  }, [refreshStatus, refreshDevices, refreshAvailable, refreshStats, refreshInputStatus]);
+
+  const devices = useMemo(() => rows.filter((device) => !device.discovered), [rows]);
+  const availableDevices = useMemo(() => rows.filter((device) => device.discovered), [rows]);
 
   const connect = useCallback(
     async (params: ConnectParams) => {
@@ -246,6 +274,9 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       inputStatus,
       platform,
       devices,
+      availableDevices,
+      available,
+      refreshAvailable,
       setDevices,
       connectedDevices,
       activeDevice,
@@ -267,6 +298,9 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       inputStatus,
       platform,
       devices,
+      availableDevices,
+      available,
+      refreshAvailable,
       connectedDevices,
       activeDevice,
       connected,
@@ -290,6 +324,47 @@ export function useHost(): HostContextValue {
     throw new Error("useHost must be used inside HostProvider");
   }
   return value;
+}
+
+/**
+ * Keeps list items on screen for a moment after they leave the data, so their removal can be
+ * animated. Returns every item to draw with whether it is on its way out.
+ */
+export function useLingering<T>(items: T[], keyOf: (item: T) => string, ms = 180): Array<{ item: T; leaving: boolean }> {
+  const [gone, setGone] = useState<Array<{ item: T; after: string | null }>>([]);
+  const previous = useRef<T[]>(items);
+
+  useEffect(() => {
+    const keys = new Set(items.map(keyOf));
+    const before = previous.current;
+    const left = before
+      .map((item, index) => ({ item, after: index > 0 ? keyOf(before[index - 1]) : null }))
+      .filter((entry) => !keys.has(keyOf(entry.item)));
+    previous.current = items;
+    if (left.length === 0) {
+      // An item that came back is no longer on its way out.
+      setGone((current) => (current.some((entry) => keys.has(keyOf(entry.item))) ? current.filter((entry) => !keys.has(keyOf(entry.item))) : current));
+      return;
+    }
+    setGone((current) => [...current.filter((entry) => !keys.has(keyOf(entry.item))), ...left]);
+    const leftKeys = new Set(left.map((entry) => keyOf(entry.item)));
+    const timer = setTimeout(() => {
+      setGone((current) => current.filter((entry) => !leftKeys.has(keyOf(entry.item))));
+    }, ms);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, ms]);
+
+  const live = new Set(items.map(keyOf));
+  const drawn = items.map((item) => ({ item, leaving: false }));
+  for (const entry of gone) {
+    if (live.has(keyOf(entry.item))) {
+      continue;
+    }
+    const at = entry.after ? drawn.findIndex((row) => keyOf(row.item) === entry.after) : -1;
+    drawn.splice(at + 1, 0, { item: entry.item, leaving: true });
+  }
+  return drawn;
 }
 
 /** "streaming" -> "Streaming" */

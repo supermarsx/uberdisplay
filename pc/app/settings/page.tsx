@@ -3,11 +3,103 @@
 // Settings: appearance, profiles and behaviour defaults.
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useToast } from "../components/Toast";
-import { Card, Field, PageHeader } from "../components/ui";
-import { invoke } from "../lib/tauri";
+import { Card, Check, Field, FieldGroup, PageHeader } from "../components/ui";
+import { useHost } from "../lib/host";
+import { describeError, invoke } from "../lib/tauri";
 import { useTheme, type ThemeChoice } from "../lib/theme";
+import { fallbackUsbModes, type UsbSettings } from "../lib/types";
+
+/** The host's USB settings (`get_usb_settings` / `set_usb_settings`), saved on change. */
+function UsbCard() {
+  const toast = useToast();
+  const { available, refreshAvailable } = useHost();
+  const [settings, setSettings] = useState<UsbSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const modes = available?.usb.modes ?? fallbackUsbModes;
+
+  useEffect(() => {
+    let cancelled = false;
+    invoke<UsbSettings>("get_usb_settings")
+      .then((value) => !cancelled && setSettings(value))
+      .catch(() => !cancelled && setSettings(null));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const save = async (next: UsbSettings) => {
+    const before = settings;
+    setSettings(next);
+    setBusy(true);
+    try {
+      setSettings(await invoke<UsbSettings>("set_usb_settings", { settings: next }));
+      refreshAvailable();
+    } catch (err) {
+      setSettings(before);
+      toast(describeError(err, "Unable to save the USB settings."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const adb = available?.usb.adb;
+  return (
+    <Card
+      className="span-12 wide-4"
+      title="USB"
+      subtitle={
+        settings
+          ? "Saved on this PC. Tablets on USB are detected by themselves and listed on the Devices view."
+          : "Needs the host backend."
+      }
+    >
+      {settings && (
+        <div className="form-grid">
+          <FieldGroup
+            label="When a tablet is plugged in"
+            wide
+            hint="A tablet connects once it is unlocked, has allowed USB debugging and has UberDisplay open. Unknown tablets are never trusted silently unless you switch that on."
+          >
+            <Check
+              label="Connect saved devices that are set to connect automatically"
+              checked={settings.autoConnect}
+              disabled={busy}
+              onChange={(checked) => save({ ...settings, autoConnect: checked })}
+            />
+            <Check
+              label="Also add and connect tablets this PC has not seen before"
+              checked={settings.autoConnectNew}
+              disabled={busy}
+              onChange={(checked) => save({ ...settings, autoConnectNew: checked })}
+            />
+          </FieldGroup>
+          <Field
+            label="Default USB mode"
+            hint={`${modes.find((mode) => mode.mode === settings.defaultMode)?.note ?? ""} Each device can choose its own mode on the Devices view.`}
+          >
+            <select
+              className="input"
+              value={settings.defaultMode}
+              disabled={busy}
+              onChange={(event) => save({ ...settings, defaultMode: event.target.value === "accessory" ? "accessory" : "adb" })}
+            >
+              {modes.map((mode) => (
+                <option key={mode.mode} value={mode.mode} disabled={!mode.available && settings.defaultMode !== mode.mode}>
+                  {mode.label}
+                  {mode.available ? "" : " (coming in a later build)"}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      )}
+      {adb && adb.state !== "ok" && adb.message && <p className="note error">{adb.message}</p>}
+      {adb?.state === "ok" && <p className="note">adb in use: {adb.path}</p>}
+    </Card>
+  );
+}
 
 const THEMES: Array<[ThemeChoice, string]> = [
   ["system", "System"],
@@ -121,6 +213,8 @@ export default function SettingsPage() {
             <span className="field-hint">System follows the operating system and changes with it.</span>
           </fieldset>
         </Card>
+
+        <UsbCard />
 
         <Card
           className="span-7 wide-4"
