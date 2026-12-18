@@ -1,8 +1,9 @@
 // Isolated synthetic capture shim: no desktop, graphics device, network, or installer.
 #[path = "../../../src/codec.rs"]
 mod codec;
-#[path = "../../../src/mf_encoder.rs"]
-mod mf_encoder;
+mod mf_encoder {
+    include!(concat!(env!("OUT_DIR"), "/mf_encoder_probe.rs"));
+}
 #[path = "../../../src/sdr_nv12.rs"]
 mod sdr_nv12;
 
@@ -38,9 +39,15 @@ mod capture {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     let out = std::env::args_os().nth(1).ok_or("Pass a dedicated fixture output directory")?;
+    let selected = match std::env::args().nth(2).as_deref() {
+        Some("h264") => codec::CodecId::H264,
+        Some("hevc") => codec::CodecId::H265,
+        _ => return Err("Pass h264 or hevc".into()),
+    };
     let out = std::path::PathBuf::from(out);
     std::fs::create_dir_all(&out)?;
     for (codec, filename) in [(codec::CodecId::H264, "patches.h264"), (codec::CodecId::H265, "patches.hevc")] {
+        if codec != selected { continue; }
         eprintln!("ENCODE START: {codec:?}");
         let mut encoder = mf_encoder::MfEncoder::new(codec, 1280, 720, 30, 6000, 30, None)?;
         let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(out.join(filename))?;

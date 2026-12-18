@@ -15,7 +15,23 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
       - name: Encode synthetic patches with the production Media Foundation backend
         working-directory: pc/src-tauri/diagnostics/mf-color-fixture
-        run: cargo +1.100.1 run -- "$env:RUNNER_TEMP/color-patches"
+        run: |
+          cargo +1.100.1 build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Join-Path (Get-Location) 'target/debug/uberdisplay-mf-color-fixture.exe'
+          $strictFailed = $false
+          foreach ($mode in @('baseline', 'input-only', 'full')) {
+            $env:UBERDISPLAY_MF_FIXTURE_MODE = $mode
+            $dest = if ($mode -eq 'full') { "$env:RUNNER_TEMP/color-patches" } else { "$env:RUNNER_TEMP/color-patches-$mode" }
+            foreach ($codec in @('h264', 'hevc')) {
+              Write-Host "PROBE START: $mode $codec"
+              & $exe $dest $codec
+              $code = $LASTEXITCODE
+              Write-Host "PROBE END: $mode $codec exit=$code"
+              if ($mode -eq 'full' -and $code -ne 0) { $strictFailed = $true }
+            }
+          }
+          if ($strictFailed) { throw 'Both codecs must encode with the full requested color attributes' }
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-color-patches
