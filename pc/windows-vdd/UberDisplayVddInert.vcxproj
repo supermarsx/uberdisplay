@@ -38,6 +38,7 @@
     <Link>
       <AdditionalDependencies>%(AdditionalDependencies);OneCoreUAP.lib</AdditionalDependencies>
       <GenerateMapFile>true</GenerateMapFile>
+      <AdditionalOptions>/INCLUDE:UberDisplayBuildSdrDescriptor %(AdditionalOptions)</AdditionalOptions>
       <MapFileName>$(OutDir)UberDisplayVddInert.map</MapFileName>
     </Link>
   </ItemDefinitionGroup>

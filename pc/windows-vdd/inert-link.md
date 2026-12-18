@@ -1,1 +1,3 @@
 This is an offline UMDF/IddCx link checkpoint, not a driver package. The genuine WDF DriverEntry registers a callback that fails closed with STATUS_NOT_SUPPORTED, never calls adapter/arrival APIs and cannot create a monitor. The only output to be verified is an x64 DLL and link map. No INF, catalog, certificate, signing, load, hardware setup or output deployment. The later package boundary requires meaningful callback lifecycle, an owned device profile, and separate authorization and native validation.
+
+The diagnostic linker explicitly roots the SDR descriptor builder and verifies its address and originating object in the PE link map, even with unused code discarded. This has no device-add or runtime behavior and defines no driver export.

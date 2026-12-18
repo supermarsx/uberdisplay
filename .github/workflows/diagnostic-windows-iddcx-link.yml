@@ -32,5 +32,10 @@ jobs:
           $headers = & dumpbin.exe /headers $driver
           if ($LASTEXITCODE -ne 0 -or -not ($headers -match '8664 machine \(x64\)') -or -not ($headers -match '^\s+DLL\s*$')) { throw 'Expected an x64 PE DLL' }
           if (-not (Select-String -Quiet -LiteralPath $map -Pattern '\bDriverEntry\b')) { throw 'DriverEntry missing from link map' }
+          $descriptor = Select-String -LiteralPath $map -Pattern '^\s*[0-9a-f]{4}:[0-9a-f]{8,16}\s+UberDisplayBuildSdrDescriptor\s+[0-9a-f]{8,16}\s+.*\bmonitor_profile\.obj\s* -LiteralPath $out -Recurse -File | Where-Object Extension -in '.cat','.inf','.sys','.cer') { throw 'No installable package/signing artifacts expected' }
+          Write-Host 'Verified an inert x64 linked DLL; no driver installation, signing, or package.'
+
+          if (@($descriptor).Count -ne 1) { throw 'No uniquely mapped SDR descriptor builder from monitor_profile.obj' }
+          Write-Host "Retained descriptor builder: $($descriptor.Line.Trim())"
           if (Get-ChildItem -LiteralPath $out -Recurse -File | Where-Object Extension -in '.cat','.inf','.sys','.cer') { throw 'No installable package/signing artifacts expected' }
           Write-Host 'Verified an inert x64 linked DLL; no driver installation, signing, or package.'

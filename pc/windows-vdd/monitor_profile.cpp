@@ -23,7 +23,7 @@ constexpr bool valid_sdr_edid_envelope(const Edid& edid) noexcept {
     return (checksum & 0xff) == 0;
 }
 
-bool initialize_monitor_info(Edid& edid, const GUID& container,
+extern "C" bool UberDisplayBuildSdrDescriptor(Edid& edid, const GUID& container,
                              UINT connector_index, IDDCX_MONITOR_INFO& info) noexcept {
     info = {};
     if (!valid_sdr_edid_envelope(edid) || IsEqualGUID(container, GUID{})) return false;
