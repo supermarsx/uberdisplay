@@ -34,6 +34,13 @@ jobs:
         with:
           name: synthetic-color-patches
           path: color-patches
+      - name: Ensure Ubuntu media inspection tools are present
+        run: |
+          if ! command -v ffprobe || ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffprobe -version | sed -n '1p'
       - name: Verify actual emitted tags and decoded luma/chroma
         run: |
           command -v ffprobe && command -v ffmpeg
