@@ -536,9 +536,9 @@ class SettingsActivity : AppCompatActivity() {
 }
 
 private val TAB_BACKDROPS = intArrayOf(
-    R.drawable.bg_home, // Connection
-    R.drawable.bg_display, // Display
-    R.drawable.bg_keyboard, // Input
-    R.drawable.bg_pen, // Pen
-    R.drawable.bg_settings // Advanced
+    R.drawable.bg_tab_connection, // Connection
+    R.drawable.bg_tab_display, // Display
+    R.drawable.bg_tab_input, // Input
+    R.drawable.bg_tab_pen, // Pen
+    R.drawable.bg_tab_advanced // Advanced
 )

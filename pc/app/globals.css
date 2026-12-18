@@ -84,7 +84,7 @@
   --art-input: url("/art/ermine.jpg") 50% 28%;
   --art-settings: url("/art/ambassadors.jpg") 50% 30%;
   --art-diagnostics: url("/art/rocks.jpg") 50% 45%;
-  --art-about: url("/art/monalisa.jpg") 50% 60%;
+  --art-about: url("/art/primavera.jpg") 50% 40%;
 }
 
 :root[data-theme="light"] {
@@ -114,8 +114,8 @@
   --art-driver: url("/art/vitruvian.jpg") 50% 40%;
   --art-input: url("/art/venus.jpg") 50% 35%;
   --art-settings: url("/art/adam.jpg") 45% 40%;
-  --art-diagnostics: url("/art/vitruvian.jpg") 50% 70%;
-  --art-about: url("/art/athens.jpg") 50% 60%;
+  --art-diagnostics: url("/art/turf.jpg") 50% 50%;
+  --art-about: url("/art/annunciation.jpg") 50% 40%;
 }
 
 /* ---------- 3. Base ---------- */

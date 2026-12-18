@@ -22,7 +22,7 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | windows | 0.54.0 | MIT OR Apache-2.0 | runtime |
 | windows-service | 0.6.0 | MIT OR Apache-2.0 | runtime |
 
-### Transitive dependencies (256)
+### Transitive dependencies (260)
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -139,6 +139,8 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | num-conv | 0.1.0 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | once_cell | 1.21.3 | MIT OR Apache-2.0 |
+| open | 3.2.0 | MIT |
+| os_info | 3.14.0 | MIT |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
@@ -209,6 +211,7 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | syn | 1.0.109 | MIT OR Apache-2.0 |
 | syn | 2.0.114 | MIT OR Apache-2.0 |
 | synstructure | 0.13.2 | MIT |
+| sys-locale | 0.3.2 | MIT OR Apache-2.0 |
 | tao | 0.16.10 | Apache-2.0 |
 | tar | 0.4.44 | MIT OR Apache-2.0 |
 | tauri-codegen | 1.4.6 | Apache-2.0 OR MIT |
@@ -260,6 +263,7 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-metadata | 0.39.0 | MIT OR Apache-2.0 |
 | windows-result | 0.1.2 | MIT OR Apache-2.0 |
+| windows-sys | 0.42.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
@@ -361,20 +365,46 @@ From `pc/package.json` and `pc/package-lock.json`: production dependencies only.
 
 ## Artwork
 
-All thirteen are public-domain works reproduced from Wikimedia Commons.
+All thirty-five are public-domain works reproduced from Wikimedia Commons.
 
 | Artist | Title | Date | File |
 | --- | --- | --- | --- |
 | Michelangelo | The Creation of Adam | c. 1512 | adam.jpg |
 | Hans Holbein the Younger | The Ambassadors | 1533 | ambassadors.jpg |
+| Fra Angelico | The Annunciation (San Marco, north corridor) | c. 1440–45 | annunciation.jpg |
+| Jan van Eyck | The Arnolfini Portrait | 1434 | arnolfini.jpg |
 | Raphael | The School of Athens | 1509–11 | athens.jpg |
+| Vittore Carpaccio | St Augustine in His Study | 1502 | augustine.jpg |
 | Pieter Bruegel the Elder | The Tower of Babel | 1563 | babel.jpg |
+| Piero della Francesca | The Baptism of Christ | c. 1450 | baptism.jpg |
+| Albrecht Dürer | Self-Portrait | 1500 | durer.jpg |
 | Leonardo da Vinci | Lady with an Ermine | c. 1490 | ermine.jpg |
+| Piero della Francesca | The Flagellation of Christ | c. 1459–60 | flagellation.jpg |
+| Paolo Uccello | The Hunt in the Forest | c. 1470 | forest.jpg |
+| Giovanni Bellini | St Francis in the Desert | c. 1480 | francis.jpg |
+| Pieter Bruegel the Elder | The Gloomy Day | 1565 | gloomy.jpg |
+| Albrecht Dürer | Young Hare | 1502 | hare.jpg |
+| Pieter Bruegel the Elder | The Harvesters | 1565 | harvesters.jpg |
+| Pieter Bruegel the Elder | The Return of the Herd | 1565 | herd.jpg |
 | Pieter Bruegel the Elder | The Hunters in the Snow | 1565 | hunters.jpg |
+| After Pieter Bruegel the Elder | Landscape with the Fall of Icarus | c. 1560 | icarus.jpg |
 | Attributed to the circle of Piero della Francesca | The Ideal City | c. 1480–90 | idealcity.jpg |
+| Albrecht Altdorfer | The Battle of Alexander at Issus | 1529 | issus.jpg |
 | Antonello da Messina | St Jerome in His Study | c. 1475 | jerome.jpg |
+| Pietro Perugino | The Delivery of the Keys | 1481–82 | keys.jpg |
+| Leonardo da Vinci | The Last Supper | 1495–98 | lastsupper.jpg |
 | Leonardo da Vinci | Mona Lisa | c. 1503–19 | monalisa.jpg |
+| Sandro Botticelli | Primavera | c. 1480 | primavera.jpg |
 | Leonardo da Vinci | Virgin of the Rocks (Louvre version) | c. 1483–86 | rocks.jpg |
+| Jan van Eyck | The Madonna of Chancellor Rolin | c. 1435 | rolin.jpg |
+| Paolo Uccello | The Battle of San Romano (London panel) | c. 1438–40 | sanromano.jpg |
 | Giorgione | The Tempest | c. 1508 | tempest.jpg |
+| El Greco | View of Toledo | c. 1596–1600 | toledo.jpg |
+| Masaccio | The Tribute Money (detail) | c. 1425 | tribute.jpg |
+| Albrecht Dürer | The Great Piece of Turf | 1503 | turf.jpg |
 | Sandro Botticelli | The Birth of Venus | c. 1485 | venus.jpg |
 | Leonardo da Vinci | Vitruvian Man | c. 1490 | vitruvian.jpg |
+
+## Android app
+
+The Android app's 74 components are listed in `android/app/src/main/assets/about/libraries.json`, and in the host's About view.

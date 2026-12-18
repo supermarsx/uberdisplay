@@ -85,13 +85,13 @@
   --art-quick-start: url("art/rocks.jpg") 50% 55%;
   --art-compatibility: url("art/jerome.jpg") 50% 60%;
   --art-connections: url("art/tempest.jpg") 50% 40%;
-  --art-video: url("art/monalisa.jpg") 50% 22%;
+  --art-video: url("art/arnolfini.jpg") 50% 25%;
   --art-input: url("art/ermine.jpg") 50% 28%;
   --art-keyboard: url("art/ambassadors.jpg") 50% 30%;
-  --art-security: url("art/rocks.jpg") 50% 30%;
-  --art-troubleshooting: url("art/tempest.jpg") 50% 70%;
-  --art-build: url("art/jerome.jpg") 50% 45%;
-  --art-architecture: url("art/babel.jpg") 50% 45%;
+  --art-security: url("art/rolin.jpg") 50% 35%;
+  --art-troubleshooting: url("art/gloomy.jpg") 50% 40%;
+  --art-build: url("art/forest.jpg") 50% 50%;
+  --art-architecture: url("art/toledo.jpg") 50% 45%;
 }
 
 :root[data-theme="light"] {
@@ -117,12 +117,12 @@
   --art-compatibility: url("art/idealcity.jpg") 50% 50%;
   --art-connections: url("art/hunters.jpg") 60% 50%;
   --art-video: url("art/adam.jpg") 45% 40%;
-  --art-input: url("art/venus.jpg") 50% 60%;
-  --art-keyboard: url("art/vitruvian.jpg") 50% 40%;
-  --art-security: url("art/athens.jpg") 50% 55%;
-  --art-troubleshooting: url("art/hunters.jpg") 75% 45%;
-  --art-build: url("art/adam.jpg") 55% 40%;
-  --art-architecture: url("art/idealcity.jpg") 50% 50%;
+  --art-input: url("art/hare.jpg") 50% 45%;
+  --art-keyboard: url("art/augustine.jpg") 50% 45%;
+  --art-security: url("art/keys.jpg") 50% 40%;
+  --art-troubleshooting: url("art/icarus.jpg") 50% 45%;
+  --art-build: url("art/harvesters.jpg") 50% 45%;
+  --art-architecture: url("art/flagellation.jpg") 50% 40%;
 }
 
 /* ---------- 3. Artwork ---------- */

@@ -22,12 +22,12 @@ class OnboardingActivity : AppCompatActivity() {
     /** Each step has its own painting behind it, so moving on feels like turning a page. */
     private enum class Step(val icon: Int, val title: Int, val body: Int, val backdrop: Int) {
         WELCOME(0, R.string.guide_welcome_title, R.string.guide_welcome_body, R.drawable.bg_guide),
-        CONNECT(R.drawable.ic_wifi, R.string.guide_connect_title, R.string.guide_connect_body, R.drawable.bg_home),
-        SCREEN(R.drawable.ic_display, R.string.guide_screen_title, R.string.guide_screen_body, R.drawable.bg_display),
-        KEYS(R.drawable.ic_keyboard, R.string.guide_keys_title, R.string.guide_keys_body, R.drawable.bg_keyboard),
-        PEN(R.drawable.ic_pen, R.string.guide_pen_title, R.string.guide_pen_body, R.drawable.bg_pen),
-        COMFORT(R.drawable.ic_tune, R.string.guide_comfort_title, R.string.guide_comfort_body, R.drawable.bg_settings),
-        DONE(R.drawable.ic_check, R.string.guide_done_title, R.string.guide_done_body, R.drawable.bg_macro)
+        CONNECT(R.drawable.ic_wifi, R.string.guide_connect_title, R.string.guide_connect_body, R.drawable.bg_guide_connect),
+        SCREEN(R.drawable.ic_display, R.string.guide_screen_title, R.string.guide_screen_body, R.drawable.bg_guide_screen),
+        KEYS(R.drawable.ic_keyboard, R.string.guide_keys_title, R.string.guide_keys_body, R.drawable.bg_guide_keys),
+        PEN(R.drawable.ic_pen, R.string.guide_pen_title, R.string.guide_pen_body, R.drawable.bg_guide_pen),
+        COMFORT(R.drawable.ic_tune, R.string.guide_comfort_title, R.string.guide_comfort_body, R.drawable.bg_guide_comfort),
+        DONE(R.drawable.ic_check, R.string.guide_done_title, R.string.guide_done_body, R.drawable.bg_guide_done)
     }
 
     private val steps = Step.values()

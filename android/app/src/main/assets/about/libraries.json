@@ -545,7 +545,7 @@
   }
  ],
  "artwork": {
-  "note": "All thirteen are public-domain works reproduced from Wikimedia Commons.",
+  "note": "All thirty-five are public-domain works reproduced from Wikimedia Commons.",
   "works": [
    {
     "artist": "Michelangelo",
@@ -558,9 +558,24 @@
     "date": "1533"
    },
    {
+    "artist": "Fra Angelico",
+    "title": "The Annunciation (San Marco, north corridor)",
+    "date": "c. 1440–45"
+   },
+   {
+    "artist": "Jan van Eyck",
+    "title": "The Arnolfini Portrait",
+    "date": "1434"
+   },
+   {
     "artist": "Raphael",
     "title": "The School of Athens",
     "date": "1509–11"
+   },
+   {
+    "artist": "Vittore Carpaccio",
+    "title": "St Augustine in His Study",
+    "date": "1502"
    },
    {
     "artist": "Pieter Bruegel the Elder",
@@ -568,9 +583,54 @@
     "date": "1563"
    },
    {
+    "artist": "Piero della Francesca",
+    "title": "The Baptism of Christ",
+    "date": "c. 1450"
+   },
+   {
+    "artist": "Albrecht Dürer",
+    "title": "Self-Portrait",
+    "date": "1500"
+   },
+   {
     "artist": "Leonardo da Vinci",
     "title": "Lady with an Ermine",
     "date": "c. 1490"
+   },
+   {
+    "artist": "Piero della Francesca",
+    "title": "The Flagellation of Christ",
+    "date": "c. 1459–60"
+   },
+   {
+    "artist": "Paolo Uccello",
+    "title": "The Hunt in the Forest",
+    "date": "c. 1470"
+   },
+   {
+    "artist": "Giovanni Bellini",
+    "title": "St Francis in the Desert",
+    "date": "c. 1480"
+   },
+   {
+    "artist": "Pieter Bruegel the Elder",
+    "title": "The Gloomy Day",
+    "date": "1565"
+   },
+   {
+    "artist": "Albrecht Dürer",
+    "title": "Young Hare",
+    "date": "1502"
+   },
+   {
+    "artist": "Pieter Bruegel the Elder",
+    "title": "The Harvesters",
+    "date": "1565"
+   },
+   {
+    "artist": "Pieter Bruegel the Elder",
+    "title": "The Return of the Herd",
+    "date": "1565"
    },
    {
     "artist": "Pieter Bruegel the Elder",
@@ -578,9 +638,19 @@
     "date": "1565"
    },
    {
+    "artist": "After Pieter Bruegel the Elder",
+    "title": "Landscape with the Fall of Icarus",
+    "date": "c. 1560"
+   },
+   {
     "artist": "Attributed to the circle of Piero della Francesca",
     "title": "The Ideal City",
     "date": "c. 1480–90"
+   },
+   {
+    "artist": "Albrecht Altdorfer",
+    "title": "The Battle of Alexander at Issus",
+    "date": "1529"
    },
    {
     "artist": "Antonello da Messina",
@@ -588,9 +658,24 @@
     "date": "c. 1475"
    },
    {
+    "artist": "Pietro Perugino",
+    "title": "The Delivery of the Keys",
+    "date": "1481–82"
+   },
+   {
+    "artist": "Leonardo da Vinci",
+    "title": "The Last Supper",
+    "date": "1495–98"
+   },
+   {
     "artist": "Leonardo da Vinci",
     "title": "Mona Lisa",
     "date": "c. 1503–19"
+   },
+   {
+    "artist": "Sandro Botticelli",
+    "title": "Primavera",
+    "date": "c. 1480"
    },
    {
     "artist": "Leonardo da Vinci",
@@ -598,9 +683,34 @@
     "date": "c. 1483–86"
    },
    {
+    "artist": "Jan van Eyck",
+    "title": "The Madonna of Chancellor Rolin",
+    "date": "c. 1435"
+   },
+   {
+    "artist": "Paolo Uccello",
+    "title": "The Battle of San Romano (London panel)",
+    "date": "c. 1438–40"
+   },
+   {
     "artist": "Giorgione",
     "title": "The Tempest",
     "date": "c. 1508"
+   },
+   {
+    "artist": "El Greco",
+    "title": "View of Toledo",
+    "date": "c. 1596–1600"
+   },
+   {
+    "artist": "Masaccio",
+    "title": "The Tribute Money (detail)",
+    "date": "c. 1425"
+   },
+   {
+    "artist": "Albrecht Dürer",
+    "title": "The Great Piece of Turf",
+    "date": "1503"
    },
    {
     "artist": "Sandro Botticelli",
