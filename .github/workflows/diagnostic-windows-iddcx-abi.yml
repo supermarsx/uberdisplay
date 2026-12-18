@@ -1,0 +1,49 @@
+name: Windows IddCx ABI diagnostic
+on:
+  push:
+    branches: [diagnostics/windows-iddcx-abi]
+permissions:
+  contents: read
+jobs:
+  abi:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Acquire version-pinned Microsoft headers
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP wdk-abi
+          $version = '10.0.28000.3231'
+          foreach ($package in @('Microsoft.Windows.SDK.CPP', 'Microsoft.Windows.WDK.x64')) {
+            nuget install $package -Version $version -Source https://api.nuget.org/v3/index.json -OutputDirectory $dest -NonInteractive -DirectDownload
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Compile driver ABI object without linking or installing
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP wdk-abi
+          $vswhere = Join-Path 'C:\Program Files (x86)' 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $headers = Get-ChildItem -LiteralPath $dest -Recurse -File
+          $idd = @($headers | Where-Object { $_.Name -ieq 'iddcx.h' -and $_.Directory.Name -eq '1.10' })
+          $wdf = @($headers | Where-Object { $_.Name -ieq 'wdf.h' -and $_.Directory.Parent.Name -ieq 'umdf' } | Sort-Object { [version]$_.Directory.Name } -Descending)
+          if ($idd.Count -ne 1 -or $wdf.Count -lt 1) { throw 'Expected Microsoft IddCx 1.10 and UMDF headers' }
+          $includeDirs = @($idd[0].Directory.FullName, $wdf[0].Directory.FullName)
+          foreach ($name in @('windows.h', 'wudfwdm.h', 'bugcodes.h', 'windef.h', 'dxgiformat.h')) {
+            $header = $headers | Where-Object Name -ieq $name | Select-Object -First 1
+            if (-not $header) { throw "Required header not found: $name" }
+            $includeDirs += $header.Directory.FullName
+          }
+          $includeDirs = @($includeDirs | Select-Object -Unique)
+          $includeArgs = @($includeDirs | ForEach-Object { "/I$_" })
+          $object = Join-Path $env:RUNNER_TEMP uberdisplay-iddcx-abi.obj
+          & cl.exe /nologo /c /std:c++17 /EHsc /DUNICODE /D_UNICODE @includeArgs "/Fo$object" pc/windows-vdd/monitor_profile.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & dumpbin.exe /headers $object | Select-String 'machine'
+          if (-not (Test-Path -LiteralPath $object)) { throw 'No ABI object produced' }
