@@ -141,7 +141,7 @@ function DeviceIndicator() {
   const { backend, devices, availableDevices, connectedDevices, activeDevice } = useHost();
   const count = connectedDevices.length;
   const overUsb = connectedDevices.filter((device) => device.route === "usb").length;
-  // Tablets on the cable: saved ones that are attached but not connected, and new ones.
+  // Devices on the cable: saved ones that are attached but not connected, and new ones.
   const attached =
     availableDevices.length + devices.filter((device) => device.usb && device.state !== "connected").length;
   const trying = devices.some((device) => device.state === "connecting");
@@ -168,13 +168,13 @@ function DeviceIndicator() {
     text = "Connecting";
   } else if (waiting) {
     tone = "warn";
-    text = "Waiting for a tablet";
+    text = "Waiting for device";
   } else if (failed) {
     tone = "danger";
     text = "Connection error";
   } else if (attached > 0) {
     tone = "warn";
-    text = attached === 1 ? "1 tablet on USB, not connected" : `${attached} tablets on USB, not connected`;
+    text = attached === 1 ? "1 device on USB, not connected" : `${attached} devices on USB, not connected`;
   }
 
   return (

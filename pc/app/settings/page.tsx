@@ -51,16 +51,16 @@ function UsbCard() {
       title="USB"
       subtitle={
         settings
-          ? "Saved on this PC. Tablets on USB are detected by themselves and listed on the Devices view."
+          ? "Saved on this PC. Devices on USB are detected automatically and listed on the Devices view."
           : "Needs the host backend."
       }
     >
       {settings && (
         <div className="form-grid">
           <FieldGroup
-            label="When a tablet is plugged in"
+            label="When a device is plugged in"
             wide
-            hint="A tablet connects once it is unlocked, has allowed USB debugging and has UberDisplay open. Unknown tablets are never trusted silently unless you switch that on."
+            hint="A device connects once it is unlocked, has allowed USB debugging and has UberDisplay open. Devices this PC has not seen before are added and connected only when the second option is on."
           >
             <Check
               label="Connect saved devices that are set to connect automatically"
@@ -69,7 +69,7 @@ function UsbCard() {
               onChange={(checked) => save({ ...settings, autoConnect: checked })}
             />
             <Check
-              label="Also add and connect tablets this PC has not seen before"
+              label="Also add and connect devices this PC has not seen before"
               checked={settings.autoConnectNew}
               disabled={busy}
               onChange={(checked) => save({ ...settings, autoConnectNew: checked })}
@@ -88,7 +88,7 @@ function UsbCard() {
               {modes.map((mode) => (
                 <option key={mode.mode} value={mode.mode} disabled={!mode.available && settings.defaultMode !== mode.mode}>
                   {mode.label}
-                  {mode.available ? "" : " (coming in a later build)"}
+                  {mode.available ? "" : " (not available in this build)"}
                 </option>
               ))}
             </select>
@@ -276,7 +276,7 @@ export default function SettingsPage() {
         <Card
           className="span-5 wide-4"
           title="Defaults"
-          subtitle="Key behaviour. Kept for this window only; the host does not save them yet."
+          subtitle="Input and connection defaults. Kept for this window only; the host does not save them yet."
         >
           <div className="form-grid">
             <Field label="Palm rejection">

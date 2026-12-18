@@ -492,6 +492,8 @@ pub fn parse_app_probe(output: &str) -> AppProbe {
 /// the output has neither a heading nor a socket, which means the tool did not run.
 pub fn parse_listening_ports(output: &str) -> Option<Vec<u16>> {
     let mut seen_table = false;
+    let mut seen_socket = false;
+    let mut denied = false;
     let mut ports = Vec::new();
     for line in output.lines() {
         let line = line.trim();
@@ -499,10 +501,16 @@ pub fn parse_listening_ports(output: &str) -> Option<Vec<u16>> {
             seen_table = true;
             continue;
         }
+        // `ss` on a device that denies it netlink says so and may print no sockets at all.
+        if line.contains("Permission denied") || line.starts_with("Cannot open") {
+            denied = true;
+            continue;
+        }
         if !line.contains("LISTEN") {
             continue;
         }
         seen_table = true;
+        seen_socket = true;
         // The local address is the first column that ends in `:<port>`; the peer column of a
         // listening socket ends in `:*`.
         let port = line.split_whitespace().find_map(|field| {
@@ -515,7 +523,36 @@ pub fn parse_listening_ports(output: &str) -> Option<Vec<u16>> {
             }
         }
     }
+    // A tool that was refused and listed nothing has not answered: unknown, not "no listener".
+    if denied && !seen_socket {
+        return None;
+    }
     seen_table.then_some(ports)
+}
+
+/// Opens the app on the device, the way tapping its launcher icon does. Only ever called for
+/// an explicit request by the user.
+pub fn launch_app(adb: &Path, serial: &str, package: &str) -> Result<(), String> {
+    let output = run_adb_within(
+        adb,
+        &["-s", serial, "shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"],
+        Duration::from_secs(10),
+    )?;
+    parse_launch(&output.stdout, &output.stderr)
+}
+
+/// Reads what `monkey` answered: it prints "Events injected: 1" when the app was started and
+/// "No activities found to run" when the package has no launcher activity or is absent.
+pub fn parse_launch(stdout: &str, stderr: &str) -> Result<(), String> {
+    let all = format!("{stdout}\n{stderr}");
+    if all.contains("Events injected: 1") {
+        return Ok(());
+    }
+    if all.contains("No activities found") {
+        return Err("The app could not be opened: it is not installed on the device.".to_string());
+    }
+    let reason = all.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("adb gave no answer");
+    Err(format!("The app could not be opened: {reason}"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -869,6 +906,16 @@ mod tests {
         assert_eq!(probe.listening_ports, Some(vec![53601, 1445, 40885]));
         assert_eq!(probe.listens_on(1445), Some(true));
         assert_eq!(probe.listens_on(1446), Some(false));
+
+        // `ss` was refused and listed nothing: unknown, not "nothing listens".
+        let refused = "21716\n---ud-probe---\nCannot open netlink socket: Permission denied\n\
+            State       Recv-Q Send-Q Local Address:Port               Peer Address:Port\n";
+        let probe = parse_app_probe(refused);
+        assert_eq!(probe.running, Some(true));
+        assert_eq!(probe.listens_on(1445), None);
+        assert!(parse_launch("Events injected: 1\n## Network stats: elapsed time=20ms\n", "").is_ok());
+        assert!(parse_launch("", "** No activities found to run, monkey aborted.\n").unwrap_err().contains("not installed"));
+        assert!(parse_launch("", "").is_err());
 
         // The app is not running and nothing of interest listens.
         let idle = "---ud-probe---\nState Recv-Q Send-Q Local Address:Port Peer Address:Port\n";

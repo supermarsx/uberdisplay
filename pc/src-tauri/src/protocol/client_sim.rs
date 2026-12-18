@@ -188,6 +188,60 @@ pub fn frame_done_wire_bytes(encoder_id: i32) -> Vec<u8> {
     client_wire_bytes(&packet)
 }
 
+/// The `DeviceInfo` the tablet sends once it has seen the host's `Capabilities`.
+pub fn device_info_wire_bytes(info: &super::device::DeviceInfoPacket) -> Vec<u8> {
+    client_wire_bytes(&super::device::build_device_info_packet(info))
+}
+
+/// The `DisplayCaps` the tablet sends right after its `DeviceInfo`.
+pub fn display_caps_wire_bytes(caps: &super::device::DisplayCapsPacket) -> Vec<u8> {
+    client_wire_bytes(&super::device::build_display_caps_packet(caps))
+}
+
+/// What the tablet sends about itself after the host's `Capabilities` arrived with
+/// `host_flags`: its `DeviceInfo` when the host understands it, followed by its `DisplayCaps`
+/// only when the host set `CAP_FLAG_DISPLAY_CAPS`. An older host gets neither packet it does
+/// not know.
+pub fn identity_wire_bytes(
+    host_flags: u32,
+    info: &super::device::DeviceInfoPacket,
+    caps: &super::device::DisplayCapsPacket,
+) -> Vec<u8> {
+    let mut wire = Vec::new();
+    if host_flags & super::device::CAP_FLAG_DEVICE_INFO != 0 {
+        wire.extend(device_info_wire_bytes(info));
+        if host_flags & super::device::CAP_FLAG_DISPLAY_CAPS != 0 {
+            wire.extend(display_caps_wire_bytes(caps));
+        }
+    }
+    wire
+}
+
+/// A plausible tablet screen for tests and the loopback check: 2560x1600 at 60 Hz now, up to
+/// 120 Hz, HDR10, hardware H.264 and H.265 decoders.
+pub fn sample_display_caps() -> super::device::DisplayCapsPacket {
+    use super::device::{DecoderCaps, DisplayCapsPacket, DisplayModeCaps, DISPLAY_CAPS_VERSION, HDR_HDR10};
+    DisplayCapsPacket {
+        version: DISPLAY_CAPS_VERSION,
+        current_width: 2560,
+        current_height: 1600,
+        current_hz: 60,
+        max_width: 2560,
+        max_height: 1600,
+        max_hz: 120,
+        density_dpi: 274,
+        hdr_mask: HDR_HDR10,
+        codecs: vec![
+            DecoderCaps { codec_id: 1, hardware: true, max_width: 4096, max_height: 2304, max_fps_at_max: 60 },
+            DecoderCaps { codec_id: 2, hardware: true, max_width: 4096, max_height: 2304, max_fps_at_max: 120 },
+        ],
+        modes: vec![
+            DisplayModeCaps { width: 2560, height: 1600, refresh_hz: 120 },
+            DisplayModeCaps { width: 2560, height: 1600, refresh_hz: 60 },
+        ],
+    }
+}
+
 /// The `Capabilities` the tablet sends when a host connects.
 pub fn capabilities_wire_bytes(codec_mask: u32) -> Vec<u8> {
     let mut packet = vec![17u8];
@@ -297,6 +351,51 @@ mod tests {
             sim.feed(&wire),
             vec![SimPacket::Frame { meta: 0, timestamp_100ns: None, data: Vec::new() }]
         );
+    }
+
+    #[test]
+    fn display_caps_follow_device_info_only_for_a_host_that_asked() {
+        use crate::protocol::device::{
+            DeviceInfoPacket, CAP_FLAG_DEVICE_INFO, CAP_FLAG_DISPLAY_CAPS, HOST_CAP_FLAGS,
+        };
+        let info = DeviceInfoPacket {
+            version: 1,
+            device_id: [7; 16],
+            capabilities: 0,
+            screen_width: 2560,
+            screen_height: 1600,
+            refresh_hz: 60,
+            name: "Desk".into(),
+            model: "Tab".into(),
+            app_version: "0.26.1".into(),
+        };
+        let caps = sample_display_caps();
+        // Undoes the stream chunking and length prefixes the way the host's reader does.
+        let packets = |wire: &[u8]| {
+            let mut stream = Vec::new();
+            let mut rest = wire;
+            while rest.len() >= 3 {
+                let len = u16::from_le_bytes([rest[1], rest[2]]) as usize;
+                stream.extend_from_slice(&rest[3..3 + len]);
+                rest = &rest[3 + len..];
+            }
+            let mut parsed = Vec::new();
+            let mut rest = &stream[..];
+            while rest.len() >= 4 {
+                let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+                parsed.push(parse_client_packet(&rest[4..4 + len]).unwrap());
+                rest = &rest[4 + len..];
+            }
+            parsed
+        };
+
+        let both = packets(&identity_wire_bytes(HOST_CAP_FLAGS, &info, &caps));
+        assert_eq!(both, vec![ClientPacket::DeviceInfo(info.clone()), ClientPacket::DisplayCaps(caps.clone())]);
+        // A host without flag bit 2 gets the identity only; one without bit 0 gets nothing.
+        let older = packets(&identity_wire_bytes(CAP_FLAG_DEVICE_INFO, &info, &caps));
+        assert_eq!(older, vec![ClientPacket::DeviceInfo(info.clone())]);
+        assert!(identity_wire_bytes(CAP_FLAG_DISPLAY_CAPS, &info, &caps).is_empty());
+        assert!(identity_wire_bytes(0, &info, &caps).is_empty());
     }
 
     #[test]

@@ -20,7 +20,7 @@ const ToastContext = createContext<PushToast | null>(null);
 const TONE_LABEL: Record<ToastTone, string> = {
   info: "Notice",
   success: "Done",
-  error: "Problem",
+  error: "Error",
 };
 
 /** Holds the toast stack for the whole window. Errors stay longer and are announced at once. */

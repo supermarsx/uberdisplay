@@ -1025,9 +1025,16 @@ fn run_live(
     host_transport::set_active_device(Some(ADHOC_DEVICE_ID));
     let connect_options = ConnectOptions {
         keep_trying: false,
-        permissions: INPUT_OFF,
+        input: uberdisplay_pc::input_config::InputOverrides {
+            enable_input: Some(false),
+            keyboard: Some(false),
+            touch: Some(false),
+            pen: Some(false),
+            ..Default::default()
+        },
         target_display: None,
         sync_enabled: false,
+        sync_mode: uberdisplay_pc::device_store::SyncMode::Shared,
     };
     let baseline = stream_loop::counters();
     if let Err(err) = host_transport::connect_endpoint(ADHOC_DEVICE_ID, endpoint, connect_options) {

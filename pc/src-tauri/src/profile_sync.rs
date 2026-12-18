@@ -84,7 +84,11 @@ impl ProfileStore {
     }
 
     pub fn load(dir: &Path) -> Self {
-        let path = dir.join(PROFILE_FILE);
+        Self::load_file(dir.join(PROFILE_FILE))
+    }
+
+    /// Loads the profile kept in `path`; the store writes back to the same file.
+    pub fn load_file(path: PathBuf) -> Self {
         let profile = fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str::<StoredProfile>(&text).ok())
@@ -525,10 +529,63 @@ pub fn with_store<T>(action: impl FnOnce(&mut ProfileStore) -> T) -> T {
     action(&mut guard)
 }
 
+/// Folder, under the app data folder, of the profiles kept for single devices.
+pub const DEVICE_PROFILE_DIR: &str = "device_profiles";
+
+struct DeviceStores {
+    dir: Option<PathBuf>,
+    stores: std::collections::HashMap<String, ProfileStore>,
+}
+
+static DEVICE_STORES: OnceLock<Mutex<DeviceStores>> = OnceLock::new();
+
+fn device_stores() -> &'static Mutex<DeviceStores> {
+    DEVICE_STORES.get_or_init(|| {
+        Mutex::new(DeviceStores {
+            dir: None,
+            stores: std::collections::HashMap::new(),
+        })
+    })
+}
+
+/// The file a device's own profile is kept in: its registry id, reduced to safe characters.
+pub fn device_profile_path(dir: &Path, device_id: &str) -> PathBuf {
+    let name: String = device_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(64)
+        .collect();
+    dir.join(DEVICE_PROFILE_DIR).join(format!("{name}.json"))
+}
+
+/// Runs `action` on the store a device syncs with: the shared store for `None`, or the store
+/// kept for that device alone (`Some(registry id)`), which is a file of its own and is never
+/// read for, or written from, any other device.
+pub fn with_store_of<T>(device_id: Option<&str>, action: impl FnOnce(&mut ProfileStore) -> T) -> T {
+    let Some(device_id) = device_id else {
+        return with_store(action);
+    };
+    let mut guard = device_stores().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = guard.dir.clone();
+    let store = guard.stores.entry(device_id.to_string()).or_insert_with(|| match &dir {
+        Some(dir) => ProfileStore::load_file(device_profile_path(dir, device_id)),
+        None => ProfileStore::in_memory(),
+    });
+    action(store)
+}
+
+/// The profile kept for one device alone, without its contents.
+pub fn device_summary(device_id: &str) -> Option<ProfileSummary> {
+    with_store_of(Some(device_id), |store| store.summary())
+}
+
 /// Loads the stored profile from the app data folder.
 pub fn init(dir: &Path) {
     let loaded = ProfileStore::load(dir);
     with_store(|store| *store = loaded);
+    let mut guard = device_stores().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.dir = Some(dir.to_path_buf());
+    guard.stores.clear();
 }
 
 pub fn summary() -> Option<ProfileSummary> {
@@ -1016,6 +1073,42 @@ mod tests {
         assert_eq!(store.current().unwrap().blob, r#"{"k":"fast"}"#);
         assert_eq!(slow.blob, r#"{"k":"fast"}"#);
         assert!(!link.stored_new);
+    }
+
+    #[test]
+    fn a_device_kept_separate_has_a_store_of_its_own() {
+        let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("uberdisplay-separate-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut shared = ProfileStore::load(&dir);
+        let mut own = ProfileStore::load_file(device_profile_path(&dir, "dev-b"));
+
+        // Tablet A shares; tablet B is kept separate and holds a newer profile.
+        let mut tablet_a = FakeTablet::new("dev-a", NOW - 9_000, r#"{"layout":"a"}"#);
+        let mut tablet_b = FakeTablet::new("dev-b", NOW - 1_000, r#"{"layout":"b"}"#);
+        Link::new(true).connect(&mut shared, &mut tablet_a);
+        Link::new(true).connect(&mut own, &mut tablet_b);
+
+        // Each store holds its own device's profile: B's newer one did not become the shared
+        // one, and A was not handed B's.
+        assert_eq!(shared.current().unwrap().blob, r#"{"layout":"a"}"#);
+        assert_eq!(own.current().unwrap().blob, r#"{"layout":"b"}"#);
+        assert_eq!(tablet_a.blob, r#"{"layout":"a"}"#);
+        assert_eq!(tablet_b.blob, r#"{"layout":"b"}"#);
+
+        // After a restart both are still there, in files of their own. A separate device that
+        // lost its profile gets its own back, not the shared one.
+        assert!(device_profile_path(&dir, "dev-b").is_file());
+        assert_eq!(ProfileStore::load(&dir).current().unwrap().timestamp_ms, NOW - 9_000);
+        let mut own = ProfileStore::load_file(device_profile_path(&dir, "dev-b"));
+        let mut wiped = FakeTablet::new("dev-b", 0, "");
+        Link::new(true).connect(&mut own, &mut wiped);
+        assert_eq!(wiped.blob, r#"{"layout":"b"}"#);
+
+        // An id with path characters cannot leave the folder.
+        let odd = device_profile_path(&dir, "../..\\evil:id");
+        assert_eq!(odd.parent().unwrap(), dir.join(DEVICE_PROFILE_DIR));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

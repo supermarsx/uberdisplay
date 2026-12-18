@@ -60,7 +60,10 @@ pub const STATUS_OFFLINE: &str = "offline";
 pub const STATUS_NO_PERMISSIONS: &str = "noPermissions";
 pub const STATUS_NOT_READY: &str = "notReady";
 pub const STATUS_APP_NOT_INSTALLED: &str = "appNotInstalled";
-pub const STATUS_APP_NOT_OPEN: &str = "appNotOpen";
+/// The app is installed but its process is not running.
+pub const STATUS_APP_NOT_RUNNING: &str = "appNotRunning";
+/// The app is open but nothing accepts connections on its port.
+pub const STATUS_NOT_LISTENING: &str = "notListening";
 
 /// What the user is told about a device that has not authorized this PC.
 pub const UNAUTHORIZED_MESSAGE: &str = "Unlock the tablet and allow USB debugging for this PC.";
@@ -188,7 +191,7 @@ pub struct UsbDeviceView {
     /// adb's own state: `device`, `unauthorized`, `offline`, `no permissions`, ...
     pub adb_state: String,
     /// `ready`, `checking`, `unauthorized`, `offline`, `noPermissions`, `notReady`,
-    /// `appNotInstalled` or `appNotOpen`.
+    /// `appNotInstalled`, `appNotRunning` or `notListening`.
     pub status: &'static str,
     /// What the user should do, when there is something to do.
     pub message: Option<String>,
@@ -297,16 +300,19 @@ pub fn classify(
             STATUS_APP_NOT_INSTALLED,
             Some("UberDisplay is not installed on this tablet. Install the app, then open it.".to_string()),
         ),
+        // The process is absent: the app is not running at all.
+        (Some(true), Some(false)) if running == Some(false) => (
+            STATUS_APP_NOT_RUNNING,
+            Some("UberDisplay is not running on the device. Open the app on the device.".to_string()),
+        ),
+        // The app is open (or cannot say) and its port has no listener. The check can be
+        // wrong or out of date, so connecting stays possible.
         (Some(true), Some(false)) => (
-            STATUS_APP_NOT_OPEN,
-            Some(if running == Some(true) {
-                format!(
-                    "Open a session screen in UberDisplay on the tablet. The app is running but \
-                     not waiting for a PC on port {device_port}."
-                )
-            } else {
-                "Open UberDisplay on the tablet.".to_string()
-            }),
+            STATUS_NOT_LISTENING,
+            Some(format!(
+                "UberDisplay is open on the device but is not accepting connections on port \
+                 {device_port}. Open Second screen, Keyboard or Macro pad on the device."
+            )),
         ),
         // Listening, or a device that cannot say: connecting will tell.
         (Some(true), _) => (STATUS_READY, None),
@@ -906,12 +912,17 @@ mod tests {
         assert!(message.unwrap().contains("not installed"));
 
         let (status, message) = classify("device", Some(true), Some(false), Some(false), 1445, false);
-        assert_eq!(status, STATUS_APP_NOT_OPEN);
-        assert_eq!(message.as_deref(), Some("Open UberDisplay on the tablet."));
+        assert_eq!(status, STATUS_APP_NOT_RUNNING);
+        assert!(message.unwrap().contains("not running"));
+        // The app is open on its Home screen: it runs, but nothing listens yet.
         let (status, message) = classify("device", Some(true), Some(true), Some(false), 1500, false);
-        assert_eq!(status, STATUS_APP_NOT_OPEN);
+        assert_eq!(status, STATUS_NOT_LISTENING);
         let message = message.unwrap();
-        assert!(message.contains("session screen") && message.contains("1500"), "{message}");
+        assert!(message.contains("is open on the device") && message.contains("port 1500"), "{message}");
+        // Whether the process runs is unknown: still "not listening", never "not running".
+        assert_eq!(classify("device", Some(true), None, Some(false), 1445, false).0, STATUS_NOT_LISTENING);
+        // The port list could not be read: unknown, so the device counts as ready to try.
+        assert_eq!(classify("device", Some(true), Some(true), None, 1445, false), (STATUS_READY, None));
 
         assert_eq!(classify("device", Some(true), Some(true), Some(true), 1445, false), (STATUS_READY, None));
         // A device that cannot say what listens is tried rather than held back.
@@ -961,7 +972,7 @@ mod tests {
         // The port the user set for an unsaved device is the one that is checked.
         assert_eq!(views[3].device_port, 2000);
         assert_eq!(views[3].listening, Some(false));
-        assert_eq!(views[3].status, STATUS_APP_NOT_OPEN);
+        assert_eq!(views[3].status, STATUS_NOT_LISTENING);
     }
 
     #[test]

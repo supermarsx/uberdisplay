@@ -95,9 +95,9 @@ export default function DisplayPage() {
       setForm(saved);
       setDirty(false);
       refreshStatus();
-      toast("Preferences saved.", "success");
+      toast("Stream defaults saved.", "success");
     } catch (err) {
-      toast("Unable to save preferences.", "error");
+      toast("Unable to save stream defaults.", "error");
       console.error(err);
     }
   };
@@ -108,9 +108,9 @@ export default function DisplayPage() {
       setForm(saved);
       setDirty(false);
       refreshStatus();
-      toast("Preferences reset.", "success");
+      toast("Stream defaults reset.", "success");
     } catch (err) {
-      toast("Unable to reset preferences.", "error");
+      toast("Unable to reset stream defaults.", "error");
       console.error(err);
     }
   };
@@ -183,7 +183,7 @@ export default function DisplayPage() {
     <>
       <PageHeader
         eyebrow="Display & codec"
-        title="Tune the stream"
+        title="Stream and display settings"
         lede="Codec and quality defaults for all devices, and the display a session captures. A device can override any of them in its own settings on the Devices view."
       >
         <button className="button" type="button" onClick={handleReset}>
@@ -203,7 +203,7 @@ export default function DisplayPage() {
           <form id="stream-defaults" className="form-grid" onSubmit={handleSave}>
             <Field
               label="Video encoder (codec)"
-              hint="The codec the host prefers. If the tablet or this PC cannot do it, the best one both support is used."
+              hint="The codec the host prefers. If the device or this PC does not support it, the best codec both support is used."
             >
               <select className="input" value={form.codec} onChange={(event) => edit({ codec: event.target.value })}>
                 {codecOptions.map((codec) => (
@@ -266,7 +266,7 @@ export default function DisplayPage() {
             <div className="form-grid">
               <Field label="Target display" wide>
                 <select className="input" value={displayTarget} onChange={(event) => setDisplayTarget(event.target.value)}>
-                  <option value="auto">Auto (Primary)</option>
+                  <option value="auto">Auto (primary display)</option>
                   {displays.map((display) => (
                     <option key={display.id} value={display.id}>
                       {display.name || display.id} ({display.width}x{display.height}@{display.refreshHz}Hz)
@@ -313,7 +313,7 @@ export default function DisplayPage() {
               </button>
             </div>
             {displaysLoading ? (
-              <Loading>Looking for virtual displays</Loading>
+              <Loading>Loading virtual displays</Loading>
             ) : virtualDisplays.length === 0 ? (
               <EmptyState title="No virtual displays detected">Install the driver and create a display.</EmptyState>
             ) : (
@@ -387,7 +387,7 @@ export default function DisplayPage() {
                 Apply Linux config
               </button>
             </div>
-            <p className="note">Linux-only: restarts Xvfb instances if already running.</p>
+            <p className="note">Linux only. Applying restarts any running Xvfb instances.</p>
           </Card>
         )}
       </div>

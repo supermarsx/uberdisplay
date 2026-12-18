@@ -9,14 +9,16 @@ use serde::Serialize;
 
 use crate::adb_bridge;
 use crate::app_state::{HostSettings, InputPermissions, SessionLifecycle, SessionStats};
+use crate::codec;
 use crate::device_store::{
-    self, now_ms, sanitize_name, DeviceRecord, RoutePreference, StreamOverrides, DEFAULT_PORT,
-    TRANSPORT_TCP, TRANSPORT_USB,
+    self, now_ms, sanitize_name, DeviceRecord, DisplayModeSetting, RoutePreference,
+    StreamOverrides, SyncMode, DEFAULT_PORT, TRANSPORT_TCP, TRANSPORT_USB,
 };
+use crate::input_config::{self, InputOverrides, InputSettings};
 use crate::host_transport::{self, ConnectOptions, Endpoint, LinkState, LinkStats};
 use crate::profile_sync::{self, SyncStatus};
 use crate::protocol::device::{
-    DeviceInfoPacket, DEVICE_CAP_KEYBOARD, DEVICE_CAP_MACRO_PAD, DEVICE_CAP_PEN,
+    DeviceInfoPacket, DisplayCapsPacket, DEVICE_CAP_KEYBOARD, DEVICE_CAP_MACRO_PAD, DEVICE_CAP_PEN,
     DEVICE_CAP_PROFILE_SYNC, DEVICE_CAP_SET_NAME, DEVICE_CAP_TOUCH, DEVICE_CAP_VIDEO,
 };
 use crate::session_state;
@@ -281,8 +283,189 @@ pub struct DeviceView {
     pub route: Option<Route>,
     pub routes: RoutesView,
     /// This device's own stream settings (`codec`, `quality`, `refreshCapHz`,
-    /// `keyframeInterval`); a field that is null follows the host's stream settings.
+    /// `keyframeInterval`, `width`, `height`, `encoder`); a field that is null follows the
+    /// host's stream settings.
     pub stream_overrides: StreamOverrides,
+    /// This device's own remote input and pen settings; a field that is null follows the
+    /// host defaults.
+    pub input_overrides: InputOverrides,
+    /// The settings this device's input is handled with: its overrides over the defaults.
+    pub input_settings: InputSettings,
+    /// The device's own pen is in range right now (what palm rejection looks at).
+    pub pen_in_range: bool,
+    /// The mode saved for this device's display; null follows what the device reports.
+    pub display_mode: Option<DisplayModeSetting>,
+    /// Names of other saved devices set to the same display. Empty when there is no clash.
+    pub display_conflicts: Vec<String>,
+    /// `shared` or `separate`.
+    pub sync_mode: SyncMode,
+    /// The profile the host keeps for this device alone, when its sync mode is `separate`.
+    pub own_profile: Option<profile_sync::ProfileSummary>,
+    /// What the device reported about its screen and decoders; null for apps that do not.
+    pub display_caps: Option<DisplayCapsPacket>,
+    /// The stream a session of this device would run with now.
+    pub stream_effective: EffectiveStream,
+    /// Where the effective stream settings exceed what the device reports it can do.
+    pub stream_warnings: Vec<String>,
+}
+
+/// The stream a session of a device runs with: its overrides over the host settings, and the
+/// picture size from its stream override, else its saved display mode, else what it reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveStream {
+    pub codec: String,
+    pub quality: u8,
+    pub refresh_cap_hz: u16,
+    pub keyframe_interval: u16,
+    pub width: u16,
+    pub height: u16,
+    /// Where the size comes from: `stream`, `displayMode`, `device` or `default`.
+    pub size_source: &'static str,
+    /// `auto`, `hardware` or `software`.
+    pub encoder: String,
+}
+
+/// Stream size used when neither the user nor the device names one.
+pub const DEFAULT_STREAM_SIZE: (u16, u16) = (2560, 1600);
+
+/// Resolves the stream of a device record against the host settings.
+pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> EffectiveStream {
+    let settings = record.stream.resolve(defaults);
+    let reported = record
+        .display_caps
+        .as_ref()
+        .map(|caps| (caps.current_width, caps.current_height))
+        .filter(|(width, height)| *width > 0 && *height > 0)
+        .or_else(|| {
+            record
+                .screen_width
+                .zip(record.screen_height)
+                .map(|(width, height)| (width.min(u16::MAX as u32) as u16, height.min(u16::MAX as u32) as u16))
+                .filter(|(width, height)| *width > 0 && *height > 0)
+        });
+    let (size, size_source) = if let Some(size) = record.stream.size() {
+        (size, "stream")
+    } else if let Some(mode) = record.display_mode {
+        ((mode.width, mode.height), "displayMode")
+    } else if let Some(size) = reported {
+        (size, "device")
+    } else {
+        (DEFAULT_STREAM_SIZE, "default")
+    };
+    // A display mode with a refresh rate also caps the frame rate.
+    let mode_hz = record.display_mode.map(|mode| mode.refresh_hz).filter(|hz| *hz > 0);
+    EffectiveStream {
+        codec: settings.codec,
+        quality: settings.quality,
+        refresh_cap_hz: mode_hz.map_or(settings.refresh_cap_hz, |hz| hz.min(settings.refresh_cap_hz.max(1))),
+        keyframe_interval: settings.keyframe_interval,
+        width: size.0,
+        height: size.1,
+        size_source,
+        encoder: record.stream.encoder.clone().unwrap_or_else(|| "auto".to_string()),
+    }
+}
+
+/// `effective_stream` for a saved device; `None` when the id is not in the registry.
+pub fn effective_stream_of(device_id: &str, defaults: &HostSettings) -> Option<EffectiveStream> {
+    device_store::get(device_id).map(|record| effective_stream(&record, defaults))
+}
+
+/// Says where a stream asks for more than the device reported it can show or decode. Sizes
+/// are compared in either orientation. An empty list means nothing exceeds the report.
+pub fn stream_warnings(caps: &DisplayCapsPacket, stream: &EffectiveStream) -> Vec<String> {
+    let fits = |width: u16, height: u16, max_width: u16, max_height: u16| {
+        (width <= max_width && height <= max_height) || (width <= max_height && height <= max_width)
+    };
+    let mut warnings = Vec::new();
+    let (width, height, fps) = (stream.width, stream.height, stream.refresh_cap_hz);
+    if caps.max_width > 0 && caps.max_height > 0 && !fits(width, height, caps.max_width, caps.max_height) {
+        warnings.push(format!(
+            "The stream size {width}x{height} is larger than the device's largest display mode, {}x{}. The device scales it down.",
+            caps.max_width, caps.max_height
+        ));
+    }
+    if caps.max_hz > 0 && fps > caps.max_hz {
+        warnings.push(format!(
+            "The frame rate cap of {fps} Hz is above the device's highest refresh rate, {} Hz. Frames above that rate are not shown.",
+            caps.max_hz
+        ));
+    } else if caps.current_hz > 0 && fps > caps.current_hz {
+        warnings.push(format!(
+            "The frame rate cap of {fps} Hz is above the {} Hz the device's display runs at now (it can run at up to {} Hz).",
+            caps.current_hz, caps.max_hz.max(caps.current_hz)
+        ));
+    }
+    let codec_id = codec::codec_id_from_name(&stream.codec);
+    if let (Some(codec_id), false) = (codec_id, caps.codecs.is_empty()) {
+        let name = codec::codec_name(codec_id);
+        let decoders: Vec<_> = caps.codecs.iter().filter(|decoder| decoder.codec_id == codec_id as u8).collect();
+        if decoders.is_empty() {
+            warnings.push(format!(
+                "The device lists no decoder for {name}. Another codec both sides support is used instead."
+            ));
+        } else if !decoders.iter().any(|decoder| fits(width, height, decoder.max_width, decoder.max_height)) {
+            let best = decoders.iter().max_by_key(|decoder| decoder.max_width as u32 * decoder.max_height as u32).unwrap();
+            warnings.push(format!(
+                "The stream size {width}x{height} is larger than the device's {name} decoder takes ({}x{}).",
+                best.max_width, best.max_height
+            ));
+        } else {
+            // A decoder keeps up when the pixels per second stay under what it does at its largest size.
+            let wanted = width as u64 * height as u64 * fps as u64;
+            let rated: Vec<_> = decoders.iter().filter(|decoder| decoder.max_fps_at_max > 0).collect();
+            let enough = rated.is_empty()
+                || rated.iter().any(|decoder| {
+                    fits(width, height, decoder.max_width, decoder.max_height)
+                        && wanted <= decoder.max_width as u64 * decoder.max_height as u64 * decoder.max_fps_at_max as u64
+                });
+            if !enough {
+                let best = rated.iter().max_by_key(|decoder| decoder.max_fps_at_max).unwrap();
+                warnings.push(format!(
+                    "{width}x{height} at {fps} Hz is more than the device's {name} decoder is rated for ({}x{} at {} Hz).",
+                    best.max_width, best.max_height, best.max_fps_at_max
+                ));
+            }
+        }
+    }
+    warnings
+}
+
+/// The host stream settings the views resolve against. The app sets them at startup and on
+/// every change; until then they are the built-in defaults.
+static HOST_STREAM_DEFAULTS: std::sync::Mutex<Option<HostSettings>> = std::sync::Mutex::new(None);
+
+pub fn set_host_stream_defaults(settings: HostSettings) {
+    if let Ok(mut guard) = HOST_STREAM_DEFAULTS.lock() {
+        *guard = Some(settings);
+    }
+    host_transport::notify_changed();
+}
+
+pub fn host_stream_defaults() -> HostSettings {
+    HOST_STREAM_DEFAULTS
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_default()
+}
+
+/// The other saved devices set to the same display as `record`, by name.
+fn display_conflicts(record: &DeviceRecord, all: &[DeviceRecord]) -> Vec<String> {
+    let Some(display) = record.target_display_id.as_deref().filter(|id| !id.trim().is_empty()) else {
+        return Vec::new();
+    };
+    all.iter()
+        .filter(|other| other.id != record.id)
+        .filter(|other| {
+            other
+                .target_display_id
+                .as_deref()
+                .is_some_and(|id| id.trim().eq_ignore_ascii_case(display.trim()))
+        })
+        .map(|other| other.name.clone())
+        .collect()
 }
 
 /// The stream settings a session of `device_id` runs with: the device's overrides over the
@@ -345,15 +528,17 @@ fn view_of(
     let state = link.map_or(LinkState::Offline, |link| link.state);
     let connected = state == LinkState::Connected;
     let is_active = link.is_some_and(|link| link.is_active);
-    let effective = link.map_or_else(
-        || InputPermissions {
-            enable_input: false,
-            touch: false,
-            pen: false,
-            keyboard: false,
-        },
-        |link| link.effective.clone(),
-    );
+    // The device's overrides over the host defaults: what its input is handled with.
+    let input_settings = record.input.resolve(&input_config::defaults());
+    let effective = input_settings.permissions();
+    let display_caps = link
+        .and_then(|link| link.display_caps.clone())
+        .or_else(|| record.display_caps.clone());
+    let stream_effective = effective_stream(record, &host_stream_defaults());
+    let stream_warnings = display_caps
+        .as_ref()
+        .map(|caps| stream_warnings(caps, &stream_effective))
+        .unwrap_or_default();
     let session = session_state::snapshot();
     let streaming = connected && is_active && matches!(session.lifecycle, SessionLifecycle::Streaming);
     let video = match (&session.config, link) {
@@ -395,7 +580,7 @@ fn view_of(
         transport: record.transport.clone(),
         status: status_label(state).to_string(),
         last_seen: last_seen_ms.map(|then| relative_time(then, now)),
-        input_permissions: record.input_permissions.clone(),
+        input_permissions: effective.clone(),
         address: record.address.clone(),
         port: record.port,
         adb_serial: record.adb_serial.clone(),
@@ -462,6 +647,18 @@ fn view_of(
             usb_attached: attached,
         },
         stream_overrides: record.stream.clone(),
+        input_overrides: record.input,
+        input_settings,
+        pen_in_range: link.is_some_and(|link| link.pen_in_range),
+        display_mode: record.display_mode,
+        display_conflicts: Vec::new(),
+        sync_mode: record.sync_mode,
+        own_profile: (record.sync_mode == SyncMode::Separate && !record.id.starts_with(DISCOVERED_ID_PREFIX))
+            .then(|| profile_sync::device_summary(&record.id))
+            .flatten(),
+        display_caps,
+        stream_effective,
+        stream_warnings,
     }
 }
 
@@ -501,6 +698,7 @@ pub fn list_views() -> Vec<DeviceView> {
         .map(|record| {
             let link = links.iter().find(|link| link.id == record.id);
             let mut view = view_of(record, link, host_profile_ms, now);
+            view.display_conflicts = display_conflicts(record, &records);
             view.usb = record
                 .adb_serial
                 .as_deref()
@@ -645,7 +843,7 @@ pub fn add_device(new: NewDevice) -> Result<DeviceRecord, String> {
         record.target_display_id = clean(new.target_display_id.clone());
         record.sync_enabled = new.sync_enabled.unwrap_or(true);
         if let Some(permissions) = new.input_permissions.clone() {
-            record.input_permissions = permissions;
+            record.input = InputOverrides::from_legacy_permissions(&permissions);
         }
         record.usb_mode = usb_mode.flatten().map(|mode| mode.as_str().to_string());
         if let Some(route) = preferred_route {
@@ -836,9 +1034,10 @@ fn prepare_dial(record: &DeviceRecord) -> Result<(Endpoint, ConnectOptions), Str
 fn options_of(record: &DeviceRecord) -> ConnectOptions {
     ConnectOptions {
         keep_trying: record.auto_connect,
-        permissions: record.input_permissions.clone(),
+        input: record.input,
         target_display: record.target_display_id.clone(),
         sync_enabled: record.sync_enabled,
+        sync_mode: record.sync_mode,
     }
 }
 
@@ -926,11 +1125,63 @@ pub fn set_target_display(id: &str, display_id: Option<String>) -> Result<Device
     Ok(record)
 }
 
-/// Sets a device's input permissions. What a permission that is now off still held is
-/// released at once.
+/// Sets a device's own remote input and pen settings. A field that is null follows the host
+/// default again. What a kind that is now off still held is released at once.
+pub fn set_input_overrides(id: &str, overrides: InputOverrides) -> Result<DeviceRecord, String> {
+    let overrides = overrides.cleaned();
+    let record = device_store::update(id, |device| device.input = overrides)?;
+    host_transport::set_device_input(id, record.input);
+    Ok(record)
+}
+
+/// Older form of `set_input_overrides`: the four switches, each set for this device.
 pub fn set_input_permissions(id: &str, permissions: InputPermissions) -> Result<DeviceRecord, String> {
-    let record = device_store::update(id, |device| device.input_permissions = permissions.clone())?;
-    host_transport::set_device_permissions(id, permissions);
+    let current = device_store::get(id).ok_or_else(|| format!("Unknown device {id}"))?;
+    set_input_overrides(
+        id,
+        InputOverrides {
+            enable_input: Some(permissions.enable_input),
+            keyboard: Some(permissions.keyboard),
+            touch: Some(permissions.touch),
+            pen: Some(permissions.pen),
+            ..current.input
+        },
+    )
+}
+
+/// Sets the display a device drives and the mode saved for it. `display_id` is a display id
+/// from `list_displays` or `None` for the session's display; `mode` is the size and refresh
+/// rate, or `None` to follow what the device reports. Two devices may be set to the same
+/// display; the views then list the clash (`displayConflicts`).
+pub fn set_display(
+    id: &str,
+    display_id: Option<String>,
+    mode: Option<DisplayModeSetting>,
+) -> Result<DeviceRecord, String> {
+    let display_id = clean(display_id);
+    let mode = match mode {
+        Some(mode) => Some(mode.cleaned().ok_or_else(|| {
+            format!(
+                "A display mode needs a width and a height of at least {} pixels.",
+                device_store::MIN_SIDE
+            )
+        })?),
+        None => None,
+    };
+    let record = device_store::update(id, |device| {
+        device.target_display_id = display_id.clone();
+        device.display_mode = mode;
+    })?;
+    host_transport::set_device_target_display(id, display_id);
+    host_transport::notify_changed();
+    Ok(record)
+}
+
+/// Sets whether a device shares the common profile (`shared`) or has the host keep its
+/// profile under its own id (`separate`).
+pub fn set_sync_mode(id: &str, mode: SyncMode) -> Result<DeviceRecord, String> {
+    let record = device_store::update(id, |device| device.sync_mode = mode)?;
+    host_transport::set_sync_mode(id, mode);
     Ok(record)
 }
 
@@ -1121,6 +1372,19 @@ pub(crate) fn on_refresh_rate(id: &str, refresh_hz: u16) {
     let _ = device_store::update(id, |device| device.refresh_hz = Some(refresh_hz as u32));
 }
 
+pub(crate) fn on_display_caps(id: &str, caps: &DisplayCapsPacket) {
+    let _ = device_store::update(id, |device| {
+        device.display_caps = Some(caps.clone());
+        if caps.current_width > 0 && caps.current_height > 0 {
+            device.screen_width = Some(caps.current_width as u32);
+            device.screen_height = Some(caps.current_height as u32);
+        }
+        if caps.current_hz > 0 {
+            device.refresh_hz = Some(caps.current_hz as u32);
+        }
+    });
+}
+
 pub(crate) fn on_profile_synced(id: &str, timestamp_ms: u64) {
     let _ = device_store::update(id, |device| device.profile_timestamp_ms = Some(timestamp_ms));
 }
@@ -1249,7 +1513,8 @@ pub(crate) fn on_device_info(id: &str, info: &DeviceInfoPacket) {
     if duplicate.is_some() {
         // The merged record may carry other settings than the link was opened with.
         if let Some(record) = device_store::get(id) {
-            host_transport::set_device_permissions(id, record.input_permissions.clone());
+            host_transport::set_device_input(id, record.input);
+            host_transport::set_sync_mode(id, record.sync_mode);
             host_transport::set_device_target_display(id, record.target_display_id.clone());
             host_transport::set_sync_enabled(id, record.sync_enabled);
             host_transport::set_keep_trying(id, record.auto_connect);
@@ -1458,6 +1723,126 @@ mod tests {
         assert_eq!(json["usbMode"], "adb");
         assert_eq!(json["usbModeSetting"], serde_json::Value::Null);
         assert_eq!(json["usbModeAvailable"], true);
+    }
+
+    fn caps() -> DisplayCapsPacket {
+        crate::protocol::client_sim::sample_display_caps()
+    }
+
+    #[test]
+    fn the_stream_size_comes_from_the_override_then_the_display_mode_then_the_device() {
+        let defaults = HostSettings::default();
+        let mut device = record("Sized");
+        assert_eq!(effective_stream(&device, &defaults).size_source, "default");
+        assert_eq!(
+            (effective_stream(&device, &defaults).width, effective_stream(&device, &defaults).height),
+            DEFAULT_STREAM_SIZE
+        );
+        // What the device reports is the default.
+        device.screen_width = Some(1920);
+        device.screen_height = Some(1200);
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.width, stream.height, stream.size_source), (1920, 1200, "device"));
+        device.display_caps = Some(caps());
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.width, stream.height, stream.size_source), (2560, 1600, "device"));
+        // A display mode saved for the device wins over the report and caps the frame rate.
+        device.display_mode = Some(DisplayModeSetting { width: 1280, height: 800, refresh_hz: 90 });
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.width, stream.height, stream.size_source), (1280, 800, "displayMode"));
+        assert_eq!(stream.refresh_cap_hz, 90);
+        // A stream size and encoder set for the device win over both.
+        device.stream = StreamOverrides {
+            width: Some(1600),
+            height: Some(1000),
+            encoder: Some("software".into()),
+            refresh_cap_hz: Some(60),
+            ..StreamOverrides::default()
+        };
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.width, stream.height, stream.size_source), (1600, 1000, "stream"));
+        assert_eq!(stream.encoder, "software");
+        assert_eq!(stream.refresh_cap_hz, 60);
+        assert_eq!(effective_stream(&record("Plain"), &defaults).encoder, "auto");
+    }
+
+    #[test]
+    fn settings_beyond_what_the_device_reports_are_warned_about() {
+        let defaults = HostSettings { codec: "H.264 High".into(), refresh_cap_hz: 60, ..HostSettings::default() };
+        let mut device = record("Limits");
+        device.display_caps = Some(caps());
+        // The device's own mode at its current rate: nothing to warn about.
+        assert!(stream_warnings(&caps(), &effective_stream(&device, &defaults)).is_empty());
+
+        // Above the current refresh rate but within the maximum: one note, naming both.
+        let fast = HostSettings { refresh_cap_hz: 120, codec: "H.265 HEVC".into(), ..defaults.clone() };
+        let warnings = stream_warnings(&caps(), &effective_stream(&device, &fast));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("60 Hz") && warnings[0].contains("120 Hz"));
+
+        // Above the maximum refresh rate, and more than the H.264 decoder is rated for.
+        let too_fast = HostSettings { refresh_cap_hz: 144, ..defaults.clone() };
+        let warnings = stream_warnings(&caps(), &effective_stream(&device, &too_fast));
+        assert!(warnings.iter().any(|warning| warning.contains("highest refresh rate, 120 Hz")), "{warnings:?}");
+
+        // Larger than the screen and than the decoder takes.
+        device.stream = StreamOverrides { width: Some(7680), height: Some(4320), ..StreamOverrides::default() };
+        let warnings = stream_warnings(&caps(), &effective_stream(&device, &defaults));
+        assert!(warnings.iter().any(|warning| warning.contains("largest display mode, 2560x1600")), "{warnings:?}");
+        assert!(warnings.iter().any(|warning| warning.contains("decoder takes (4096x2304)")), "{warnings:?}");
+
+        // A portrait size that fits the landscape maximum is not a problem.
+        device.stream = StreamOverrides { width: Some(1600), height: Some(2560), ..StreamOverrides::default() };
+        assert!(stream_warnings(&caps(), &effective_stream(&device, &defaults)).is_empty());
+
+        // A codec the device lists no decoder for.
+        device.stream = StreamOverrides { codec: Some("AV1".into()), ..StreamOverrides::default() };
+        let warnings = stream_warnings(&caps(), &effective_stream(&device, &defaults));
+        assert!(warnings.iter().any(|warning| warning.contains("no decoder for AV1")), "{warnings:?}");
+
+        // The view carries the caps and the warnings.
+        let view = view_of(&device, None, None, 0);
+        assert_eq!(view.display_caps, Some(caps()));
+        assert!(view.stream_warnings.iter().any(|warning| warning.contains("no decoder for AV1")));
+    }
+
+    #[test]
+    fn two_devices_set_to_the_same_display_are_reported_to_both() {
+        let mut first = record("Left");
+        let mut second = record("Right");
+        let third = record("Free");
+        first.target_display_id = Some(r"\\.\DISPLAY2".into());
+        second.target_display_id = Some(r"\\.\display2 ".into());
+        let all = vec![first.clone(), second.clone(), third.clone()];
+        assert_eq!(display_conflicts(&first, &all), vec!["Right".to_string()]);
+        assert_eq!(display_conflicts(&second, &all), vec!["Left".to_string()]);
+        // A device on the session's display clashes with nobody.
+        assert!(display_conflicts(&third, &all).is_empty());
+        second.target_display_id = Some(r"\\.\DISPLAY3".into());
+        assert!(display_conflicts(&first, &[first.clone(), second]).is_empty());
+    }
+
+    #[test]
+    fn the_view_shows_a_devices_effective_input_settings() {
+        let mut device = record("Pen tablet");
+        device.input = InputOverrides {
+            pen: Some(true),
+            palm_linger_ms: Some(900),
+            ..InputOverrides::default()
+        };
+        device.sync_mode = SyncMode::Separate;
+        let view = view_of(&device, None, None, 0);
+        // The override wins for this device; what it does not set follows the defaults.
+        assert!(view.input_settings.pen);
+        assert_eq!(view.input_settings.palm_linger_ms, 900);
+        assert_eq!(view.input_settings.keyboard, input_config::defaults().keyboard);
+        assert_eq!(view.input_overrides.pen, Some(true));
+        assert_eq!(view.input_overrides.keyboard, None);
+        assert_eq!(view.sync_mode, SyncMode::Separate);
+        assert_eq!(view.input_permissions.pen, view.input_settings.allows_pen());
+        // Another device with no overrides is not affected.
+        let other = view_of(&record("Other"), None, None, 0);
+        assert_eq!(other.input_settings, input_config::defaults());
     }
 
     #[test]

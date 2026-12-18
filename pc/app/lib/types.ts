@@ -21,6 +21,102 @@ export type LinkStats = {
   lastInputMs?: number | null;
   queueDepth: number;
   reconnects: number;
+  /** `Frame` packets handed to this device's socket. */
+  framesSent?: number;
+  /** Smoothed time from a frame to its acknowledgement, in milliseconds. */
+  ackLatencyMs?: number | null;
+  keyframeRequests?: number;
+  input?: InputCounters;
+};
+
+/** Input packets of one kind: received, injected, and ignored by reason. */
+export type KindCounters = {
+  received: number;
+  applied: number;
+  ignoredNotAllowed: number;
+  ignoredPalm: number;
+  ignoredPenInUse: number;
+  ignoredDryRun: number;
+  failed: number;
+};
+
+export type InputCounters = {
+  keyboard: KindCounters;
+  touch: KindCounters;
+  pen: KindCounters;
+  lastError?: string | null;
+};
+
+export type BarrelMode = "barrel" | "eraser" | "ignore";
+
+/** Remote input and pen settings (`InputSettings` in pc/src-tauri/src/input_config.rs). */
+export type InputSettings = {
+  enableInput: boolean;
+  keyboard: boolean;
+  touch: boolean;
+  pen: boolean;
+  penPressure: boolean;
+  /** Curve exponent, 0.25 to 4; 1 is linear. */
+  penPressureCurve: number;
+  /** Output pressure range in percent. */
+  penPressureMin: number;
+  penPressureMax: number;
+  penTilt: boolean;
+  penEraser: boolean;
+  penBarrel: BarrelMode;
+  palmRejection: boolean;
+  palmLingerMs: number;
+};
+
+/** A device's own input settings: a null or missing field follows the host default. */
+export type InputOverrides = { [K in keyof InputSettings]?: InputSettings[K] | null };
+
+export const fallbackInputSettings: InputSettings = {
+  enableInput: true,
+  keyboard: false,
+  touch: false,
+  pen: false,
+  penPressure: true,
+  penPressureCurve: 1,
+  penPressureMin: 0,
+  penPressureMax: 100,
+  penTilt: true,
+  penEraser: true,
+  penBarrel: "barrel",
+  palmRejection: true,
+  palmLingerMs: 300,
+};
+
+export type DisplayModeSetting = { width: number; height: number; refreshHz: number };
+
+/** What a device reported about its screen and decoders (`DisplayCaps`, packet type 25). */
+export type DisplayCaps = {
+  version: number;
+  currentWidth: number;
+  currentHeight: number;
+  currentHz: number;
+  maxWidth: number;
+  maxHeight: number;
+  maxHz: number;
+  densityDpi: number;
+  /** bit 0 HDR10, bit 1 HLG, bit 2 HDR10+, bit 3 Dolby Vision. */
+  hdrMask: number;
+  codecs: Array<{ codecId: number; hardware: boolean; maxWidth: number; maxHeight: number; maxFpsAtMax: number }>;
+  modes: Array<{ width: number; height: number; refreshHz: number }>;
+};
+
+/** The stream a session of a device would run with now. */
+export type EffectiveStream = {
+  codec: string;
+  quality: number;
+  refreshCapHz: number;
+  keyframeInterval: number;
+  width: number;
+  height: number;
+  /** `stream`, `displayMode`, `device` or `default`. */
+  sizeSource: string;
+  /** `auto`, `hardware` or `software`. */
+  encoder: string;
 };
 
 /** One row of the device list (`DeviceView` in pc/src-tauri/src/devices.rs). */
@@ -77,7 +173,7 @@ export type DeviceView = {
     hostTimestampMs?: number | null;
     upToDate: boolean;
   };
-  /** An attached tablet that is not saved yet. Its id is `usb:<serial>`. */
+  /** An attached device that is not saved yet. Its id is `usb:<serial>`. */
   discovered?: boolean;
   /** The cable: what USB detection sees for this device. Null when it is not attached. */
   usb?: UsbPresence | null;
@@ -93,6 +189,22 @@ export type DeviceView = {
   routes?: { usb: boolean; wifi: boolean; usbAttached?: boolean | null };
   /** This device's own stream settings; a null field follows the host settings. */
   streamOverrides?: StreamOverrides;
+  /** This device's own input and pen settings; a null field follows the host defaults. */
+  inputOverrides?: InputOverrides;
+  /** The settings this device's input is handled with: its overrides over the defaults. */
+  inputSettings?: InputSettings;
+  penInRange?: boolean;
+  /** The mode saved for this device's display; null follows what the device reports. */
+  displayMode?: DisplayModeSetting | null;
+  /** Names of other saved devices set to the same display. */
+  displayConflicts?: string[];
+  syncMode?: "shared" | "separate";
+  /** The profile the host keeps for this device alone (sync mode `separate`). */
+  ownProfile?: ProfileSummary | null;
+  displayCaps?: DisplayCaps | null;
+  streamEffective?: EffectiveStream;
+  /** Where the effective stream settings exceed what the device reports. */
+  streamWarnings?: string[];
 };
 
 /** `set_device_stream_overrides`: each field a value, or null to follow the host settings. */
@@ -101,6 +213,11 @@ export type StreamOverrides = {
   quality?: number | null;
   refreshCapHz?: number | null;
   keyframeInterval?: number | null;
+  /** Stream size; both set or neither. */
+  width?: number | null;
+  height?: number | null;
+  /** `hardware` or `software`; null is automatic. */
+  encoder?: string | null;
 };
 
 export type UsbMode = "adb" | "accessory";
@@ -113,7 +230,7 @@ export type UsbPresence = {
   product?: string | null;
   /** adb's own state: device, unauthorized, offline, no permissions, ... */
   adbState: string;
-  /** ready, checking, unauthorized, offline, noPermissions, notReady, appNotInstalled or appNotOpen. */
+  /** ready, checking, unauthorized, offline, noPermissions, notReady, appNotInstalled, appNotRunning or notListening. */
   status: string;
   /** What to do, when there is something to do. */
   message?: string | null;
@@ -129,7 +246,7 @@ export type UsbPresence = {
 export type UsbSettings = {
   /** Connect saved auto-connect devices when they are plugged in. */
   autoConnect: boolean;
-  /** Also save and connect tablets this host has never seen. */
+  /** Also save and connect devices this host has never seen. */
   autoConnectNew: boolean;
   defaultMode: UsbMode;
 };
@@ -156,8 +273,8 @@ export type AvailableDevices = {
 };
 
 export const fallbackUsbModes: UsbModeInfo[] = [
-  { mode: "adb", label: "USB debugging bridge", available: true, note: "Needs USB debugging on the tablet and adb on this PC." },
-  { mode: "accessory", label: "Direct USB accessory", available: false, note: "Coming in a later build." },
+  { mode: "adb", label: "USB debugging bridge", available: true, note: "Needs USB debugging on the device and adb on this PC." },
+  { mode: "accessory", label: "Direct USB accessory", available: false, note: "Not available in this build." },
 ];
 
 /** What the status snapshot carries per device: the first fields of `DeviceView`. */
@@ -212,11 +329,17 @@ export type SessionStats = {
   dxgiLastBytes: number;
   capturePath: string;
   captureScale: string;
+  targetFps?: number;
+  encoder?: string;
+  keyframesSent?: number;
+  captureMs?: number;
+  encodeMs?: number;
 };
 
 export type InputStatus = {
   connected: boolean;
-  settings: InputPermissions;
+  /** The host defaults. */
+  settings: InputSettings;
   effective: InputPermissions;
   keysInjected: number;
   pointerFrames: number;

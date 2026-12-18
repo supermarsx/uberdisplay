@@ -1,4 +1,4 @@
-//! Device identity and profile sync packets (data types 18..=24).
+//! Device identity, profile sync and display capability packets (data types 18..=25).
 //!
 //! These are additions to the base protocol. A peer that does not know them ignores them: both
 //! sides drop packets with an unknown data type, and support is advertised in the `flags` of
@@ -15,13 +15,26 @@ pub const TYPE_PROFILE_CHUNK: u8 = 21;
 pub const TYPE_PROFILE_PUSH: u8 = 22;
 pub const TYPE_PROFILE_ACK: u8 = 23;
 pub const TYPE_PROFILE_REQUEST: u8 = 24;
+pub const TYPE_DISPLAY_CAPS: u8 = 25;
 
 /// `Capabilities.flags`: the sender understands `DeviceInfo` and `SetName`.
 pub const CAP_FLAG_DEVICE_INFO: u32 = 1 << 0;
 /// `Capabilities.flags`: the sender understands the profile sync packets.
 pub const CAP_FLAG_PROFILE_SYNC: u32 = 1 << 1;
+/// `Capabilities.flags`: the sender understands `DisplayCaps`. A device sends that packet
+/// right after its `DeviceInfo`, and only to a host that set this flag.
+pub const CAP_FLAG_DISPLAY_CAPS: u32 = 1 << 2;
 /// The flags this host advertises.
-pub const HOST_CAP_FLAGS: u32 = CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC;
+pub const HOST_CAP_FLAGS: u32 = CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS;
+
+pub const DISPLAY_CAPS_VERSION: u8 = 1;
+/// Most display modes a `DisplayCaps` may list.
+pub const MAX_DISPLAY_MODES: usize = 32;
+/// `DisplayCaps.hdr_mask` bits.
+pub const HDR_HDR10: u8 = 1 << 0;
+pub const HDR_HLG: u8 = 1 << 1;
+pub const HDR_HDR10_PLUS: u8 = 1 << 2;
+pub const HDR_DOLBY_VISION: u8 = 1 << 3;
 
 /// `DeviceInfo.capabilities` bits.
 pub const DEVICE_CAP_SET_NAME: u32 = 1 << 0;
@@ -66,6 +79,65 @@ impl DeviceInfoPacket {
     /// The device id as 32 lowercase hex digits.
     pub fn device_uid(&self) -> String {
         self.device_id.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+}
+
+/// What one of the device's video decoders can take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecoderCaps {
+    /// Codec id as in `Configure` (1 H.264, 2 H.265, 3 AV1, ...).
+    pub codec_id: u8,
+    /// The decoder is a hardware one.
+    pub hardware: bool,
+    pub max_width: u16,
+    pub max_height: u16,
+    /// Frame rate the decoder reaches at its largest size; 0 when unknown.
+    pub max_fps_at_max: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayModeCaps {
+    pub width: u16,
+    pub height: u16,
+    pub refresh_hz: u16,
+}
+
+/// What a device's screen and decoders can do (Client -> Host, data type 25). Sent right
+/// after `DeviceInfo`, only to a host whose `Capabilities.flags` has `CAP_FLAG_DISPLAY_CAPS`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayCapsPacket {
+    pub version: u8,
+    /// The mode the screen runs in now.
+    pub current_width: u16,
+    pub current_height: u16,
+    pub current_hz: u16,
+    /// The largest mode the screen can run in.
+    pub max_width: u16,
+    pub max_height: u16,
+    pub max_hz: u16,
+    pub density_dpi: u16,
+    /// `HDR_*` bits.
+    pub hdr_mask: u8,
+    pub codecs: Vec<DecoderCaps>,
+    pub modes: Vec<DisplayModeCaps>,
+}
+
+impl DisplayCapsPacket {
+    /// The names of the HDR formats in `hdr_mask`, in bit order.
+    pub fn hdr_names(&self) -> Vec<&'static str> {
+        [
+            (HDR_HDR10, "HDR10"),
+            (HDR_HLG, "HLG"),
+            (HDR_HDR10_PLUS, "HDR10+"),
+            (HDR_DOLBY_VISION, "Dolby Vision"),
+        ]
+        .into_iter()
+        .filter(|(bit, _)| self.hdr_mask & bit != 0)
+        .map(|(_, name)| name)
+        .collect()
     }
 }
 
@@ -214,6 +286,93 @@ pub fn parse_device_info(payload: &[u8]) -> Result<DeviceInfoPacket, PacketError
         name: cursor.string()?,
         model: cursor.string()?,
         app_version: cursor.string()?,
+    })
+}
+
+pub fn build_display_caps_packet(packet: &DisplayCapsPacket) -> Vec<u8> {
+    let codecs = &packet.codecs[..packet.codecs.len().min(u8::MAX as usize)];
+    let modes = &packet.modes[..packet.modes.len().min(MAX_DISPLAY_MODES)];
+    let mut buffer = Vec::with_capacity(19 + codecs.len() * 8 + modes.len() * 6);
+    buffer.push(TYPE_DISPLAY_CAPS);
+    buffer.push(packet.version);
+    for value in [
+        packet.current_width,
+        packet.current_height,
+        packet.current_hz,
+        packet.max_width,
+        packet.max_height,
+        packet.max_hz,
+        packet.density_dpi,
+    ] {
+        buffer.extend_from_slice(&value.to_le_bytes());
+    }
+    buffer.push(packet.hdr_mask);
+    buffer.push(codecs.len() as u8);
+    for codec in codecs {
+        buffer.push(codec.codec_id);
+        buffer.push(codec.hardware as u8);
+        buffer.extend_from_slice(&codec.max_width.to_le_bytes());
+        buffer.extend_from_slice(&codec.max_height.to_le_bytes());
+        buffer.extend_from_slice(&codec.max_fps_at_max.to_le_bytes());
+    }
+    buffer.push(modes.len() as u8);
+    for mode in modes {
+        buffer.extend_from_slice(&mode.width.to_le_bytes());
+        buffer.extend_from_slice(&mode.height.to_le_bytes());
+        buffer.extend_from_slice(&mode.refresh_hz.to_le_bytes());
+    }
+    buffer
+}
+
+/// Parses a `DisplayCaps` payload (without the data type byte). A higher version is read by
+/// its version 1 fields; bytes after them are ignored. A mode count above the limit of 32 is
+/// read up to the limit.
+pub fn parse_display_caps(payload: &[u8]) -> Result<DisplayCapsPacket, PacketError> {
+    let mut cursor = Cursor { bytes: payload };
+    let version = cursor.u8()?;
+    let current_width = cursor.u16()?;
+    let current_height = cursor.u16()?;
+    let current_hz = cursor.u16()?;
+    let max_width = cursor.u16()?;
+    let max_height = cursor.u16()?;
+    let max_hz = cursor.u16()?;
+    let density_dpi = cursor.u16()?;
+    let hdr_mask = cursor.u8()?;
+    let codec_count = cursor.u8()? as usize;
+    let mut codecs = Vec::with_capacity(codec_count);
+    for _ in 0..codec_count {
+        codecs.push(DecoderCaps {
+            codec_id: cursor.u8()?,
+            hardware: cursor.u8()? != 0,
+            max_width: cursor.u16()?,
+            max_height: cursor.u16()?,
+            max_fps_at_max: cursor.u16()?,
+        });
+    }
+    let mode_count = cursor.u8()? as usize;
+    let mut modes = Vec::with_capacity(mode_count.min(MAX_DISPLAY_MODES));
+    for index in 0..mode_count {
+        let mode = DisplayModeCaps {
+            width: cursor.u16()?,
+            height: cursor.u16()?,
+            refresh_hz: cursor.u16()?,
+        };
+        if index < MAX_DISPLAY_MODES {
+            modes.push(mode);
+        }
+    }
+    Ok(DisplayCapsPacket {
+        version,
+        current_width,
+        current_height,
+        current_hz,
+        max_width,
+        max_height,
+        max_hz,
+        density_dpi,
+        hdr_mask,
+        codecs,
+        modes,
     })
 }
 
@@ -376,6 +535,105 @@ mod tests {
         let bytes = build_device_info_packet(&sample_info());
         assert!(parse_client_packet(&bytes[..20]).is_err());
         assert!(parse_client_packet(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    fn sample_caps() -> DisplayCapsPacket {
+        DisplayCapsPacket {
+            version: DISPLAY_CAPS_VERSION,
+            current_width: 2560,
+            current_height: 1600,
+            current_hz: 60,
+            max_width: 2960,
+            max_height: 1848,
+            max_hz: 120,
+            density_dpi: 274,
+            hdr_mask: HDR_HDR10 | HDR_HDR10_PLUS,
+            codecs: vec![
+                DecoderCaps { codec_id: 1, hardware: true, max_width: 4096, max_height: 2304, max_fps_at_max: 60 },
+                DecoderCaps { codec_id: 2, hardware: true, max_width: 8192, max_height: 4320, max_fps_at_max: 30 },
+            ],
+            modes: vec![
+                DisplayModeCaps { width: 2960, height: 1848, refresh_hz: 120 },
+                DisplayModeCaps { width: 2960, height: 1848, refresh_hz: 60 },
+            ],
+        }
+    }
+
+    #[test]
+    fn display_caps_has_the_documented_layout() {
+        let bytes = build_display_caps_packet(&sample_caps());
+        assert_eq!(bytes[0], 25);
+        assert_eq!(bytes[1], 1);
+        let u16_at = |offset: usize| u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
+        assert_eq!((u16_at(2), u16_at(4), u16_at(6)), (2560, 1600, 60));
+        assert_eq!((u16_at(8), u16_at(10), u16_at(12)), (2960, 1848, 120));
+        assert_eq!(u16_at(14), 274);
+        assert_eq!(bytes[16], 0b0101);
+        assert_eq!(bytes[17], 2);
+        // First codec entry: id, hardware, maxW, maxH, maxFpsAtMax.
+        assert_eq!(&bytes[18..20], &[1, 1]);
+        assert_eq!((u16_at(20), u16_at(22), u16_at(24)), (4096, 2304, 60));
+        assert_eq!(bytes[34], 2, "mode count follows the two 8-byte codec entries");
+        assert_eq!((u16_at(35), u16_at(37), u16_at(39)), (2960, 1848, 120));
+        assert_eq!(bytes.len(), 35 + 12);
+    }
+
+    #[test]
+    fn display_caps_round_trips_and_tolerates_later_versions_and_trailing_bytes() {
+        let mut bytes = build_display_caps_packet(&sample_caps());
+        match parse_client_packet(&bytes).unwrap() {
+            ClientPacket::DisplayCaps(caps) => {
+                assert_eq!(caps, sample_caps());
+                assert_eq!(caps.hdr_names(), vec!["HDR10", "HDR10+"]);
+            }
+            other => panic!("unexpected packet {other:?}"),
+        }
+        // A later version with more fields at the end reads as its version 1 part.
+        bytes[1] = 7;
+        bytes.extend_from_slice(&[0xAA; 9]);
+        match parse_client_packet(&bytes).unwrap() {
+            ClientPacket::DisplayCaps(caps) => {
+                assert_eq!(caps.version, 7);
+                assert_eq!(caps.modes, sample_caps().modes);
+                assert_eq!(caps.codecs, sample_caps().codecs);
+            }
+            other => panic!("unexpected packet {other:?}"),
+        }
+    }
+
+    #[test]
+    fn display_caps_without_codecs_or_modes_and_truncated_ones() {
+        let empty = DisplayCapsPacket { codecs: Vec::new(), modes: Vec::new(), hdr_mask: 0, ..sample_caps() };
+        let bytes = build_display_caps_packet(&empty);
+        assert_eq!(bytes.len(), 19);
+        assert_eq!(parse_display_caps(&bytes[1..]).unwrap(), empty);
+        assert!(empty.hdr_names().is_empty());
+
+        let bytes = build_display_caps_packet(&sample_caps());
+        for len in [1, 5, 17, 20, 34, bytes.len() - 1] {
+            assert!(parse_client_packet(&bytes[..len]).is_err(), "{len} bytes");
+        }
+    }
+
+    #[test]
+    fn display_caps_reads_at_most_32_modes() {
+        // A sender that ignores the limit: 40 modes on the wire.
+        let mut bytes = build_display_caps_packet(&DisplayCapsPacket { modes: Vec::new(), ..sample_caps() });
+        *bytes.last_mut().unwrap() = 40;
+        for index in 0..40u16 {
+            for value in [1920u16, 1080, 30 + index] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        let caps = parse_display_caps(&bytes[1..]).unwrap();
+        assert_eq!(caps.modes.len(), MAX_DISPLAY_MODES);
+        assert_eq!(caps.modes[31].refresh_hz, 61);
+    }
+
+    #[test]
+    fn the_host_advertises_display_caps_support() {
+        assert_eq!(CAP_FLAG_DISPLAY_CAPS, 0x4);
+        assert_ne!(HOST_CAP_FLAGS & CAP_FLAG_DISPLAY_CAPS, 0);
     }
 
     #[test]

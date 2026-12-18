@@ -79,6 +79,7 @@ Non-capabilities (as implied by the current client source):
    - User opens UberDisplay on device.
    - Host connects to device IP on port `1445` (default).
    - Session starts and video renders.
+   - Optional: with "Announce this device on the network" switched on (Settings → Connection or the setup guide; off by default) the device announces itself on the local network while it listens (see 8.1, "Network discovery").
 
 ### Session UX
 - Fullscreen “mirror” view (separate activity) with immersive UI.
@@ -716,6 +717,26 @@ Client-to-host packets are written into a single send buffer and emitted as:
 Reference maximum outgoing chunk:
 - `packet_len + 4 <= 10_000` (so `packet_len <= 9996`).
 
+### 7.3.1 USB modes on the device and the accessory link
+On the device "USB" is one of three modes (setting `connection_usb_mode`, shown on Home under the Wi‑Fi/USB choice and in Settings → Connection, where it is enabled only while USB is chosen):
+
+- `adb` — **USB debugging bridge.** The host reaches the device's TCP listener through `adb forward`; the connection arrives on loopback. Needs USB debugging.
+- `accessory` — **Direct USB accessory.** The host switches the device into Android Open Accessory mode (manufacturer `UberDisplay`, model `AOAP`; the device's filter names no version) and both sides read and write the accessory's bulk endpoints. No USB debugging and no network. Android delivers the attach to an activity of the app, which is what grants it the accessory; the app also looks for an attached accessory whenever a screen comes to the front.
+- `tether` — **USB tethering.** The cable carries a network link (RNDIS/NCM) and the ordinary TCP transport is used over it. The app cannot switch tethering on; it opens the system screen, detects the tether interface (name `rndis*`, `ncm*` or `usb*`, up, with an IPv4 address) and shows that address and its port for the host to dial. A connection that arrives on that interface is accepted whatever "listen on" says and counts as the PC on the cable for the "one PC only" rule.
+
+The TCP listener runs in all three modes. Only one host is served at a time across transports; the first link wins. A second host on TCP is closed without anything being sent to it; on the accessory link it is answered with a goodbye (below).
+
+**Accessory session start.** The accessory is a byte stream with no connect or disconnect of its own, and it can hold bytes of a host that went away. So every session on it starts with:
+1. Host: ASCII `UDAC`, `u8` version `1`, 16 nonce bytes.
+2. Device: discards everything it reads until it has seen that (at any offset), then answers ASCII `UDAK` followed by the same 16 bytes.
+3. Host: `KELOCUBE_MIRR_###\0`, and from there the handshake and framing of 7.1–7.3, unchanged. A start that is not followed by the hello line within 3 s is dropped and the device looks for the next `UDAC`, also inside the bytes it had read as the hello.
+
+The host should ignore a `UDAK` whose nonce is not its own and repeat `UDAC` when no matching answer comes.
+
+**Accessory heartbeat and goodbye.** _As implemented by the device; to be reconciled with the host crate's `pc/usb-accessory/PROTOCOL.md`, which did not exist when this was written._ A chunk with `stream_id` `0xFF` carries no packet bytes but one control byte: `0x01` heartbeat, `0x02` goodbye; other values are ignored. Each side sends a heartbeat when it has written nothing for 1 s. 5 s without a byte from the host ends the session on the device; so does a goodbye, and so does a chunk header with a `stream_id` other than `0`, `1` or `0xFF` (framing lost, for example a new `UDAC` in the middle of a session). After any of these the device waits for the next `UDAC` on the same link. The device sends a goodbye when it ends a session itself (the user stopped listening, silence, lost framing, or another transport already has a host) and not in answer to the host's.
+
+**Accessory I/O rules (device).** Every read of the accessory asks for 16 KiB, because a shorter read returns the start of a USB transfer and loses the rest. The reading thread is never waited for: a read cannot be interrupted and may not return when the accessory is closed. Writes go through one thread with a bounded queue; a write stuck for 3 s, or a queue that stays full that long, closes the link. No write ends on a multiple of 512 bytes (the last byte is sent as its own transfer), so the host's read never waits for a zero-length packet.
+
 ### 7.4 Data Types
 The client recognizes these `data_type` IDs:
 
@@ -746,8 +767,9 @@ The client recognizes these `data_type` IDs:
 | `ProfilePush` | 22 | Host -> Client | The host sends the stored profile (header; chunks follow). |
 | `ProfileAck` | 23 | Both | Answer to an offer, a push or a request. |
 | `ProfileRequest` | 24 | Host -> Client | "Send me a `ProfileOffer` now." |
+| `DisplayCaps` | 25 | Client -> Host | What the device's screen and video decoders can do: current and maximum mode, mode list, density, HDR, per-codec decoder limits. |
 
-Unknown data types are ignored by both sides. That is what makes 18–24 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
+Unknown data types are ignored by both sides. That is what makes 18–25 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
 
 ### 7.5 Payload formats (as implemented by the client)
 
@@ -917,7 +939,8 @@ Payload (Little Endian):
 - `flags` (`u32`) — feature flags; an older peer sends 0.
   - bit 0 (`0x1`): the sender understands `DeviceInfo` and `SetName`
   - bit 1 (`0x2`): the sender understands profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
-  - The host sets both. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
+  - bit 2 (`0x4`): the sender (host) wants `DisplayCaps`. The client sends `DisplayCaps` only to a host that set this bit; the client does not set it itself.
+  - The host sets both of the first two. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
 - `refreshHz` (`u16`, optional, Client -> Host only) — the device's display refresh rate, appended after `flags`. The host reads it when the payload is at least 10 bytes and the value is not 0, and shows it in the device list.
 - Optional fields may be appended in future versions; a receiver reads the first eight bytes and ignores the rest.
 - The client sends its `Capabilities` as soon as the host connects. The Windows host advertises only codecs it has an encoder for (H.264, and H.265 when a Media Foundation HEVC encoder is installed), waits up to 750 ms for the client's mask and selects only from codecs both sides listed.
@@ -996,6 +1019,31 @@ Which copy is newer (host): the higher `schemaVersion` wins, so a tablet with an
 
 Opt-out is per device and exists on both sides: the host has a sync switch per device (off: offers are answered `SYNC_DISABLED`, nothing is pushed or requested); a device with sync off sends no offer and answers pushes and requests with `SYNC_DISABLED`.
 
+#### `DisplayCaps` (Client -> Host)
+What the device's screen and hardware decoders can do, so the host can offer resolutions and frame rates the device can really show. Sent once per connection, right after `DeviceInfo`, and only when a `Capabilities` from the host has flag bit 2 (`0x4`): as the client sends `DeviceInfo` without waiting for the host, in practice it goes out when the host's first `Capabilities` with that bit arrives, before anything else the client answers it with. An older host never sets the bit and never receives the packet.
+
+All widths and heights are in the device's **natural orientation** (the way the panel is built, whichever way it is held).
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 1 | `version` (`u8`) | `1` |
+| 1 | 2 | `curW` (`u16`) | Width of the mode the display runs in now |
+| 3 | 2 | `curH` (`u16`) | Height of that mode |
+| 5 | 2 | `curHz` (`u16`) | Refresh rate the display runs at now, whole Hz |
+| 7 | 2 | `maxW` (`u16`) | Width of the supported mode with the most pixels |
+| 9 | 2 | `maxH` (`u16`) | Height of that mode |
+| 11 | 2 | `maxHz` (`u16`) | Highest refresh rate of any supported mode (not necessarily at `maxW`×`maxH`) |
+| 13 | 2 | `densityDpi` (`u16`) | Screen density |
+| 15 | 1 | `hdrMask` (`u8`) | bit 0 HDR10, bit 1 HLG, bit 2 HDR10+, bit 3 Dolby Vision |
+| 16 | 1 | `codecCount` (`u8`) | Number of codec entries that follow |
+| 17 | 8 × n | codec entries | `codecId` (`u8`, the ids of `Configure.codecId`: 1 H.264, 2 H.265, 3 AV1, 4 VP9), `hardware` (`u8`, 1 = hardware decoder, 0 = software only), `maxW` (`u16`), `maxH` (`u16`), `maxFpsAtMax` (`u16`, frames per second the decoder supports at `maxW`×`maxH`) |
+| … | 1 | `modeCount` (`u8`) | Number of mode entries that follow, at most 32 |
+| … | 6 × n | mode entries | `w` (`u16`), `h` (`u16`), `hz` (`u16`); largest picture first, fastest first within a size |
+
+Offsets are of the payload, after the `data_type` byte. A codec the device has no decoder for has no entry; per codec the entry describes a hardware decoder when there is one, else the largest software one (`maxH` is the tallest picture at `maxW`). A device with more than 32 modes leaves out the smallest pictures; `maxW`/`maxH`/`maxHz` are computed from all of them. Bytes after the mode entries belong to a later version and are ignored; a packet shorter than its counts say is dropped.
+
+Host side (implemented): the host sets flag bit 2 in every `Capabilities` it sends, accepts `DisplayCaps` with a higher `version` and trailing bytes, reads at most 32 modes, keeps the packet per device (in memory for the link and in the device record, so it is shown while the device is offline) and lists it in `list_devices` rows as `displayCaps`. It uses it to default a device's stream size to the reported current mode and to warn (`streamWarnings`) when the device's effective stream settings exceed the reported maximum mode, refresh rate or decoder limits; sizes are compared in either orientation. It never refuses a stream because of it.
+
 #### `Unlock` (Reserved)
 UberDisplay does not implement the `Unlock` flow.
 
@@ -1003,6 +1051,54 @@ UberDisplay does not implement the `Unlock` flow.
 Payload begins with an error code byte which is mapped to:
 - fatal errors (driver/license/trial/encoder/GPU),
 - warnings (bad resolution / software encoder).
+
+### 7.6 Pairing (QR code shown by the host, scanned by the device)
+The host shows a QR code; the device scans it (or takes the same text pasted or typed) and pairs without further questions. Pairing runs on its own short TCP connection to a **pairing listener** on the host. It is separate from the stream connection of 7.1–7.3, which stays as it is: after pairing the host dials the device's listener as usual.
+
+**QR text.** One URI, fields in any order, unknown fields ignored, a repeated field is an error:
+
+`uberdisplay://pair?v=1&h=<hostId>&n=<name>&a=<addresses>&t=<token>&e=<expiry>`
+
+| Field | Value |
+|---|---|
+| `v` | Pairing version, `1`. Read first; a device that does not know the version stops and says the app needs an update. |
+| `h` | Host id: 32 hex digits. Hosts write lowercase. The HMACs below use the ASCII text exactly as it stands here. |
+| `n` | Host name, UTF-8, percent-encoded (`+` is a plus sign). May be empty. Shown only; the device drops control characters and cuts it to 64 characters. |
+| `a` | Where the pairing listener is: comma-separated `ip:port`, IPv6 in brackets (`[fe80::1]:47111`), in the order to try. IP literals only, no names; at most 8. The value may be percent-encoded as a whole. |
+| `t` | One-time token: 16 random bytes, base64url without padding (22 characters). |
+| `e` | Expiry, unix seconds, decimal. |
+
+The device refuses the code locally, without connecting, when a field is missing or malformed, when the token is not exactly 16 bytes of unpadded base64url, or when `e` is not after its own clock. The whole text is at most 2048 characters.
+
+**Exchange.** The device tries the `a` entries in order and uses the first that accepts a TCP connection. It sends one line of UTF-8 JSON ending in `\n`:
+
+`{"v":1,"deviceId":"<32 hex>","name":"...","model":"...","appVersion":"...","port":<the device's listening port>,"addresses":["<the device's IPs>"],"nonce":"<base64url, 16 random bytes>","proof":"<base64url>"}`
+
+- `proof` = HMAC-SHA256(key = token bytes, message = ASCII `device` ‖ nonce bytes ‖ `deviceId` as ASCII).
+- The token itself is never sent. `name` may be empty; `addresses` may be empty and holds at most 8.
+
+The host answers with one JSON line and closes:
+
+- `{"ok":true,"hostId":"...","hostName":"...","proof":"<base64url>"}` with `proof` = HMAC-SHA256(token, ASCII `host` ‖ nonce bytes ‖ `hostId` as ASCII), or
+- `{"ok":false,"reason":"expired|badProof|used|busy|version"}`.
+
+The device MUST check, before it trusts anything in the reply, that `hostId` equals the QR's `h` and that `proof` is the expected value (compared in constant time). A reply that fails either check is treated as coming from someone else: nothing is stored. Unknown members are ignored by both sides; an unknown `reason` is shown as a plain refusal.
+
+All base64url here is the URL alphabet without padding.
+
+**Result.** On success both sides store, for that peer, `pairKey` = HMAC-SHA256(token, ASCII `pair` ‖ `hostId` as ASCII ‖ `deviceId` as ASCII), in app-private storage. It is meant for authenticated connections later and is **not used on the wire yet**. The device records the host as paired and allowed (it is not asked about again), switches its connection type to Wi‑Fi if it was USB, makes sure its TCP listener is running, and the host dials `port` on one of `addresses` straight away.
+
+**Limits.** 5 s to connect, 5 s for the reply line as a whole; no line longer than 4096 bytes (a longer one ends the exchange); the token is single-use on the host; neither side logs the token, a proof key or `pairKey`.
+
+**Test vectors.** token = bytes `00..0f`, nonce = bytes `10..1f`, deviceId = `00112233445566778899aabbccddeeff`, hostId = `ffeeddccbbaa99887766554433221100`:
+
+| Value | base64url | hex |
+|---|---|---|
+| device `proof` | `feX75dghaaH5691hwXs8fNuRosnZyaSkL3H0XChkW_Y` | `7de5fbe5d82169a1f9ebdd61c17b3c7cdb91a2c9d9c9a4a42f71f45c28645bf6` |
+| host `proof` | `1mU1l8NzLQ4i2SPsZsXmCFUzf5ZUHaasXpmApsEb86s` | `d6653597c3732d0e22d923ec66c5e60855337f96541da6ac5e9980a6c11bf3ab` |
+| `pairKey` | `cV0nyRUyuwNt9zKe8K6wzw-1p2ghOGL0Mk_xSI6YegQ` | `715d27c91532bb036df7329ef0aeb0cf0fb5a768213862f4324ff1488e987a04` |
+
+**Device side (implemented).** Screen "Pair with a PC" (`pairing.PairActivity`), reached from Home, the setup guide's connection step and the PCs screen. It asks for the camera only there, and takes the link as pasted text when there is no camera or no permission. Keys are kept one per host id in a file in the app's no-backup folder, so they are in neither cloud backup nor device transfer.
 
 ---
 
@@ -1088,7 +1184,7 @@ Video: one stream, to the **active** device (the one the user started a session 
 
 **Detection.** While the host runs, one background thread asks adb for the attached devices (`adb devices -l`) about every 2 seconds; calls never overlap and everything else reads the last answer. The adb server is started only when none answers on its port. On Windows the thread is also woken by USB device arrival/removal notifications (`CM_Register_Notification` for the USB device interface class) and then looks every 0.5 s for 8 s, because adb lists a new device a moment after Windows reports it. When adb is not installed the state is `missing` with a plain message and the host looks again after 5, 10, 20, then every 30 seconds; it installs nothing. One failed look keeps the last known devices; two in a row clear them.
 
-Per attached serial the host knows: serial, `model` and `product` from `-l`, adb's state (`device`, `unauthorized`, `offline`, `no permissions`, …), whether it matches a registry device (by adb serial), whether the app is installed (`adb -s <serial> shell pm path com.supermarsx.uberdisplay`; asked once, and again every 10 s while the answer is no), and whether the app is open and listening on its port (one read-only shell call for the app's pid and the device's listening TCP ports, every 4 s while the device is not connected). From these comes one status: `ready`, `checking`, `unauthorized` ("Unlock the tablet and allow USB debugging for this PC."), `offline`, `noPermissions`, `notReady`, `appNotInstalled`, `appNotOpen` ("Open UberDisplay on the tablet." / "Open a session screen …").
+Per attached serial the host knows: serial, `model` and `product` from `-l`, adb's state (`device`, `unauthorized`, `offline`, `no permissions`, …), whether it matches a registry device (by adb serial), whether the app is installed (`adb -s <serial> shell pm path com.supermarsx.uberdisplay`; asked once, and again every 10 s while the answer is no), and whether the app is open and listening on its port (one read-only shell call for the app's pid and the device's listening TCP ports, every 4 s while the device is not connected). From these comes one status: `ready`, `checking`, `unauthorized` ("Unlock the tablet and allow USB debugging for this PC."), `offline`, `noPermissions`, `notReady`, `appNotInstalled`, `appNotRunning` (installed, no app process: "UberDisplay is not running on the device."; the host offers "Open the app on the device", which runs `adb -s <serial> shell monkey -p com.supermarsx.uberdisplay -c android.intent.category.LAUNCHER 1` on an explicit click only) and `notListening` (the app process runs but its port has no listener: "UberDisplay is open on the device but is not accepting connections on port N. Open Second screen, Keyboard or Macro pad on the device."). A port list that cannot be read (for example `ss` refused with "Cannot open netlink socket: Permission denied" and listing nothing) counts as unknown, and the device is then `ready`. Connect stays available in `notListening` and `appNotRunning`: the check can be wrong or out of date, and the dial reports the real outcome.
 
 **Commands and event.**
 - `list_usb_devices` → `{ adb: { state: starting|ok|missing|error|off, message, path }, watching: "polling+notifications"|"polling"|"off", pollIntervalMs, devices: UsbDevice[], settings, modes: [{ mode, label, available, note }], staleForwardsCleared }` with `UsbDevice = { serial, model, product, adbState, status, message, appInstalled, appRunning, listening, devicePort, deviceId, deviceName, connected }`. `refresh_usb_devices` asks for a look now. The older `usb_list_devices` (`[{ serial, state, model }]`) still works and answers from the same data.
@@ -1104,9 +1200,16 @@ Per attached serial the host knows: serial, `model` and `product` from `-l`, adb
 
 **USB modes.** Per device, with a host default: `adb` ("USB debugging bridge", implemented) and `accessory` ("Direct USB accessory", Android Open Accessory, no USB debugging, needs a USB driver on Windows). The accessory transport is **not implemented**: a device set to it fails to connect at once with reason code `usbModeUnavailable` ("not available yet in this build") and is not retried, even with auto-connect. The boundary is the `UsbTransport` trait in `usb_transport.rs` (`open(owner, serial, device_port) -> UsbRoute { local_addr, … }`, `close(owner)`, `route_of(owner)`, `info()`): a transport sets up the cable side and returns a loopback address the connection manager dials like any other.
 
-**Per-device stream settings.** The host's stream settings (`host_settings.json`: codec, quality, frame rate cap, keyframe interval) are the defaults for every device. A device record may carry `stream: { codec?, quality?, refreshCapHz?, keyframeInterval? }`; a field that is absent follows the default. A session that is configured or started for a device uses its effective settings (override, else default). `set_device_stream_overrides(deviceId, overrides)` saves them (null resets a field); `list_devices` rows carry them as `streamOverrides`. Input switches, pen and palm settings, virtual display association and profile sharing are **not** part of this override model yet: input permissions per device still only narrow the host-wide switches.
+**Per-device stream settings.** The host's stream settings (`host_settings.json`: codec, quality, frame rate cap, keyframe interval) are the defaults for every device. A device record may carry `stream: { codec?, quality?, refreshCapHz?, keyframeInterval? }`; a field that is absent follows the default. A session that is configured or started for a device uses its effective settings (override, else default). `set_device_stream_overrides(deviceId, overrides)` saves them (null resets a field); `list_devices` rows carry them as `streamOverrides`. The same record may carry `width` and `height` (both or neither) and `encoder` (`hardware` or `software`; absent is automatic). The stream size of a device is its `stream` size, else the display mode saved for it, else the current mode it reports (`DisplayCaps`, else `DeviceInfo`), else 2560x1600; `stream_to_device(deviceId)` configures and starts a session with it.
 
-**Network discovery (not implemented).** The host does not search the network and never scans address ranges; the Android app does not announce itself. For tablets on Wi‑Fi to appear under "Available devices" the app must register a DNS‑SD service while it listens: type `_uberdisplay._tcp`, port = its listening port, TXT `id` (the 32 hex digit `deviceId` of `DeviceInfo`), `name` (friendly name), `model`, `ver` (app version), `proto` (handshake version, `4`). The host would browse that type, drop entries whose `id` or address/port match a saved device, and offer the rest with Add / Add and connect.
+**Per-device settings (one override model).** Host values are defaults; a device record overrides any of them and a field that is absent or null follows the default. Behaviour always uses the effective value of the device concerned.
+- *Remote input and pen* (`input` in the device record, `input_settings.json` for the defaults): `enableInput` (master), `keyboard`, `touch`, `pen`, `penPressure`, `penPressureCurve` (0.25 to 4), `penPressureMin`/`penPressureMax` (percent), `penTilt`, `penEraser`, `penBarrel` (`barrel`, `eraser`, `ignore`), `palmRejection`, `palmLingerMs` (0 to 5000). The defaults ship with the master switch on and keyboard, touch and pen off, so nothing is injected until the owner turns a kind on. Each packet is handled with the effective settings of the device it came from. Palm rejection: touch from a device is ignored while that device's own pen is in range and for `palmLingerMs` after it leaves; another device's pen has no effect on it. The earlier per-device `inputPermissions` (which could only narrow the host switches) are migrated: a kind that was off becomes an override `false`. Commands: `get_input_settings`, `set_input_settings(settings)` (partial objects allowed), `set_device_input_overrides(deviceId, overrides)`; rows carry `inputOverrides` and the effective `inputSettings`.
+- *Display*: `targetDisplayId` (the display captured for the device and the one its touch and pen map onto; absent is the session's display) and `displayMode { width, height, refreshHz }` (absent follows what the device reports). `set_device_display(deviceId, displayId, mode)`. Two devices may be saved with the same display; rows then name the others in `displayConflicts` and the UI says so. Limits of this build: the virtual display driver is asked for a number of displays only, so the host cannot create one display per device, set a display's mode or read or set the arrangement; the saved mode sets the stream size and caps the frame rate.
+- *Settings sync*: `syncEnabled` (off: no profile exchange) and `syncMode`, `shared` (default; the one shared profile, `profile.json`) or `separate`: the host stores that device's profile in `device_profiles/<record id>.json`, offers and restores only that profile to it, never sends it the shared profile, and never adopts its profile as the shared one or forwards it to other devices. `set_device_sync_mode(deviceId, mode)`.
+
+**Network discovery (announced by the Android app; not implemented on the host).** The host does not search the network and never scans address ranges. For tablets on Wi‑Fi to appear under "Available devices" the app must register a DNS‑SD service while it listens: type `_uberdisplay._tcp`, port = its listening port, TXT `id` (the 32 hex digit `deviceId` of `DeviceInfo`), `name` (friendly name), `model`, `ver` (app version), `proto` (handshake version, `4`). The host would browse that type, drop entries whose `id` or address/port match a saved device, and offer the rest with Add / Add and connect.
+
+The Android app implements the announcing side (`transport/Discovery.kt`, `transport/DiscoveryAdvertiser.kt`, through `NsdManager`; no permission beyond `INTERNET`). It is **off by default**: the setting "Announce this device on the network" (`discovery_enabled`, Settings → Connection and the setup guide; not part of the synced profile) must be switched on, because the announcement carries the device's name and model. While on, the service is registered whenever the TCP listener runs and the chosen connection is Wi‑Fi/Ethernet or USB tethering; it is not registered for USB debugging or direct USB, when nothing listens, or when the device has no network address. The service name is the device name (else the model), cut to 63 bytes of UTF‑8; if the name is taken the system's renamed one (for example `Name (2)`) is used and shown. TXT `name` is the device name, else the model; every TXT entry is cut to 255 bytes. The service is registered again when the name, the port or the device's addresses change, and removed when the listener stops or the setting is switched off.
 
 ### Protocol implications
 - Introduce a **session id / display id** concept in the vNext control plane so the PC can target configuration and stream selection per display/session.

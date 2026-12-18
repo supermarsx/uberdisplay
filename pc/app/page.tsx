@@ -10,18 +10,27 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ConnectionFields, { useUsbDevices } from "./components/ConnectionFields";
+import {
+  DeviceSpecifics,
+  DisplayCapsDetails,
+  DisplaySection,
+  InputSettingsEditor,
+  StreamSizeSettings,
+  SyncModeSetting,
+} from "./components/DeviceSettings";
 import { useToast } from "./components/Toast";
-import { Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Status, type Tone } from "./components/ui";
+import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Status, type Tone } from "./components/ui";
 import { useHost, useLingering } from "./lib/host";
 import { describeError, invoke } from "./lib/tauri";
 import {
   defaultConnectParams,
   fallbackUsbModes,
-  type CodecSelection,
   type ConnectParams,
   type DeviceView,
   type DisplayInfo,
   type HostSettings,
+  fallbackInputSettings,
+  type InputOverrides,
   type InputPermissions,
   type ProfileSummary,
   type StreamOverrides,
@@ -30,12 +39,10 @@ import {
   type UsbStatus,
 } from "./lib/types";
 
-const DEFAULT_STREAM = { width: 2560, height: 1600 };
-
 const STATE: Record<DeviceView["state"], { tone: Tone; label: string }> = {
   connected: { tone: "ok", label: "Connected" },
   connecting: { tone: "busy", label: "Connecting" },
-  waiting: { tone: "warn", label: "Waiting for the tablet" },
+  waiting: { tone: "warn", label: "Waiting for device" },
   offline: { tone: "idle", label: "Offline" },
   error: { tone: "danger", label: "Error" },
 };
@@ -47,11 +54,11 @@ const reasonOf = (device: DeviceView): string | null => {
   }
   switch (device.stateReasonCode) {
     case "rejected":
-      return "The tablet turned this PC away. Approve this PC on the tablet.";
+      return "The device refused this PC. Approve this PC on the device.";
     case "notListening":
-      return "Open a session screen on the tablet.";
+      return "Open a session screen on the device.";
     case "usbModeUnavailable":
-      return "Direct USB accessory mode is not available yet in this build. Set this device's USB mode to USB debugging bridge.";
+      return "Direct USB accessory mode is not available in this build. Set this device's USB mode to USB debugging bridge.";
     default:
       return device.stateReason ?? null;
   }
@@ -77,19 +84,50 @@ const endpointOf = (device: DeviceView): string => {
 /** What USB detection says about a cable, as a tone and a few words. */
 const USB_STATE: Record<string, { tone: Tone; label: string }> = {
   ready: { tone: "ok", label: "Ready" },
-  checking: { tone: "busy", label: "Checking the tablet" },
+  checking: { tone: "busy", label: "Checking the device" },
   unauthorized: { tone: "warn", label: "USB debugging not allowed yet" },
   offline: { tone: "warn", label: "Not answering" },
   noPermissions: { tone: "danger", label: "No USB permission" },
   notReady: { tone: "warn", label: "Not ready" },
   appNotInstalled: { tone: "warn", label: "App not installed" },
-  appNotOpen: { tone: "warn", label: "App not open" },
+  appNotRunning: { tone: "warn", label: "App not running" },
+  notListening: { tone: "warn", label: "Not listening" },
 };
 
 const usbStateOf = (usb: UsbPresence) => USB_STATE[usb.status] ?? { tone: "idle" as Tone, label: usb.status };
 
-/** adb can reach the tablet, so a connect can at least be tried. */
+/** adb can reach the device, so a connect can at least be tried. */
 const usbDialable = (usb: UsbPresence) => usb.adbState === "device";
+
+/** Opens the app on the device over adb. Shown only when the app is installed and not running. */
+function OpenAppButton({ usb }: { usb: UsbPresence }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (usb.status !== "appNotRunning") {
+    return null;
+  }
+  return (
+    <button
+      className="button small"
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await invoke("open_device_app", { serial: usb.serial });
+          toast("Asked the device to open UberDisplay.", "success");
+        } catch (err) {
+          toast(describeError(err, "Unable to open the app on the device."), "error");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy && <Hourglass size={16} gold={false} />}{" "}
+      {busy ? "Opening" : "Open the app on the device"}
+    </button>
+  );
+}
 
 function UsbModeOptions({ modes, current }: { modes: UsbModeInfo[]; current?: string | null }) {
   return (
@@ -98,7 +136,7 @@ function UsbModeOptions({ modes, current }: { modes: UsbModeInfo[]; current?: st
         // A mode this build cannot use is shown, not offered; one that is already saved stays visible.
         <option key={mode.mode} value={mode.mode} disabled={!mode.available && current !== mode.mode}>
           {mode.label}
-          {mode.available ? "" : " (coming in a later build)"}
+          {mode.available ? "" : " (not available in this build)"}
         </option>
       ))}
     </>
@@ -152,7 +190,6 @@ function StreamSettings({
 
   return (
     <div className="stack">
-      <h4 className="subhead">Stream</h4>
       <div className="form-grid">
         <Field
           label="Video encoder (codec)"
@@ -255,7 +292,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
       await invoke("set_usb_device_port", { serial: usb.serial, port: portNumber });
       host.refreshDevices();
     } catch (err) {
-      toast(describeError(err, "Unable to set the tablet port."), "error");
+      toast(describeError(err, "Unable to set the device port."), "error");
     }
   };
 
@@ -273,7 +310,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
       host.setDevices(list ?? []);
       toast(andConnect ? `Added and connected ${device.name}.` : `Added ${device.name}.`, "success");
     } catch (err) {
-      // The tablet is saved even when the first connect fails; the list shows it with the reason.
+      // The device is saved even when the first connect fails; the list shows it with the reason.
       toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error");
       host.refreshDevices();
     } finally {
@@ -294,14 +331,16 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
             <span>{state.label}</span>
           </span>
           {usb.message && <p className="note device-reason">{usb.message}</p>}
+          <OpenAppButton usb={usb} />
           {!modeUsable && (
             <p className="note device-reason">
-              Direct USB accessory mode is not available yet in this build. Connecting needs the USB debugging bridge.
+              Direct USB accessory mode is not available in this build. Connecting needs the USB debugging bridge.
             </p>
           )}
         </div>
         <div className="actions">
           <button className="button small" type="button" disabled={busy !== null || leaving} onClick={() => add(false)}>
+            {busy === "add" && <Hourglass size={16} gold={false} />}{" "}
             {busy === "add" ? "Adding" : "Add"}
           </button>
           <button
@@ -310,13 +349,14 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
             disabled={busy !== null || leaving || !usbDialable(usb) || !modeUsable || !portValid}
             title={
               !usbDialable(usb)
-                ? usb.message ?? "The tablet is not ready over USB yet."
+                ? usb.message ?? "The device is not ready over USB yet."
                 : !modeUsable
                   ? "This USB mode is not available in this build."
                   : undefined
             }
             onClick={() => add(true)}
           >
+            {busy === "connect" && <Hourglass size={16} gold={false} />}{" "}
             {busy === "connect" ? "Connecting" : "Add and connect"}
           </button>
         </div>
@@ -326,7 +366,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
         <div className="disclosure-body">
           <div className="inline-fields">
             <label className="field narrow">
-              <span className="field-label">Tablet port</span>
+              <span className="field-label">Device port</span>
               <input
                 className="input"
                 type="number"
@@ -337,7 +377,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
                 onChange={(event) => setPort(event.target.value)}
                 onBlur={commitPort}
               />
-              <span className="field-hint">1445 unless changed on the tablet.</span>
+              <span className="field-hint">1445 unless changed on the device.</span>
             </label>
             <label className="field">
               <span className="field-label">USB mode</span>
@@ -364,15 +404,15 @@ const inputNames = (permissions: InputPermissions): string[] =>
     : [];
 
 const PROFILE_STATUS: Record<string, string> = {
-  unsupported: "Not supported by this tablet's app",
+  unsupported: "Not supported by this device's app",
   idle: "Not synced yet",
   disabled: "Sync is off for this device",
-  deviceDisabled: "Sync is switched off on the tablet",
-  receiving: "Receiving the tablet's profile",
-  sending: "Sending the profile to the tablet",
-  requested: "Asked the tablet for its profile",
+  deviceDisabled: "Sync is switched off on the device",
+  receiving: "Receiving the device's profile",
+  sending: "Sending the profile to the device",
+  requested: "Asked the device for its profile",
   inSync: "In sync",
-  rejected: "The tablet rejected the profile",
+  rejected: "The device rejected the profile",
 };
 
 const toParams = (device: DeviceView): ConnectParams => ({
@@ -447,10 +487,8 @@ function DeviceCard({
   const streamingHere = connected && device.active.display;
   const state = STATE[device.state] ?? STATE.offline;
   const reason = reasonOf(device);
-  const allowed = inputNames(device.inputPermissions);
   const effective = inputNames(device.effectivePermissions);
   const hostSwitches = inputStatus?.settings;
-  const narrowedByHost = allowed.length > effective.length;
   const syncSupported = device.capabilities.profileSync;
   const canDial = routeOf(device) !== null;
   const cable = device.usb ?? null;
@@ -466,14 +504,10 @@ function DeviceCard({
     }
   };
 
-  const setPermission = (key: keyof InputPermissions) => (checked: boolean) =>
-    run(
-      "permissions",
-      "set_device_input_permissions",
-      { permissions: { ...device.inputPermissions, [key]: checked } },
-      null,
-      "Unable to update this device's input permissions."
-    );
+  const saveInput = (overrides: InputOverrides) =>
+    run("permissions", "set_device_input_overrides", { overrides }, null, "Unable to save this device's input settings.");
+  const inputSettings = device.inputSettings ?? fallbackInputSettings;
+  const inputDefaults = hostSwitches ?? fallbackInputSettings;
 
   const handleEndpointSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -499,20 +533,13 @@ function DeviceCard({
   const handleStreamHere = async () => {
     setBusy("stream");
     try {
-      const list = await invoke<DeviceView[]>("set_active_device", { deviceId: device.id });
-      setDevices(list ?? []);
-      const width = device.screen?.width || DEFAULT_STREAM.width;
-      const height = device.screen?.height || DEFAULT_STREAM.height;
-      const selection = await invoke<CodecSelection>("configure_device_session", {
+      // The host works out the size: this device's stream size, else its saved display mode,
+      // else the size the device reports.
+      const started = await invoke<{ codecName: string; width: number; height: number }>("stream_to_device", {
         deviceId: device.id,
-        width,
-        height,
-        hostWidth: width,
-        hostHeight: height,
-        encoderId: defaultConnectParams.encoderId,
       });
-      await host.startSession();
-      toast(`Streaming to ${device.name} at ${width} × ${height}, ${selection.codecName}.`, "success");
+      host.refreshDevices();
+      toast(`Streaming to ${device.name} at ${started.width} × ${started.height}, ${started.codecName}.`, "success");
     } catch (err) {
       toast(describeError(err, `Unable to start the stream to ${device.name}.`), "error");
       console.error(err);
@@ -599,12 +626,13 @@ function DeviceCard({
           {device.isActive && !streamingHere && <span className="tag">Active device</span>}
           {reason && <p className={`note device-reason${device.state === "error" ? " error" : ""}`}>{reason}</p>}
           {!connected && !reason && cable?.message && <p className="note device-reason">{cable.message}</p>}
+          {!connected && cable && <OpenAppButton usb={cable} />}
           {device.namePendingPush && (
-            <p className="note device-reason">The new name has not reached the tablet yet.</p>
+            <p className="note device-reason">The new name has not reached the device yet.</p>
           )}
           {connected && device.reportsIdentity && !device.capabilities.setName && (
             <p className="note device-reason">
-              Names set here stay on this PC. Update the tablet app to rename the tablet from here.
+              Names set here stay on this PC. Update the device app to rename the device from here.
             </p>
           )}
         </div>
@@ -621,6 +649,7 @@ function DeviceCard({
               }
               onClick={handleStreamHere}
             >
+              {busy === "stream" && <Hourglass size={16} gold={false} />}{" "}
               {busy === "stream" ? "Starting" : "Stream here"}
             </button>
           )}
@@ -661,6 +690,7 @@ function DeviceCard({
                 run("connect", "connect_device", {}, `Connected to ${device.name}.`, `Unable to connect to ${device.name}.`)
               }
             >
+              {busy === "connect" && <Hourglass size={16} gold={false} />}{" "}
               {busy === "connect" ? "Connecting" : "Connect"}
             </button>
           )}
@@ -689,7 +719,7 @@ function DeviceCard({
           {endpointOf(device)}
         </Metric>
         <Metric
-          label="Tablet"
+          label="Device"
           hint={
             device.reportsIdentity
               ? `${device.appVersion ? `App ${device.appVersion}` : "App version not reported"}${
@@ -745,79 +775,11 @@ function DeviceCard({
       <details className="disclosure">
         <summary>Settings for {device.name}</summary>
         <div className="disclosure-body">
-          <div className="form-grid">
-            <FieldGroup
-              label="Input this device may send"
-              wide
-              hint={
-                <>
-                  In effect now: {effective.length > 0 ? effective.join(", ") : "nothing"}.
-                  {narrowedByHost && (
-                    <>
-                      {" "}
-                      {hostSwitches && !hostSwitches.enableInput
-                        ? "The host-wide master switch is off."
-                        : "The host-wide switches allow less than this."}{" "}
-                      Change them on the <Link href="/input">Input</Link> view.
-                    </>
-                  )}
-                </>
-              }
-            >
-              <Check
-                label="Enable input"
-                checked={device.inputPermissions.enableInput}
-                disabled={busy === "permissions"}
-                onChange={setPermission("enableInput")}
-              />
-              <Check
-                label="Keyboard"
-                checked={device.inputPermissions.keyboard}
-                disabled={busy === "permissions"}
-                onChange={setPermission("keyboard")}
-              />
-              <Check
-                label="Touch"
-                checked={device.inputPermissions.touch}
-                disabled={busy === "permissions"}
-                onChange={setPermission("touch")}
-              />
-              <Check
-                label="Pen"
-                checked={device.inputPermissions.pen}
-                disabled={busy === "permissions"}
-                onChange={setPermission("pen")}
-              />
-            </FieldGroup>
+          <DeviceSpecifics device={device} stateLabel={state.label} />
 
-            <Field label="Touch and pen map onto" hint="The display this device's touch and pen land on.">
-              <select
-                className="input"
-                value={device.targetDisplayId ?? ""}
-                disabled={busy === "display"}
-                onChange={(event) =>
-                  run(
-                    "display",
-                    "set_device_target_display",
-                    { displayId: event.target.value || null },
-                    "Target display updated.",
-                    "Unable to set the target display."
-                  )
-                }
-              >
-                <option value="">The session&apos;s display</option>
-                {/* A saved display stays selectable while it is unplugged */}
-                {device.targetDisplayId && !displays.some((display) => display.id === device.targetDisplayId) && (
-                  <option value={device.targetDisplayId}>{device.targetDisplayId} (not detected)</option>
-                )}
-                {displays.map((display) => (
-                  <option key={display.id} value={display.id}>
-                    {display.name || display.id} ({display.width}x{display.height}@{display.refreshHz}Hz)
-                  </option>
-                ))}
-              </select>
-            </Field>
-
+          <section className="settings-section">
+            <h4 className="subhead">Connection</h4>
+            <div className="form-grid">
             <Field
               label="Preferred route"
               hint={
@@ -825,7 +787,7 @@ function DeviceCard({
                   ? "Known by cable and by address. Automatic uses USB while the cable is attached and Wi-Fi when it is not."
                   : device.routes?.usb
                     ? "Known by cable only. Save an address below to add a Wi-Fi route."
-                    : "Known by address only. Plug the tablet in and connect once to add a USB route."
+                    : "Known by address only. Plug the device in and connect once to add a USB route."
               }
             >
               <select
@@ -852,7 +814,7 @@ function DeviceCard({
               label="USB mode"
               hint={
                 device.usbModeAvailable === false
-                  ? "Direct USB accessory is not available yet in this build. Connecting over USB fails until this is set to the USB debugging bridge."
+                  ? "Direct USB accessory is not available in this build. Connecting over USB fails until this is set to the USB debugging bridge."
                   : usbModes.find((mode) => mode.mode === (device.usbMode ?? "adb"))?.note
               }
             >
@@ -875,7 +837,7 @@ function DeviceCard({
               </select>
             </Field>
 
-            <FieldGroup label="Connecting" hint="Connects when the host starts or the tablet is plugged in, and reconnects when the link drops.">
+            <FieldGroup label="Connecting" hint="Connects when the host starts or the device is plugged in, and reconnects when the link drops.">
               <Check
                 label="Connect automatically"
                 checked={device.autoConnect}
@@ -892,63 +854,9 @@ function DeviceCard({
               />
             </FieldGroup>
 
-            <FieldGroup
-              label="Profile sync"
-              hint={
-                !device.reportsIdentity
-                  ? "Whether this tablet can sync is known once it connects with an up-to-date app."
-                  : !syncSupported
-                    ? "Update the tablet app to sync profiles from here."
-                    : `${PROFILE_STATUS[device.profile.status] ?? device.profile.status}${
-                        device.profile.error ? `: ${device.profile.error}` : ""
-                      }.`
-              }
-            >
-              <Check
-                label="Sync profile with this device"
-                checked={device.syncEnabled}
-                disabled={!syncSupported || busy === "sync"}
-                onChange={(checked) =>
-                  run(
-                    "sync",
-                    "set_device_sync_enabled",
-                    { enabled: checked },
-                    checked ? "Profile sync is on for this device." : "Profile sync is off for this device.",
-                    "Unable to change profile sync."
-                  )
-                }
-              />
-              <button
-                className="button small"
-                type="button"
-                disabled={!syncSupported || !connected || !device.syncEnabled || busy === "sync"}
-                title={
-                  !syncSupported
-                    ? "This tablet's app does not support profile sync."
-                    : !connected
-                      ? "Connect the device to sync."
-                      : !device.syncEnabled
-                        ? "Turn sync on first."
-                        : undefined
-                }
-                onClick={() => run("sync", "sync_profile_now", {}, "Profile sync started.", "Unable to sync the profile.")}
-              >
-                Sync now
-              </button>
-            </FieldGroup>
-          </div>
-
-          <StreamSettings
-            device={device}
-            defaults={status.settings}
-            busy={busy === "stream-settings"}
-            save={(next, done) =>
-              run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
-            }
-          />
-
+            </div>
           <form className="stack" onSubmit={handleEndpointSave}>
-            <h4 className="subhead">How to reach it</h4>
+            <h5 className="subhead">Address and port</h5>
             <div className="form-grid">
               <ConnectionFields
                 part="endpoint"
@@ -978,6 +886,140 @@ function DeviceCard({
               )}
             </div>
           </form>
+          </section>
+
+          <section className="settings-section">
+            <h4 className="subhead">Display and virtual display</h4>
+            <DisplaySection
+              device={device}
+              displays={displays}
+              busy={busy === "display"}
+              save={(displayId, mode, done) =>
+                run("display", "set_device_display", { displayId, mode }, done, "Unable to save the display for this device.")
+              }
+            />
+            {device.displayCaps ? (
+              <DisplayCapsDetails caps={device.displayCaps} />
+            ) : (
+              <p className="note">
+                This device has not reported its display modes and decoder limits. App versions that support it send
+                them when the device connects.
+              </p>
+            )}
+          </section>
+
+          <section className="settings-section">
+            <h4 className="subhead">Stream</h4>
+          <StreamSettings
+            device={device}
+            defaults={status.settings}
+            busy={busy === "stream-settings"}
+            save={(next, done) =>
+              run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
+            }
+          />
+            <StreamSizeSettings
+              device={device}
+              busy={busy === "stream-settings"}
+              save={(next, done) =>
+                run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
+              }
+            />
+          </section>
+
+          <section className="settings-section">
+            <h4 className="subhead">Remote input (keyboard, touch)</h4>
+            <InputSettingsEditor
+              part="input"
+              values={inputSettings}
+              defaults={inputDefaults}
+              overrides={device.inputOverrides ?? {}}
+              busy={busy === "permissions"}
+              onChange={saveInput}
+            />
+            <p className="note">
+              Injected from this device now: {effective.length > 0 ? effective.join(", ") : "nothing"}. The defaults for
+              all devices are on the <Link href="/input">Input</Link> view.
+            </p>
+          </section>
+
+          <section className="settings-section">
+            <h4 className="subhead">Pen</h4>
+            <InputSettingsEditor
+              part="pen"
+              values={inputSettings}
+              defaults={inputDefaults}
+              overrides={device.inputOverrides ?? {}}
+              busy={busy === "permissions"}
+              onChange={saveInput}
+            />
+            {connected && (
+              <p className="note">The pen of this device is {device.penInRange ? "in range" : "not in range"}.</p>
+            )}
+          </section>
+
+          <section className="settings-section">
+            <h4 className="subhead">Sync</h4>
+            <div className="form-grid">
+            <FieldGroup
+              label="Settings sync"
+              hint={
+                !device.reportsIdentity
+                  ? "Whether this device can sync is known once it connects with an up-to-date app."
+                  : !syncSupported
+                    ? "Update the device app to sync profiles from here."
+                    : `${PROFILE_STATUS[device.profile.status] ?? device.profile.status}${
+                        device.profile.error ? `: ${device.profile.error}` : ""
+                      }.`
+              }
+            >
+              <Check
+                label="Sync settings with this device"
+                checked={device.syncEnabled}
+                disabled={!syncSupported || busy === "sync"}
+                onChange={(checked) =>
+                  run(
+                    "sync",
+                    "set_device_sync_enabled",
+                    { enabled: checked },
+                    checked ? "Profile sync is on for this device." : "Profile sync is off for this device.",
+                    "Unable to change profile sync."
+                  )
+                }
+              />
+              <button
+                className="button small"
+                type="button"
+                disabled={!syncSupported || !connected || !device.syncEnabled || busy === "sync"}
+                title={
+                  !syncSupported
+                    ? "This device's app does not support profile sync."
+                    : !connected
+                      ? "Connect the device to sync."
+                      : !device.syncEnabled
+                        ? "Turn sync on first."
+                        : undefined
+                }
+                onClick={() => run("sync", "sync_profile_now", {}, "Profile sync started.", "Unable to sync the profile.")}
+              >
+                Sync now
+              </button>
+            </FieldGroup>
+            </div>
+            <SyncModeSetting
+              device={device}
+              busy={busy === "sync"}
+              onChange={(mode) =>
+                run(
+                  "sync",
+                  "set_device_sync_mode",
+                  { mode },
+                  mode === "shared" ? "This device shares its settings with the other devices." : "This device's settings are kept separate.",
+                  "Unable to change how this device's settings are synced."
+                )
+              }
+            />
+          </section>
         </div>
       </details>
     </li>
@@ -1148,7 +1190,7 @@ export default function DevicesPage() {
       <PageHeader
         eyebrow="Devices"
         title="Devices"
-        lede="Every tablet this host knows, how it is reached, and what it is doing right now."
+        lede="Every device this host knows, how it is reached, and what it is doing right now."
       >
         <button className="button quiet" type="button" onClick={handleRefresh}>
           Refresh
@@ -1174,7 +1216,7 @@ export default function DevicesPage() {
             The display streams to one device at a time.
             {streamingTo && others.length > 0
               ? ` ${others.map((device) => device.name).join(", ")} ${others.length === 1 ? "keeps" : "keep"} working as keyboard, macro pad, touch and pen input.`
-              : " Other connected tablets keep working as keyboard, macro pad, touch and pen input."}
+              : " Other connected devices keep working as keyboard, macro pad, touch and pen input."}
             {hostInputOff && (
               <>
                 {" "}
@@ -1192,7 +1234,7 @@ export default function DevicesPage() {
             ? undefined
             : availableDevices.length > 0
               ? `${availableDevices.length} detected and not added yet`
-              : "Detected tablets that are not added yet appear here by themselves"
+              : "Detected devices that are not added yet appear here by themselves"
         }
         actions={
           <button
@@ -1227,26 +1269,26 @@ export default function DevicesPage() {
           </ul>
         ) : (
           <EmptyState
-            title={usbStatus?.adb.state === "starting" ? "Looking for tablets on USB" : "Nothing new detected"}
+            title={usbStatus?.adb.state === "starting" ? "Looking for devices on USB" : "Nothing new detected"}
             actions={
               <button className="button" type="button" onClick={() => setAdding(true)}>
                 Add by address
               </button>
             }
           >
-            Plug a tablet in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here within a
-            few seconds, with Add and Add and connect. Tablets already added are listed under Saved devices, not here.
+            Plug a device in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here within a
+            few seconds, with Add and Add and connect. Devices already added are listed under Saved devices, not here.
           </EmptyState>
         )}
 
         <p className="note">
           {usbStatus
             ? usbStatus.adb.state === "ok"
-              ? `USB: watching for tablets (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
+              ? `USB: watching for devices (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
               : ""
             : "USB detection needs the host backend. "}
           {available?.network.message ??
-            "Tablets on Wi-Fi are not found automatically yet. Add one by the address it shows."}
+            "Devices on Wi-Fi are not found automatically yet. Add one by the address it shows."}
         </p>
       </Card>
 
@@ -1273,7 +1315,7 @@ export default function DevicesPage() {
               </>
             }
           >
-            Open UberDisplay on the tablet, then plug it in and add it from Available devices above, or add it here
+            Open UberDisplay on the device, then plug it in and add it from Available devices above, or add it here
             with the address it shows. Saved devices keep their own name, input permissions and display.
           </EmptyState>
         )}
@@ -1331,7 +1373,7 @@ export default function DevicesPage() {
                   ? `, from ${devices.find((device) => device.id === profile.sourceDeviceId)?.name ?? "a device no longer saved"}`
                   : ""
               }.`
-            : "No synced profile is stored on this PC yet. It arrives from a tablet with profile sync on."}
+            : "No synced profile is stored on this PC yet. It arrives from a device with profile sync on."}
         </p>
         <p className="note">
           Frame rate, codec and quality are under <Link href="/display">Display &amp; codec</Link>. A custom stream size
@@ -1344,7 +1386,7 @@ export default function DevicesPage() {
         <form onSubmit={handleAdd}>
           <div className="sheet-head">
             <h2 id="device-sheet-title">Add a device</h2>
-            <p>The tablet shows its address in the UberDisplay app. A device the host already knows is updated.</p>
+            <p>The device shows its address in the UberDisplay app. A device the host already knows is updated.</p>
           </div>
           <div className="sheet-body">
             <div className="form-grid">

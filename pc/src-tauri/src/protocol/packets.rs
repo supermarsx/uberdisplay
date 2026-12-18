@@ -104,6 +104,7 @@ pub enum ClientPacket {
     ProfileOffer(super::device::ProfileHeader),
     ProfileChunk(super::device::ProfileChunkPacket),
     ProfileAck(super::device::ProfileAckPacket),
+    DisplayCaps(super::device::DisplayCapsPacket),
     Command(CommandPacket),
 }
 
@@ -168,6 +169,7 @@ pub fn parse_client_packet(bytes: &[u8]) -> Result<ClientPacket, PacketError> {
         20 => super::device::parse_profile_header(payload).map(ClientPacket::ProfileOffer),
         21 => super::device::parse_profile_chunk(payload).map(ClientPacket::ProfileChunk),
         23 => super::device::parse_profile_ack(payload).map(ClientPacket::ProfileAck),
+        25 => super::device::parse_display_caps(payload).map(ClientPacket::DisplayCaps),
         16 => parse_command_packet(payload).map(ClientPacket::Command),
         other => Err(PacketError::UnsupportedDataType(*other)),
     }

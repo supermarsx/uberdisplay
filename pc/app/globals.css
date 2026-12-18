@@ -1967,3 +1967,142 @@ dialog.sheet form {
     scroll-behavior: auto !important;
   }
 }
+
+/* Per-device settings: one row per setting, with its reset-to-default control. */
+.setting-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.setting-row .input {
+  width: 9rem;
+}
+
+.setting-row .field-hint {
+  margin: 0;
+}
+
+.settings-section {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+}
+
+.mode-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Diagnostics: the event log and the output of a self-test. */
+.log {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 26rem;
+  overflow: auto;
+}
+
+.log-row {
+  display: grid;
+  grid-template-columns: 7.5rem 6.5rem 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 0.86rem;
+}
+
+.log-time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.log-text code {
+  opacity: 0.6;
+  font-size: 0.8em;
+}
+
+.log-output {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+}
+
+/* ---------- Sand timer: the busy indicator ---------- */
+
+.hourglass {
+  flex: none;
+  vertical-align: -0.2em;
+  overflow: visible;
+}
+
+.hourglass.gold {
+  color: var(--gold);
+}
+
+.hourglass-turn {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  animation: hourglass-turn 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+/* The sand above sinks out of its bulb while the pile below rises. */
+.hourglass-sand-top {
+  animation: hourglass-top 2.4s linear infinite;
+}
+
+.hourglass-sand-bottom {
+  animation: hourglass-bottom 2.4s linear infinite;
+}
+
+.hourglass-stream {
+  animation: hourglass-stream 2.4s linear infinite;
+}
+
+@keyframes hourglass-turn {
+  0%, 72% { transform: rotate(0deg); }
+  100% { transform: rotate(180deg); }
+}
+
+@keyframes hourglass-top {
+  0% { transform: translateY(0); }
+  70%, 100% { transform: translateY(7px); }
+}
+
+@keyframes hourglass-bottom {
+  0% { transform: translateY(7px); }
+  70%, 100% { transform: translateY(0); }
+}
+
+@keyframes hourglass-stream {
+  0%, 2% { opacity: 0; }
+  6%, 66% { opacity: 1; }
+  70%, 100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hourglass-turn,
+  .hourglass-sand-top,
+  .hourglass-sand-bottom,
+  .hourglass-stream {
+    animation: none;
+  }
+
+  /* Standing still, half run. */
+  .hourglass-sand-top { transform: translateY(3.5px); }
+  .hourglass-sand-bottom { transform: translateY(3.5px); }
+  .hourglass-stream { opacity: 0; }
+}

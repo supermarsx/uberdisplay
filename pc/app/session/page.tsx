@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import ConnectionFields, { useUsbDevices } from "../components/ConnectionFields";
 import { useToast } from "../components/Toast";
-import { Card, Metric, Metrics, PageHeader, Status, type Tone } from "../components/ui";
+import { Hourglass, Card, Metric, Metrics, PageHeader, Status, type Tone } from "../components/ui";
 import { titleCase, useHost, useSessionSnapshot } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
 import { defaultConnectParams, type CodecSelection, type ConnectParams, type DeviceView } from "../lib/types";
@@ -84,7 +84,7 @@ export default function SessionPage() {
     try {
       host.setDevices((await invoke<DeviceView[]>("set_active_device", { deviceId: deviceId || null })) ?? []);
       await host.refreshStatus();
-      toast(deviceId ? "Stream target changed." : "No device is the stream target now.", "success");
+      toast(deviceId ? "Stream target changed." : "Stream target cleared.", "success");
     } catch (err) {
       toast(describeError(err, "Unable to change the stream target."), "error");
       console.error(err);
@@ -129,13 +129,13 @@ export default function SessionPage() {
       <div className="grid">
         <Card
           className="span-7 wide-6"
-          title="Now"
+          title="Session status"
           subtitle={
             connected
               ? liveDevice
                 ? streaming
                   ? `Streaming to ${liveDevice.name}`
-                  : `Ready to stream to ${liveDevice.name}`
+                  : `Connected to ${liveDevice.name}, not streaming`
                 : "Connected"
               : "No device connected"
           }
@@ -182,7 +182,7 @@ export default function SessionPage() {
               </select>
               <span className="field-hint">
                 The display streams to one device at a time. Changing this stops a stream to another device; the other
-                tablets stay connected for keyboard, macro pad, touch and pen input.
+                devices stay connected for keyboard, macro pad, touch and pen input.
               </span>
             </label>
           )}
@@ -258,7 +258,8 @@ export default function SessionPage() {
                 type="submit"
                 disabled={connecting || (tcpForm.transport === "wifi" && !tcpForm.host.trim())}
               >
-                {connecting ? "Connecting" : "Connect + configure"}
+                {connecting && <Hourglass size={16} gold={false} />}{" "}
+                {connecting ? "Connecting" : "Connect and configure"}
               </button>
             </div>
           </form>

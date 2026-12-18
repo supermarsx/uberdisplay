@@ -292,7 +292,7 @@ fn main() -> ExitCode {
     };
 
     input_inject::set_injection_enabled(!args.dry_run);
-    session_state::update_input_permissions(InputPermissions {
+    host_transport::apply_input_permissions(InputPermissions {
         enable_input: true,
         touch: true,
         pen: true,

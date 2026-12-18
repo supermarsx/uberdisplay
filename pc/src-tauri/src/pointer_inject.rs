@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::input_config::{BarrelMode, InputSettings};
 use crate::input_inject::{InputSource, LOCAL_SOURCE};
 use crate::protocol::packets::{PenPacket, TouchPoint};
 
@@ -53,6 +54,24 @@ const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(5);
 const TARGET_RECT_TTL: Duration = Duration::from_secs(1);
 /// Largest pen tilt passed on, see `pen_tilt`.
 const MAX_TILT_DEGREES: f64 = 89.0;
+
+/// Settings for callers that do their own permission checks: everything allowed, the pen
+/// passed on as it is, no palm rejection.
+const UNRESTRICTED: InputSettings = InputSettings {
+    enable_input: true,
+    keyboard: true,
+    touch: true,
+    pen: true,
+    pen_pressure: true,
+    pen_pressure_curve: 1.0,
+    pen_pressure_min: 0,
+    pen_pressure_max: 100,
+    pen_tilt: true,
+    pen_eraser: true,
+    pen_barrel: BarrelMode::Barrel,
+    palm_rejection: false,
+    palm_linger_ms: 0,
+};
 
 static INJECTED_FRAMES: AtomicU64 = AtomicU64::new(0);
 static INJECTOR: OnceLock<Mutex<Injector>> = OnceLock::new();
@@ -410,6 +429,28 @@ impl PenSample {
         }
     }
 
+    /// The sample as the device's pen settings want it reported: pressure shaped or fixed,
+    /// tilt dropped, the eraser end and button dropped, the barrel button remapped.
+    pub fn with_settings(mut self, settings: &InputSettings) -> Self {
+        self.pressure = settings.shape_pressure(self.pressure);
+        if !settings.pen_tilt {
+            self.tilt = None;
+        }
+        if !settings.pen_eraser {
+            self.inverted = false;
+            self.eraser_button = false;
+        }
+        match settings.pen_barrel {
+            BarrelMode::Barrel => {}
+            BarrelMode::Eraser => {
+                self.eraser_button |= self.barrel;
+                self.barrel = false;
+            }
+            BarrelMode::Ignore => self.barrel = false,
+        }
+        self
+    }
+
     /// `PEN_FLAG_*` bits for this sample.
     ///
     /// The eraser end reports `INVERTED` while hovering and `INVERTED | ERASER` in contact,
@@ -658,6 +699,94 @@ impl PenOwnership {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Palm rejection
+// ---------------------------------------------------------------------------------------------
+
+/// Remembers, per device, whether its pen is in range and when it last left.
+///
+/// Palm rejection ignores a device's touch while that device's own pen is in range and for a
+/// linger time after it left, because the hand that holds the pen rests on the screen. The
+/// state follows the pen packets the device sends, whether or not its pen is injected, and
+/// each device is judged by its own pen and its own settings only.
+#[derive(Debug, Default)]
+pub struct PalmGuard {
+    pens: HashMap<InputSource, PalmPen>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PalmPen {
+    in_range: bool,
+    left_at: Option<Instant>,
+}
+
+impl PalmGuard {
+    /// Records a pen packet from `source`.
+    pub fn note_pen(&mut self, source: InputSource, in_range: bool, now: Instant) {
+        let pen = self.pens.entry(source).or_insert(PalmPen { in_range: false, left_at: None });
+        if pen.in_range && !in_range {
+            pen.left_at = Some(now);
+        }
+        pen.in_range = in_range;
+    }
+
+    /// Whether touch from `source` is to be ignored at `now`, with that device's settings.
+    pub fn blocks_touch(&self, source: InputSource, settings: &InputSettings, now: Instant) -> bool {
+        if !settings.palm_rejection {
+            return false;
+        }
+        let Some(pen) = self.pens.get(&source) else {
+            return false;
+        };
+        pen.in_range
+            || pen.left_at.is_some_and(|left| {
+                now.saturating_duration_since(left) < Duration::from_millis(settings.palm_linger_ms as u64)
+            })
+    }
+
+    /// Whether the pen of `source` is in range as far as its packets say.
+    pub fn pen_in_range(&self, source: InputSource) -> bool {
+        self.pens.get(&source).is_some_and(|pen| pen.in_range)
+    }
+
+    /// Forgets a device, when it disconnects.
+    pub fn forget(&mut self, source: InputSource) {
+        self.pens.remove(&source);
+    }
+}
+
+/// What became of one input packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Injection {
+    Applied,
+    Ignored(IgnoreReason),
+}
+
+/// Why an input packet was not injected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IgnoreReason {
+    /// Injection is switched off for the whole process (dry run).
+    DryRun,
+    /// That kind of input is not allowed for the device.
+    NotAllowed,
+    /// Touch while the device's pen is in range (palm rejection).
+    PalmRejection,
+    /// Another device's pen is in range and drives the host pen.
+    PenInUse,
+}
+
+impl IgnoreReason {
+    /// The reason code used in diagnostics.
+    pub fn code(self) -> &'static str {
+        match self {
+            IgnoreReason::DryRun => "dryRun",
+            IgnoreReason::NotAllowed => "notAllowed",
+            IgnoreReason::PalmRejection => "palmRejection",
+            IgnoreReason::PenInUse => "penInUse",
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Target display
 // ---------------------------------------------------------------------------------------------
 
@@ -722,6 +851,7 @@ struct Injector {
     touch: TouchTracker,
     pen: PenTracker,
     pen_owner: PenOwnership,
+    palm: PalmGuard,
     /// Sources whose touch or pen permission is off, as `(touch_allowed, pen_allowed)`.
     /// A source that is not listed may inject both.
     permissions: HashMap<InputSource, (bool, bool)>,
@@ -950,8 +1080,33 @@ pub fn inject_touch_from(
     points: &[TouchPoint],
     target_display: Option<&str>,
 ) -> Result<(), String> {
+    inject_touch_with(source, points, target_display, &UNRESTRICTED).map(|_| ())
+}
+
+/// Injects a `Touch` packet from `source` under that device's effective settings: nothing
+/// when touch is not allowed for it, and nothing while its own pen is in range and palm
+/// rejection is on for it (its contacts are lifted then). Says what became of the packet.
+pub fn inject_touch_with(
+    source: InputSource,
+    points: &[TouchPoint],
+    target_display: Option<&str>,
+    settings: &InputSettings,
+) -> Result<Injection, String> {
+    // The permission and palm checks come first, so a dry run reports the same reasons a
+    // real run would and only says "dry run" for a packet that would have been injected.
+    {
+        let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
+        if !settings.allows_touch() || !state.touch_allowed(source) {
+            state.release_touch_of(source);
+            return Ok(Injection::Ignored(IgnoreReason::NotAllowed));
+        }
+        if state.palm.blocks_touch(source, settings, Instant::now()) {
+            state.release_touch_of(source);
+            return Ok(Injection::Ignored(IgnoreReason::PalmRejection));
+        }
+    }
     if !crate::input_inject::injection_enabled() {
-        return Ok(());
+        return Ok(Injection::Ignored(IgnoreReason::DryRun));
     }
     let rect = target_rect_for(target_display);
     let inputs: Vec<TouchInput> = points
@@ -968,14 +1123,18 @@ pub fn inject_touch_from(
         .collect();
 
     let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
-    if !state.touch_allowed(source) {
+    if !settings.allows_touch() || !state.touch_allowed(source) {
         state.release_touch_of(source);
-        return Ok(());
+        return Ok(Injection::Ignored(IgnoreReason::NotAllowed));
+    }
+    if state.palm.blocks_touch(source, settings, Instant::now()) {
+        state.release_touch_of(source);
+        return Ok(Injection::Ignored(IgnoreReason::PalmRejection));
     }
     let frame = state.touch.apply_from(source, &inputs);
     let result = state.send_touch(&frame);
     ensure_refresher(&mut state);
-    result
+    result.map(|()| Injection::Applied)
 }
 
 /// Injects a `Pen` packet. Does nothing in a dry run.
@@ -992,18 +1151,46 @@ pub fn inject_pen_from(
     packet: &PenPacket,
     target_display: Option<&str>,
 ) -> Result<(), String> {
+    inject_pen_with(source, packet, target_display, &UNRESTRICTED).map(|_| ())
+}
+
+/// Injects a `Pen` packet from `source` under that device's effective settings (pressure,
+/// tilt, eraser and barrel handling). The pen's range state is noted for palm rejection
+/// whether or not the pen itself is injected; a pen that enters range lifts the touch
+/// contacts of its own device when palm rejection is on for it.
+pub fn inject_pen_with(
+    source: InputSource,
+    packet: &PenPacket,
+    target_display: Option<&str>,
+    settings: &InputSettings,
+) -> Result<Injection, String> {
+    let in_range = packet.flags & (PEN_WIRE_CONTACT | PEN_WIRE_IN_RANGE) != 0;
     if !crate::input_inject::injection_enabled() {
-        return Ok(());
+        // A dry run keeps the palm state and reports the reason a real run would.
+        let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
+        state.palm.note_pen(source, in_range, Instant::now());
+        return Ok(Injection::Ignored(if !settings.allows_pen() || !state.pen_allowed(source) {
+            IgnoreReason::NotAllowed
+        } else if !state.pen_owner.admits(source) {
+            IgnoreReason::PenInUse
+        } else {
+            IgnoreReason::DryRun
+        }));
     }
-    let sample = PenSample::from_packet(packet, target_rect_for(target_display));
+    let sample = PenSample::from_packet(packet, target_rect_for(target_display)).with_settings(settings);
 
     let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
-    if !state.pen_allowed(source) {
+    let now = Instant::now();
+    state.palm.note_pen(source, in_range, now);
+    if state.palm.blocks_touch(source, settings, now) {
+        state.release_touch_of(source);
+    }
+    if !settings.allows_pen() || !state.pen_allowed(source) {
         state.release_pen_of(source);
-        return Ok(());
+        return Ok(Injection::Ignored(IgnoreReason::NotAllowed));
     }
     if !state.pen_owner.admits(source) {
-        return Ok(());
+        return Ok(Injection::Ignored(IgnoreReason::PenInUse));
     }
     let frames = state.pen.apply(sample);
     let result = state.send_pen(&frames);
@@ -1012,7 +1199,15 @@ pub fn inject_pen_from(
         state.pen_owner.settle(source, in_range);
     }
     ensure_refresher(&mut state);
-    result
+    result.map(|()| Injection::Applied)
+}
+
+/// Whether the pen of `source` is in range as far as its packets say (palm rejection state).
+pub fn source_pen_in_range(source: InputSource) -> bool {
+    injector()
+        .lock()
+        .map(|state| state.palm.pen_in_range(source))
+        .unwrap_or(false)
 }
 
 /// Lifts every injected touch contact. Returns how many were down.
@@ -1053,6 +1248,7 @@ pub fn release_source(source: InputSource) -> usize {
     };
     let touches = state.release_touch_of(source);
     let pen = state.release_pen_of(source);
+    state.palm.forget(source);
     touches + usize::from(pen)
 }
 
@@ -2054,6 +2250,112 @@ mod tests {
         assert_eq!(tracker.apply(sample)[0].tilt, None);
         sample.tilt = pen_tilt(16384, 0);
         assert_eq!(tracker.apply(sample)[0].tilt, Some((0, 45)));
+    }
+
+    fn pen_settings() -> InputSettings {
+        InputSettings { palm_rejection: true, palm_linger_ms: 300, ..UNRESTRICTED }
+    }
+
+    #[test]
+    fn touch_is_ignored_while_the_devices_own_pen_is_in_range_and_for_the_linger_time() {
+        let settings = pen_settings();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut palm = PalmGuard::default();
+        assert!(!palm.blocks_touch(1, &settings, at(0)), "no pen seen yet");
+        palm.note_pen(1, true, at(10));
+        assert!(palm.blocks_touch(1, &settings, at(20)));
+        assert!(palm.pen_in_range(1));
+        // Still in range a long time later: still blocked.
+        assert!(palm.blocks_touch(1, &settings, at(60_000)));
+        palm.note_pen(1, false, at(60_100));
+        assert!(palm.blocks_touch(1, &settings, at(60_100 + 299)), "inside the linger time");
+        assert!(!palm.blocks_touch(1, &settings, at(60_100 + 300)), "the linger time is over");
+        // Repeated out-of-range packets do not restart the linger time.
+        palm.note_pen(1, false, at(60_350));
+        assert!(!palm.blocks_touch(1, &settings, at(60_400)));
+        // Palm rejection off: never blocked, whatever the pen does.
+        let off = InputSettings { palm_rejection: false, ..settings };
+        palm.note_pen(1, true, at(61_000));
+        assert!(!palm.blocks_touch(1, &off, at(61_001)));
+    }
+
+    #[test]
+    fn two_devices_with_different_palm_rejection_settings_are_each_handled_by_their_own() {
+        let strict = InputSettings { palm_rejection: true, palm_linger_ms: 1_000, ..UNRESTRICTED };
+        let short = InputSettings { palm_rejection: true, palm_linger_ms: 100, ..UNRESTRICTED };
+        let off = InputSettings { palm_rejection: false, ..UNRESTRICTED };
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut palm = PalmGuard::default();
+
+        // Device 1 (long linger) and device 2 (palm rejection off) both have their pen down.
+        palm.note_pen(1, true, at(0));
+        palm.note_pen(2, true, at(0));
+        assert!(palm.blocks_touch(1, &strict, at(5)));
+        assert!(!palm.blocks_touch(2, &off, at(5)), "device 2 has palm rejection off");
+        // Device 3 never showed a pen: another device's pen does not block its touch.
+        assert!(!palm.blocks_touch(3, &strict, at(5)));
+
+        // Both pens leave at the same moment; device 3's pen comes and goes with a short linger.
+        palm.note_pen(1, false, at(1_000));
+        palm.note_pen(2, false, at(1_000));
+        palm.note_pen(3, true, at(1_000));
+        palm.note_pen(3, false, at(1_010));
+        // 150 ms later: device 1 still lingers (1000 ms), device 3 is past its 100 ms.
+        assert!(palm.blocks_touch(1, &strict, at(1_150)));
+        assert!(!palm.blocks_touch(3, &short, at(1_150)));
+        assert!(palm.blocks_touch(3, &short, at(1_050)));
+        // The same pen history judged with the other device's settings gives the other answer,
+        // so it is the settings of the device the touch came from that decide.
+        assert!(!palm.blocks_touch(1, &short, at(1_150)));
+        assert!(palm.blocks_touch(1, &strict, at(1_999)));
+        assert!(!palm.blocks_touch(1, &strict, at(2_000)));
+
+        // A device that disconnects takes its state with it and leaves the others alone.
+        palm.note_pen(1, true, at(3_000));
+        palm.note_pen(3, true, at(3_000));
+        palm.forget(1);
+        assert!(!palm.blocks_touch(1, &strict, at(3_001)));
+        assert!(palm.blocks_touch(3, &short, at(3_001)));
+    }
+
+    #[test]
+    fn pen_settings_shape_what_is_reported() {
+        let sample = PenSample {
+            barrel: true,
+            inverted: true,
+            eraser_button: true,
+            tilt: Some((10, -20)),
+            ..pen(PEN_WIRE_CONTACT, 0, 0, 16384)
+        };
+        // Everything passed on: unchanged.
+        assert_eq!(sample.with_settings(&UNRESTRICTED), sample);
+
+        let plain = InputSettings {
+            pen_pressure: false,
+            pen_tilt: false,
+            pen_eraser: false,
+            pen_barrel: BarrelMode::Ignore,
+            ..UNRESTRICTED
+        };
+        let shaped = sample.with_settings(&plain);
+        assert_eq!(shaped.pressure, crate::input_config::FIXED_PRESSURE);
+        assert_eq!(shaped.tilt, None);
+        assert!(!shaped.inverted && !shaped.eraser_button && !shaped.barrel);
+        assert_eq!(shaped.pen_flags(), 0);
+
+        // The barrel button as eraser: reported as the eraser button, not as the barrel.
+        let erasing = InputSettings { pen_barrel: BarrelMode::Eraser, pen_eraser: false, ..UNRESTRICTED };
+        let shaped = sample.with_settings(&erasing);
+        assert!(shaped.eraser_button && !shaped.barrel && !shaped.inverted);
+        assert_eq!(shaped.pen_flags(), PEN_FLAG_ERASER);
+
+        // Two devices with different curves get different pressure from the same packet.
+        let firm = InputSettings { pen_pressure_curve: 2.0, ..UNRESTRICTED };
+        let soft = InputSettings { pen_pressure_curve: 0.5, ..UNRESTRICTED };
+        assert!(sample.with_settings(&firm).pressure < sample.pressure);
+        assert!(sample.with_settings(&soft).pressure > sample.pressure);
     }
 
     #[test]

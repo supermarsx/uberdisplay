@@ -14,7 +14,47 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::app_state::{HostSettings, InputPermissions};
+use crate::input_config::InputOverrides;
+use crate::protocol::device::DisplayCapsPacket;
 use crate::usb_transport::UsbMode;
+
+/// Smallest and largest stream or display size a device may be set to, per side.
+pub const MIN_SIDE: u16 = 160;
+pub const MAX_SIDE: u16 = 8192;
+
+/// A display mode saved for a device: the size and refresh rate its display should run in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayModeSetting {
+    pub width: u16,
+    pub height: u16,
+    /// 0 follows the refresh rate the device reports.
+    #[serde(default)]
+    pub refresh_hz: u16,
+}
+
+impl DisplayModeSetting {
+    /// The mode with its numbers in range, or `None` when it names no usable size.
+    pub fn cleaned(self) -> Option<Self> {
+        (self.width >= MIN_SIDE && self.height >= MIN_SIDE).then_some(Self {
+            width: self.width.min(MAX_SIDE) & !1,
+            height: self.height.min(MAX_SIDE) & !1,
+            refresh_hz: self.refresh_hz.min(480),
+        })
+    }
+}
+
+/// How a device's settings profile is synced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncMode {
+    /// One profile for all devices in this mode: the newest wins and is pushed to the others.
+    #[default]
+    Shared,
+    /// The host keeps this device's profile under the device's id. The shared profile is not
+    /// pushed to it and its profile is not adopted as the shared one.
+    Separate,
+}
 
 /// Stream settings a device sets for itself. Each field that is `None` follows the host's
 /// stream settings, which are the defaults for every device.
@@ -29,7 +69,16 @@ pub struct StreamOverrides {
     pub refresh_cap_hz: Option<u16>,
     /// Frames between keyframes.
     pub keyframe_interval: Option<u16>,
+    /// Size of the encoded picture. Both set, or neither; unset follows the device's display
+    /// mode (the one saved for it, else the one it reports).
+    pub width: Option<u16>,
+    pub height: Option<u16>,
+    /// Which encoder is used: `auto`, `hardware` or `software`. Unset is `auto`.
+    pub encoder: Option<String>,
 }
+
+/// The encoder names a device may be set to.
+pub const ENCODER_CHOICES: [&str; 3] = ["auto", "hardware", "software"];
 
 impl StreamOverrides {
     pub fn is_empty(&self) -> bool {
@@ -38,6 +87,11 @@ impl StreamOverrides {
 
     /// Brings the values into range and drops empty ones, so what is saved can be used as is.
     pub fn cleaned(self) -> Self {
+        let size = self
+            .width
+            .zip(self.height)
+            .filter(|(width, height)| *width >= MIN_SIDE && *height >= MIN_SIDE)
+            .map(|(width, height)| (width.min(MAX_SIDE) & !1, height.min(MAX_SIDE) & !1));
         Self {
             codec: self
                 .codec
@@ -46,7 +100,18 @@ impl StreamOverrides {
             quality: self.quality.map(|quality| quality.clamp(10, 100)),
             refresh_cap_hz: self.refresh_cap_hz.filter(|hz| *hz > 0).map(|hz| hz.min(480)),
             keyframe_interval: self.keyframe_interval,
+            width: size.map(|size| size.0),
+            height: size.map(|size| size.1),
+            encoder: self
+                .encoder
+                .map(|encoder| encoder.trim().to_ascii_lowercase())
+                .filter(|encoder| ENCODER_CHOICES.contains(&encoder.as_str()) && encoder != "auto"),
         }
+    }
+
+    /// The stream size set for this device, when both sides are.
+    pub fn size(&self) -> Option<(u16, u16)> {
+        self.width.zip(self.height)
     }
 
     /// The settings a session of this device runs with: each override, else the default.
@@ -158,12 +223,28 @@ pub struct DeviceRecord {
     /// This device's own stream settings; what is not set follows the host settings.
     #[serde(default)]
     pub stream: StreamOverrides,
+    /// This device's own remote input and pen settings; what is not set follows the host
+    /// defaults (`input_config`).
     #[serde(default)]
-    pub input_permissions: InputPermissions,
-    /// GDI device name of the display this device's touch and pen map onto, such as
-    /// `\\.\DISPLAY2`. `None` follows the session's display target.
+    pub input: InputOverrides,
+    /// The per-device permissions of older registry files. Read once and turned into
+    /// `input` overrides; never written.
+    #[serde(default, skip_serializing)]
+    pub input_permissions: Option<InputPermissions>,
+    /// GDI device name of the display this device drives, such as `\\.\DISPLAY2`: the display
+    /// that is captured when the stream goes to this device and that its touch and pen map
+    /// onto. `None` follows the session's display target.
     #[serde(default)]
     pub target_display_id: Option<String>,
+    /// The mode saved for this device's display. `None` follows what the device reports.
+    #[serde(default)]
+    pub display_mode: Option<DisplayModeSetting>,
+    /// Shared profile or a profile of its own. Only matters while `sync_enabled` is on.
+    #[serde(default)]
+    pub sync_mode: SyncMode,
+    /// What the device last reported about its screen and decoders (`DisplayCaps`).
+    #[serde(default)]
+    pub display_caps: Option<DisplayCapsPacket>,
     /// Connect when the host starts and keep reconnecting when the link drops.
     #[serde(default)]
     pub auto_connect: bool,
@@ -213,8 +294,12 @@ impl DeviceRecord {
             usb_mode: None,
             preferred_route: default_route(),
             stream: StreamOverrides::default(),
-            input_permissions: InputPermissions::default(),
+            input: InputOverrides::default(),
+            input_permissions: None,
             target_display_id: None,
+            display_mode: None,
+            sync_mode: SyncMode::default(),
+            display_caps: None,
             auto_connect: false,
             sync_enabled: true,
             last_seen_ms: None,
@@ -411,6 +496,14 @@ impl Registry {
             }
             device.preferred_route = device.route_preference().as_str().to_string();
             device.usb_mode = device.usb_mode_setting().map(|mode| mode.as_str().to_string());
+            // Older files carry permissions that narrowed the host switches.
+            if let Some(legacy) = device.input_permissions.take() {
+                if device.input.is_empty() {
+                    device.input = InputOverrides::from_legacy_permissions(&legacy);
+                }
+            }
+            device.input = device.input.cleaned();
+            device.display_mode = device.display_mode.and_then(DisplayModeSetting::cleaned);
             repaired.push(device);
         }
         self.devices = repaired;
@@ -542,8 +635,10 @@ impl Registry {
                 keep.name = other.name.clone();
                 keep.name_is_default = other.name_is_default;
                 keep.name_pending_push = other.name_pending_push;
-                keep.input_permissions = other.input_permissions.clone();
+                keep.input = other.input;
                 keep.target_display_id = other.target_display_id.clone();
+                keep.display_mode = other.display_mode;
+                keep.sync_mode = other.sync_mode;
                 keep.auto_connect = other.auto_connect || keep.auto_connect;
                 keep.sync_enabled = other.sync_enabled;
                 keep.created_ms = other.created_ms;
@@ -575,7 +670,7 @@ fn migrate_legacy(text: &str) -> Vec<DeviceRecord> {
             record.id = old.id;
         }
         record.name = unique_name(&devices, &old.name, None);
-        record.input_permissions = old.input_permissions;
+        record.input = InputOverrides::from_legacy_permissions(&old.input_permissions);
         devices.push(record);
     }
     devices
@@ -714,7 +809,10 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].id, "abc");
         assert_eq!(devices[0].transport, "usb");
-        assert!(!devices[0].input_permissions.pen);
+        // The old per-device permissions narrowed the host switches: "pen off" stays off.
+        assert_eq!(devices[0].input.pen, Some(false));
+        assert_eq!(devices[0].input.touch, None);
+        assert!(devices[1].input.is_empty());
         assert_ne!(devices[1].id, "abc");
         assert_eq!(devices[1].name, "Galaxy Tab (2)");
         assert_eq!(devices[1].transport, "tcp");
@@ -812,8 +910,18 @@ mod tests {
             quality: Some(3),
             refresh_cap_hz: Some(0),
             keyframe_interval: Some(0),
+            width: Some(1921),
+            height: Some(1081),
+            encoder: Some(" Hardware ".into()),
         }
         .cleaned();
+        assert_eq!(cleaned.size(), Some((1920, 1080)));
+        assert_eq!(cleaned.encoder.as_deref(), Some("hardware"));
+        // Half a size, a size that is too small and an unknown or automatic encoder are dropped.
+        let dropped = StreamOverrides { width: Some(1920), encoder: Some("auto".into()), ..StreamOverrides::default() }.cleaned();
+        assert!(dropped.is_empty());
+        let dropped = StreamOverrides { width: Some(8), height: Some(8), encoder: Some("gpu9".into()), ..StreamOverrides::default() }.cleaned();
+        assert!(dropped.is_empty());
         assert_eq!(cleaned.codec, None);
         assert_eq!(cleaned.quality, Some(10));
         assert_eq!(cleaned.refresh_cap_hz, None);
@@ -836,6 +944,52 @@ mod tests {
         let reloaded = Registry::load(&dir);
         assert_eq!(reloaded.get("dev-1").unwrap().stream.quality, Some(42));
         assert_eq!(reloaded.get("dev-1").unwrap().stream.codec, None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn per_device_settings_are_saved_and_older_permissions_are_migrated() {
+        let dir = temp_dir("perdevice");
+        fs::write(
+            dir.join(REGISTRY_FILE),
+            r#"{"version":2,"devices":[
+                {"id":"dev-1","name":"Old",
+                 "inputPermissions":{"enableInput":true,"touch":false,"pen":true,"keyboard":true}},
+                {"id":"dev-2","name":"New","input":{"pen":true,"palmLingerMs":900},
+                 "inputPermissions":{"enableInput":false,"touch":false,"pen":false,"keyboard":false}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut registry = Registry::load(&dir);
+        // Migrated: what was switched off stays off, the rest follows the defaults.
+        let old = registry.get("dev-1").unwrap();
+        assert_eq!(old.input.touch, Some(false));
+        assert_eq!((old.input.pen, old.input.keyboard, old.input.enable_input), (None, None, None));
+        // A record that already has overrides keeps them; the stale permissions are dropped.
+        let new = registry.get("dev-2").unwrap();
+        assert_eq!(new.input.pen, Some(true));
+        assert_eq!(new.input.enable_input, None);
+        assert_eq!(new.sync_mode, SyncMode::Shared);
+        assert_eq!(new.display_mode, None);
+
+        registry
+            .update("dev-2", |device| {
+                device.input.palm_rejection = Some(false);
+                device.sync_mode = SyncMode::Separate;
+                device.display_mode = DisplayModeSetting { width: 1920, height: 1200, refresh_hz: 90 }.cleaned();
+                device.target_display_id = Some(r"\\.\DISPLAY3".into());
+            })
+            .unwrap();
+        let text = fs::read_to_string(dir.join(REGISTRY_FILE)).unwrap();
+        assert!(!text.contains("inputPermissions"), "the legacy field is not written back");
+        let reloaded = Registry::load(&dir);
+        let saved = reloaded.get("dev-2").unwrap();
+        assert_eq!(saved.input.palm_rejection, Some(false));
+        assert_eq!(saved.input.palm_linger_ms, Some(900));
+        assert_eq!(saved.sync_mode, SyncMode::Separate);
+        assert_eq!(saved.display_mode, Some(DisplayModeSetting { width: 1920, height: 1200, refresh_hz: 90 }));
+        assert_eq!(reloaded.get("dev-1").unwrap().input.touch, Some(false));
+        assert_eq!(DisplayModeSetting { width: 10, height: 10, refresh_hz: 60 }.cleaned(), None);
         let _ = fs::remove_dir_all(dir);
     }
 

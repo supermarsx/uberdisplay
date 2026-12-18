@@ -52,13 +52,13 @@ function StatusBar() {
   const { backend, status, lifecycle, stats, platform } = useHost();
   return (
     <footer className="statusbar" aria-label="Host status">
-      {backend === "loading" && <Status tone="busy">Contacting host</Status>}
+      {backend === "loading" && <Status tone="busy">Connecting to host</Status>}
       {backend === "offline" && <Status tone="danger">Host backend not reachable</Status>}
       {backend === "online" && (
         <>
           <Status tone={LIFECYCLE_TONE[lifecycle] ?? "idle"}>Session {titleCase(lifecycle).toLowerCase()}</Status>
           <Status tone={status.driver.installed ? (status.driver.active ? "ok" : "warn") : "idle"}>
-            {status.driver.installed ? (status.driver.active ? "Driver active" : "Driver installed") : "Driver missing"}
+            {status.driver.installed ? (status.driver.active ? "Driver active" : "Driver installed") : "Driver not installed"}
           </Status>
           {lifecycle === "streaming" && (
             <span className="wide-only">

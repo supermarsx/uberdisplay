@@ -14,7 +14,7 @@
 //! cancels the dial and retry loops of the earlier intent. Each established socket is a
 //! `Link` with a unique id, so a reader that outlives its link cannot disturb the next one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -27,12 +27,15 @@ use serde::Serialize;
 
 use crate::adb_bridge;
 use crate::app_state::{InputPermissions, SessionLifecycle};
-use crate::device_store::now_ms;
+use crate::device_store::{now_ms, SyncMode};
+use crate::event_log;
+use crate::input_config::{self, InputOverrides, InputSettings};
 use crate::input_inject::InputSource;
+use crate::pointer_inject::{IgnoreReason, Injection};
 use crate::profile_sync::{self, SyncOutput, SyncSession, SyncStatus};
 use crate::protocol::device::{
-    build_set_name_packet, DeviceInfoPacket, CAP_FLAG_DEVICE_INFO, CAP_FLAG_PROFILE_SYNC,
-    DEVICE_CAP_PROFILE_SYNC, DEVICE_CAP_SET_NAME, HOST_CAP_FLAGS,
+    build_set_name_packet, DeviceInfoPacket, DisplayCapsPacket, CAP_FLAG_DEVICE_INFO,
+    CAP_FLAG_PROFILE_SYNC, DEVICE_CAP_PROFILE_SYNC, DEVICE_CAP_SET_NAME, HOST_CAP_FLAGS,
 };
 use crate::protocol::framing::write_stream_chunks;
 use crate::protocol::handshake::build_host_handshake;
@@ -132,20 +135,23 @@ pub struct ConnectOptions {
     /// Keep dialing until the device answers and after every loss (auto-connect). Without it
     /// the first failure is final and a lost link is retried a few times only.
     pub keep_trying: bool,
-    /// The device's own input permissions; the host switches narrow them further.
-    pub permissions: InputPermissions,
+    /// The device's own input settings; what is not set follows the host defaults.
+    pub input: InputOverrides,
     /// Display the device's touch and pen map onto. `None` follows the session target.
     pub target_display: Option<String>,
     pub sync_enabled: bool,
+    /// Shared profile, or one the host keeps for this device alone.
+    pub sync_mode: SyncMode,
 }
 
 impl Default for ConnectOptions {
     fn default() -> Self {
         Self {
             keep_trying: false,
-            permissions: InputPermissions::default(),
+            input: InputOverrides::default(),
             target_display: None,
             sync_enabled: true,
+            sync_mode: SyncMode::Shared,
         }
     }
 }
@@ -169,6 +175,102 @@ pub struct LinkStats {
     pub queue_depth: usize,
     /// How often the link was re-established since the user connected the device.
     pub reconnects: u32,
+    /// `Frame` packets handed to this device's socket.
+    pub frames_sent: u64,
+    /// Time from handing a `Frame` to the socket to its `FrameDone`, smoothed, in
+    /// milliseconds. `None` until a frame was acknowledged.
+    pub ack_latency_ms: Option<f32>,
+    /// `Command(REQUEST_KEYFRAME)` packets this device sent.
+    pub keyframe_requests: u64,
+    /// What became of the input packets, by kind.
+    pub input: InputCounters,
+}
+
+/// Input packets of one kind: how many arrived, were injected, and were ignored and why.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindCounters {
+    pub received: u64,
+    pub applied: u64,
+    /// That kind of input is not allowed for the device.
+    pub ignored_not_allowed: u64,
+    /// Touch while the device's own pen was in range.
+    pub ignored_palm: u64,
+    /// Pen while another device's pen drove the host pen.
+    pub ignored_pen_in_use: u64,
+    /// Injection is off for the whole process (dry run).
+    pub ignored_dry_run: u64,
+    /// Windows refused the injection.
+    pub failed: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputCounters {
+    pub keyboard: KindCounters,
+    pub touch: KindCounters,
+    pub pen: KindCounters,
+    /// The last injection failure of this device.
+    pub last_error: Option<String>,
+}
+
+#[derive(Default)]
+struct KindAtomics {
+    received: AtomicU64,
+    applied: AtomicU64,
+    not_allowed: AtomicU64,
+    palm: AtomicU64,
+    pen_in_use: AtomicU64,
+    dry_run: AtomicU64,
+    failed: AtomicU64,
+}
+
+impl KindAtomics {
+    fn snapshot(&self) -> KindCounters {
+        KindCounters {
+            received: self.received.load(Ordering::Relaxed),
+            applied: self.applied.load(Ordering::Relaxed),
+            ignored_not_allowed: self.not_allowed.load(Ordering::Relaxed),
+            ignored_palm: self.palm.load(Ordering::Relaxed),
+            ignored_pen_in_use: self.pen_in_use.load(Ordering::Relaxed),
+            ignored_dry_run: self.dry_run.load(Ordering::Relaxed),
+            failed: self.failed.load(Ordering::Relaxed),
+        }
+    }
+
+    fn reset(&self) {
+        for counter in [
+            &self.received,
+            &self.applied,
+            &self.not_allowed,
+            &self.palm,
+            &self.pen_in_use,
+            &self.dry_run,
+            &self.failed,
+        ] {
+            counter.store(0, Ordering::Relaxed);
+        }
+    }
+
+    /// Counts the outcome. Returns the reason when this is the first packet ignored for it
+    /// since the counters were reset, so it can be logged once.
+    fn count(&self, outcome: &Result<Injection, String>) -> Option<IgnoreReason> {
+        let (counter, reason) = match outcome {
+            Ok(Injection::Applied) => (&self.applied, None),
+            Ok(Injection::Ignored(reason)) => (
+                match reason {
+                    IgnoreReason::DryRun => &self.dry_run,
+                    IgnoreReason::NotAllowed => &self.not_allowed,
+                    IgnoreReason::PalmRejection => &self.palm,
+                    IgnoreReason::PenInUse => &self.pen_in_use,
+                },
+                Some(*reason),
+            ),
+            Err(_) => (&self.failed, None),
+        };
+        let before = counter.fetch_add(1, Ordering::Relaxed);
+        reason.filter(|_| before == 0)
+    }
 }
 
 /// Everything the connection manager knows about one device, at one moment.
@@ -192,8 +294,16 @@ pub struct ConnectionSnapshot {
     /// Display refresh rate the device appended to its `Capabilities`, when it did.
     pub peer_refresh_hz: Option<u16>,
     pub device_info: Option<DeviceInfoPacket>,
-    /// What is injected from this device right now: its permissions under the host switches.
+    /// What is injected from this device right now: each kind under the master switch, by
+    /// the device's effective settings.
     pub effective: InputPermissions,
+    /// The device's effective input settings: its overrides over the host defaults.
+    pub input_settings: InputSettings,
+    /// What the device said about its screen and decoders on this link.
+    pub display_caps: Option<DisplayCapsPacket>,
+    /// The device's own pen is in range, as far as its packets say.
+    pub pen_in_range: bool,
+    pub sync_mode: SyncMode,
     pub keys_held: usize,
     pub touch_contacts: usize,
     pub owns_pen: bool,
@@ -243,7 +353,9 @@ struct ConnState {
     /// A retry loop is running for the current epoch.
     retrying: bool,
     link: Option<Link>,
-    device_permissions: InputPermissions,
+    input_overrides: InputOverrides,
+    sync_mode: SyncMode,
+    display_caps: Option<DisplayCapsPacket>,
     peer_codec_mask: Option<u32>,
     peer_flags: u32,
     peer_refresh_hz: Option<u16>,
@@ -263,9 +375,18 @@ struct Conn {
     source: InputSource,
     epoch: AtomicU64,
     connected: AtomicBool,
-    allow_keyboard: AtomicBool,
-    allow_touch: AtomicBool,
-    allow_pen: AtomicBool,
+    /// The settings this device's input is handled with: its overrides over the defaults.
+    input: Mutex<InputSettings>,
+    keyboard_counts: KindAtomics,
+    touch_counts: KindAtomics,
+    pen_counts: KindAtomics,
+    input_error: Mutex<Option<String>>,
+    frames_sent: AtomicU64,
+    keyframe_requests: AtomicU64,
+    /// When each `Frame` that is not acknowledged yet went to the socket.
+    frame_sends: Mutex<VecDeque<Instant>>,
+    /// Smoothed frame-to-ack time in microseconds; 0 until measured.
+    ack_latency_us: AtomicU64,
     bytes_in: AtomicU64,
     bytes_out: AtomicU64,
     packets_in: AtomicU64,
@@ -291,9 +412,15 @@ impl Conn {
             source,
             epoch: AtomicU64::new(0),
             connected: AtomicBool::new(false),
-            allow_keyboard: AtomicBool::new(false),
-            allow_touch: AtomicBool::new(false),
-            allow_pen: AtomicBool::new(false),
+            input: Mutex::new(InputOverrides::default().resolve(&input_config::defaults())),
+            keyboard_counts: KindAtomics::default(),
+            touch_counts: KindAtomics::default(),
+            pen_counts: KindAtomics::default(),
+            input_error: Mutex::new(None),
+            frames_sent: AtomicU64::new(0),
+            keyframe_requests: AtomicU64::new(0),
+            frame_sends: Mutex::new(VecDeque::new()),
+            ack_latency_us: AtomicU64::new(0),
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
             packets_in: AtomicU64::new(0),
@@ -316,7 +443,9 @@ impl Conn {
                 keep_trying: false,
                 retrying: false,
                 link: None,
-                device_permissions: InputPermissions::default(),
+                input_overrides: InputOverrides::default(),
+                sync_mode: SyncMode::Shared,
+                display_caps: None,
                 peer_codec_mask: None,
                 peer_flags: 0,
                 peer_refresh_hz: None,
@@ -365,8 +494,48 @@ impl Conn {
             &self.touch_packets,
             &self.pen_packets,
             &self.last_input_ms,
+            &self.frames_sent,
+            &self.keyframe_requests,
+            &self.ack_latency_us,
         ] {
             counter.store(0, Ordering::Relaxed);
+        }
+        for counts in [&self.keyboard_counts, &self.touch_counts, &self.pen_counts] {
+            counts.reset();
+        }
+        if let Ok(mut error) = self.input_error.lock() {
+            *error = None;
+        }
+        if let Ok(mut sends) = self.frame_sends.lock() {
+            sends.clear();
+        }
+    }
+
+    /// The settings this device's input is handled with right now.
+    fn input_settings(&self) -> InputSettings {
+        self.input.lock().map(|settings| *settings).unwrap_or_else(|poisoned| *poisoned.into_inner())
+    }
+
+    /// Notes that a `Frame` went to the socket, for the frame-to-ack time.
+    fn note_frame_sent(&self) {
+        self.frames_sent.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut sends) = self.frame_sends.lock() {
+            // A device that never acknowledges must not grow this without bound.
+            if sends.len() >= 256 {
+                sends.pop_front();
+            }
+            sends.push_back(Instant::now());
+        }
+    }
+
+    /// Notes a `FrameDone`: it answers the oldest frame that is not acknowledged yet.
+    fn note_frame_acked(&self) {
+        let sent = self.frame_sends.lock().ok().and_then(|mut sends| sends.pop_front());
+        if let Some(sent) = sent {
+            let sample = sent.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            let previous = self.ack_latency_us.load(Ordering::Relaxed);
+            let smoothed = if previous == 0 { sample } else { (previous * 7 + sample) / 8 };
+            self.ack_latency_us.store(smoothed.max(1), Ordering::Relaxed);
         }
     }
 
@@ -401,7 +570,12 @@ impl Conn {
         self.send_on(&tx, packet, Some(written_tx))?;
         drop(tx);
         match written_rx.recv() {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                if packet.first() == Some(&3) {
+                    self.note_frame_sent();
+                }
+                Ok(())
+            }
             // The write failed, or the link went away with the packet still queued.
             _ => Err("TCP stream not connected".to_string()),
         }
@@ -557,7 +731,7 @@ pub fn set_active_device(id: Option<&str>) {
     }
     crate::stream_loop::stop_streaming();
     session_state::reset_stats();
-    let host_switches = session_state::snapshot().input_permissions;
+    let host_switches = input_config::defaults().permissions();
     session_state::update_active_device(id.map(str::to_string), host_switches);
     let lifecycle = match id.and_then(conn_of) {
         Some(conn) if conn.is_connected() => {
@@ -584,53 +758,64 @@ fn set_lifecycle_if_active(conn: &Conn, lifecycle: SessionLifecycle) {
 // Permissions
 // ---------------------------------------------------------------------------------------------
 
-/// What is injected from a device: the host switches (`session_state`) narrowed by the
-/// device's own permissions.
-fn effective_permissions(device: &InputPermissions) -> InputPermissions {
-    let host = session_state::snapshot().input_permissions;
-    let enable = host.enable_input && device.enable_input;
-    InputPermissions {
-        enable_input: enable,
-        touch: enable && host.touch && device.touch,
-        pen: enable && host.pen && device.pen,
-        keyboard: enable && host.keyboard && device.keyboard,
-    }
-}
-
-/// Recomputes what `conn` may inject and releases what a permission that is now off still
-/// holds: its keys when the keyboard goes off, its contacts for touch, the pen for pen.
+/// Recomputes the settings `conn`'s input is handled with (its overrides over the host
+/// defaults) and releases what a kind that is now off still holds: its keys when the keyboard
+/// goes off, its contacts for touch, the pen for pen.
 fn refresh_conn_permissions(conn: &Conn) {
-    let device = conn.lock().device_permissions.clone();
-    let effective = effective_permissions(&device);
-    conn.allow_keyboard.store(effective.keyboard, Ordering::SeqCst);
-    conn.allow_touch.store(effective.touch, Ordering::SeqCst);
-    conn.allow_pen.store(effective.pen, Ordering::SeqCst);
-    crate::pointer_inject::set_source_permissions(conn.source, effective.touch, effective.pen);
-    if !effective.keyboard {
+    let overrides = conn.lock().input_overrides;
+    let settings = overrides.resolve(&input_config::defaults());
+    if let Ok(mut current) = conn.input.lock() {
+        *current = settings;
+    }
+    crate::pointer_inject::set_source_permissions(conn.source, settings.allows_touch(), settings.allows_pen());
+    if !settings.allows_keyboard() {
         crate::input_inject::release_source(conn.source);
     }
 }
 
-/// Applies the host switches again to every device. Call after `session_state`'s input
-/// permissions changed.
+/// Applies the host defaults again to every device. Call after `input_config`'s defaults
+/// changed.
 pub fn refresh_permissions() {
+    session_state::update_input_permissions(input_config::defaults().permissions());
     for conn in all_conns() {
         refresh_conn_permissions(&conn);
     }
     notify_changed();
 }
 
-/// Sets the host-wide input switches and applies them to every connected device.
+/// Sets the four host-wide input switches, in memory only, and applies them to every device.
+/// For the command line tools; the app saves its defaults through `input_config`.
 pub fn apply_input_permissions(permissions: InputPermissions) {
-    session_state::update_input_permissions(permissions);
+    input_config::set_defaults_unsaved(InputSettings {
+        enable_input: permissions.enable_input,
+        keyboard: permissions.keyboard,
+        touch: permissions.touch,
+        pen: permissions.pen,
+        ..input_config::defaults()
+    });
     refresh_permissions();
 }
 
-/// Sets a device's own input permissions. Works whether or not it is connected.
-pub fn set_device_permissions(id: &str, permissions: InputPermissions) {
+/// Sets a device's own input settings. Works whether or not it is connected.
+pub fn set_device_input(id: &str, overrides: InputOverrides) {
     let conn = conn_or_create(id);
-    conn.lock().device_permissions = permissions;
+    conn.lock().input_overrides = overrides;
     refresh_conn_permissions(&conn);
+    notify_changed();
+}
+
+/// Sets whether a device shares the common profile or has the host keep one for it alone.
+/// A transfer in progress is dropped; the next exchange uses the other store.
+pub fn set_sync_mode(id: &str, mode: SyncMode) {
+    let conn = conn_or_create(id);
+    {
+        let mut state = conn.lock();
+        if state.sync_mode != mode {
+            state.sync_mode = mode;
+            let enabled = state.sync.is_enabled();
+            state.sync = SyncSession::new(enabled);
+        }
+    }
     notify_changed();
 }
 
@@ -822,6 +1007,7 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
         state.frame_done = None;
         state.frame_acks = (0, 0);
         state.device_info = None;
+        state.display_caps = None;
         let sync_enabled = state.sync.is_enabled();
         state.sync = SyncSession::new(sync_enabled);
         (previous, state.session_packets.clone())
@@ -883,6 +1069,18 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
     if session_packets.is_some() {
         set_lifecycle_if_active(conn, SessionLifecycle::Configured);
     }
+    event_log::info(
+        Some(&conn.id),
+        "link.connected",
+        match &endpoint {
+            Endpoint::Tcp { host, port } => format!("Connected over Wi-Fi or Ethernet to {host}:{port}"),
+            Endpoint::Usb { serial, device_port } => format!(
+                "Connected over USB ({}) to {} port {device_port}",
+                conn.usb_mode().as_str(),
+                serial.as_deref().unwrap_or("the only attached device")
+            ),
+        },
+    );
     crate::devices::on_connected(&conn.id);
     notify_changed();
     resume_stream_if_suspended(conn);
@@ -958,7 +1156,8 @@ fn begin_connect_with(
         state.desired = true;
         state.keep_trying = options.keep_trying;
         state.retrying = false;
-        state.device_permissions = options.permissions;
+        state.input_overrides = options.input;
+        state.sync_mode = options.sync_mode;
         state.sync.set_enabled(options.sync_enabled);
         state.state = LinkState::Connecting;
         state.reason = None;
@@ -1058,6 +1257,15 @@ fn after_failed_dial(conn: &Arc<Conn>, epoch: u64, error: &DialError) {
         let mut state = conn.lock();
         if conn.epoch() != epoch {
             return;
+        }
+        if state.reason.as_deref() != Some(error.reason.as_str()) {
+            // A device the host keeps dialing fails the same way every few seconds: log it once.
+            event_log::record(
+                if state.keep_trying && !error.fatal { event_log::Severity::Warning } else { event_log::Severity::Error },
+                Some(&conn.id),
+                &format!("link.failed.{}", error.code),
+                format!("Connecting failed: {}", error.reason),
+            );
         }
         state.reason = Some(error.reason.clone());
         state.reason_code = Some(error.code);
@@ -1385,6 +1593,21 @@ fn on_link_closed(conn: &Arc<Conn>, link_id: u64) {
     };
     // Release anything the device still held so no key, finger or pen stays stuck on the host.
     conn.release_inputs();
+    if !settling {
+        let (reason, code) = {
+            let state = conn.lock();
+            (state.reason.clone(), state.reason_code)
+        };
+        event_log::record(
+            if code.is_some() { event_log::Severity::Warning } else { event_log::Severity::Info },
+            Some(&conn.id),
+            &format!("link.closed.{}", code.unwrap_or("closed")),
+            match reason {
+                Some(reason) => format!("The link closed: {reason}"),
+                None => "The link closed.".to_string(),
+            },
+        );
+    }
     if settling {
         // The dial that made this link is still watching it and reports the failure.
         return;
@@ -1424,9 +1647,39 @@ fn on_link_closed(conn: &Arc<Conn>, link_id: u64) {
     notify_changed();
 }
 
-fn note_input(conn: &Conn, counter: &AtomicU64) {
+fn note_input(conn: &Conn, counter: &AtomicU64, counts: &KindAtomics) {
     counter.fetch_add(1, Ordering::Relaxed);
+    counts.received.fetch_add(1, Ordering::Relaxed);
     conn.last_input_ms.store(now_ms(), Ordering::Relaxed);
+}
+
+/// Counts what became of an input packet and logs the first one ignored for each reason and
+/// every new failure, so the log says why input does nothing without one line per packet.
+fn note_outcome(conn: &Conn, kind: &str, counts: &KindAtomics, outcome: Result<Injection, String>) {
+    if let Some(reason) = counts.count(&outcome) {
+        let why = match reason {
+            IgnoreReason::DryRun => "input injection is switched off for this run",
+            IgnoreReason::NotAllowed => "that input is not allowed for this device",
+            IgnoreReason::PalmRejection => "the device's pen is in range (palm rejection)",
+            IgnoreReason::PenInUse => "another device's pen is in use",
+        };
+        event_log::info(
+            Some(&conn.id),
+            &format!("input.ignored.{kind}.{}", reason.code()),
+            format!("Ignoring {kind} input: {why}. Later packets ignored for this reason are counted, not logged."),
+        );
+    }
+    if let Err(error) = outcome {
+        let mut last = conn.input_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.as_deref() != Some(error.as_str()) {
+            event_log::error(
+                Some(&conn.id),
+                &format!("input.failed.{kind}"),
+                format!("Injecting {kind} input failed: {error}"),
+            );
+            *last = Some(error);
+        }
+    }
 }
 
 fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
@@ -1437,19 +1690,38 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
                 state.peer_codec_mask = Some(caps.codec_mask);
                 state.peer_flags = caps.flags;
             }
+            event_log::info(
+                Some(&conn.id),
+                "link.capabilities",
+                format!("Device capabilities: codec mask 0x{:x}, flags 0x{:x}", caps.codec_mask, caps.flags),
+            );
             notify_changed();
         }
         ClientPacket::FrameDone(frame) => {
+            conn.note_frame_acked();
+            {
+                let mut state = conn.lock();
+                state.frame_done = Some(frame.encoder_id);
+                state.frame_acks = if state.frame_acks.0 == frame.encoder_id {
+                    (frame.encoder_id, state.frame_acks.1.saturating_add(1))
+                } else {
+                    (frame.encoder_id, 1)
+                };
+            }
+            // Counted last, so whoever sees the count also sees the acknowledgement.
             conn.frames_acked.fetch_add(1, Ordering::Relaxed);
-            let mut state = conn.lock();
-            state.frame_done = Some(frame.encoder_id);
-            state.frame_acks = if state.frame_acks.0 == frame.encoder_id {
-                (frame.encoder_id, state.frame_acks.1.saturating_add(1))
-            } else {
-                (frame.encoder_id, 1)
-            };
         }
         ClientPacket::Command(command) => {
+            if command.command_id == crate::protocol::packets::COMMAND_REQUEST_KEYFRAME {
+                let count = conn.keyframe_requests.fetch_add(1, Ordering::Relaxed) + 1;
+                if count == 1 || count % 20 == 0 {
+                    event_log::info(
+                        Some(&conn.id),
+                        "stream.keyframeRequest",
+                        format!("The device asked for a keyframe ({count} so far)."),
+                    );
+                }
+            }
             // Stream commands (such as "send a keyframe now") concern the device being
             // streamed to, which is the active one while there is a single stream.
             if is_active(conn) {
@@ -1457,66 +1729,110 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
             }
         }
         ClientPacket::Keyboard(key) => {
-            note_input(conn, &conn.key_events);
+            note_input(conn, &conn.key_events, &conn.keyboard_counts);
             if let Ok(guard) = KEYBOARD_OBSERVER.lock() {
                 if let Some(observer) = guard.as_ref() {
                     observer(key.key_index, key.down);
                 }
             }
-            let allowed = conn.allow_keyboard.load(Ordering::SeqCst);
+            let allowed = conn.input_settings().allows_keyboard();
             // A key-up for a key this device pressed is always delivered, so revoking the
             // permission mid-press cannot leave the key stuck.
             let releases_held =
                 !key.down && crate::input_inject::is_held_by(conn.source, key.key_index);
-            if allowed || releases_held {
-                let _ = crate::input_inject::inject_key_from(conn.source, key.key_index, key.down);
-            }
+            let outcome = if !(allowed || releases_held) {
+                Ok(Injection::Ignored(IgnoreReason::NotAllowed))
+            } else if !crate::input_inject::injection_enabled() {
+                Ok(Injection::Ignored(IgnoreReason::DryRun))
+            } else {
+                crate::input_inject::inject_key_from(conn.source, key.key_index, key.down)
+                    .map(|()| Injection::Applied)
+            };
+            note_outcome(conn, "keyboard", &conn.keyboard_counts, outcome);
         }
         ClientPacket::Touch(touch) => {
-            note_input(conn, &conn.touch_packets);
+            note_input(conn, &conn.touch_packets, &conn.touch_counts);
             if let Ok(guard) = TOUCH_OBSERVER.lock() {
                 if let Some(observer) = guard.as_ref() {
                     observer(&touch);
                 }
             }
-            if conn.allow_touch.load(Ordering::SeqCst) {
-                let target = conn.target_display();
-                let _ = crate::pointer_inject::inject_touch_from(
-                    conn.source,
-                    &touch.points,
-                    target.as_deref(),
-                );
-            }
+            // The settings of the device the packet came from decide, including its own palm
+            // rejection.
+            let settings = conn.input_settings();
+            let target = conn.target_display();
+            let outcome = crate::pointer_inject::inject_touch_with(
+                conn.source,
+                &touch.points,
+                target.as_deref(),
+                &settings,
+            );
+            note_outcome(conn, "touch", &conn.touch_counts, outcome);
         }
         ClientPacket::Pen(pen) => {
-            note_input(conn, &conn.pen_packets);
+            note_input(conn, &conn.pen_packets, &conn.pen_counts);
             if let Ok(guard) = PEN_OBSERVER.lock() {
                 if let Some(observer) = guard.as_ref() {
                     observer(&pen);
                 }
             }
-            if conn.allow_pen.load(Ordering::SeqCst) {
-                let target = conn.target_display();
-                let _ =
-                    crate::pointer_inject::inject_pen_from(conn.source, &pen, target.as_deref());
-            }
+            let settings = conn.input_settings();
+            let target = conn.target_display();
+            let outcome =
+                crate::pointer_inject::inject_pen_with(conn.source, &pen, target.as_deref(), &settings);
+            note_outcome(conn, "pen", &conn.pen_counts, outcome);
         }
         ClientPacket::DeviceInfo(info) => {
             conn.lock().device_info = Some(info.clone());
+            event_log::info(
+                Some(&conn.id),
+                "device.info",
+                format!(
+                    "Device identity: {} (app {}), screen {}x{} at {} Hz, capabilities 0x{:x}",
+                    if info.model.is_empty() { "unknown model" } else { &info.model },
+                    if info.app_version.is_empty() { "unknown" } else { &info.app_version },
+                    info.screen_width,
+                    info.screen_height,
+                    info.refresh_hz,
+                    info.capabilities
+                ),
+            );
             crate::devices::on_device_info(&conn.id, &info);
+            notify_changed();
+        }
+        ClientPacket::DisplayCaps(caps) => {
+            conn.lock().display_caps = Some(caps.clone());
+            event_log::info(
+                Some(&conn.id),
+                "device.displayCaps",
+                format!(
+                    "Display capabilities: now {}x{} at {} Hz, up to {}x{} at {} Hz, {} decoder(s), {} mode(s)",
+                    caps.current_width,
+                    caps.current_height,
+                    caps.current_hz,
+                    caps.max_width,
+                    caps.max_height,
+                    caps.max_hz,
+                    caps.codecs.len(),
+                    caps.modes.len()
+                ),
+            );
+            crate::devices::on_display_caps(&conn.id, &caps);
             notify_changed();
         }
         ClientPacket::ProfileOffer(header) => {
             let output = {
                 let mut state = conn.lock();
-                profile_sync::with_store(|store| state.sync.on_offer(store, header, now_ms()))
+                let scope = sync_scope(&conn.id, state.sync_mode);
+                profile_sync::with_store_of(scope, |store| state.sync.on_offer(store, header, now_ms()))
             };
             finish_sync(conn, output);
         }
         ClientPacket::ProfileChunk(chunk) => {
             let output = {
                 let mut state = conn.lock();
-                profile_sync::with_store(|store| {
+                let scope = sync_scope(&conn.id, state.sync_mode);
+                profile_sync::with_store_of(scope, |store| {
                     state.sync.on_chunk(store, Some(&conn.id), chunk, now_ms())
                 })
             };
@@ -1530,6 +1846,14 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
     }
 }
 
+/// The profile store a device syncs with: the shared one, or the one kept under its id.
+fn sync_scope(id: &str, mode: SyncMode) -> Option<&str> {
+    match mode {
+        SyncMode::Shared => None,
+        SyncMode::Separate => Some(id),
+    }
+}
+
 /// Sends what a sync step produced and passes its results on.
 fn finish_sync(conn: &Arc<Conn>, output: SyncOutput) {
     let quiet = output.packets.is_empty() && !output.stored_new && output.peer_timestamp_ms.is_none();
@@ -1538,7 +1862,20 @@ fn finish_sync(conn: &Arc<Conn>, output: SyncOutput) {
         crate::devices::on_profile_synced(&conn.id, timestamp_ms);
     }
     if output.stored_new {
-        push_profile_to_others(&conn.id);
+        let separate = conn.lock().sync_mode == SyncMode::Separate;
+        event_log::info(
+            Some(&conn.id),
+            "sync.stored",
+            if separate {
+                "Stored this device's profile under its own id. It is not shared with other devices."
+            } else {
+                "Stored this device's profile as the shared profile."
+            },
+        );
+        // A profile kept for one device alone is never handed to the others.
+        if !separate {
+            push_profile_to_others(&conn.id);
+        }
     }
     if !quiet {
         notify_changed();
@@ -1611,7 +1948,8 @@ pub fn push_profile_to_others(source_id: &str) {
         }
         let output = {
             let mut state = conn.lock();
-            if !peer_supports(&state, DEVICE_CAP_PROFILE_SYNC) {
+            // A device with a profile of its own is not sent the shared one.
+            if !peer_supports(&state, DEVICE_CAP_PROFILE_SYNC) || state.sync_mode == SyncMode::Separate {
                 continue;
             }
             profile_sync::with_store(|store| state.sync.push(store))
@@ -1731,7 +2069,11 @@ fn snapshot_of(conn: &Conn) -> ConnectionSnapshot {
         peer_flags: state.peer_flags,
         peer_refresh_hz: state.peer_refresh_hz,
         device_info: state.device_info.clone(),
-        effective: effective_permissions(&state.device_permissions),
+        effective: conn.input_settings().permissions(),
+        input_settings: conn.input_settings(),
+        display_caps: state.display_caps.clone(),
+        pen_in_range: crate::pointer_inject::source_pen_in_range(conn.source),
+        sync_mode: state.sync_mode,
         keys_held: crate::input_inject::held_count_of(conn.source),
         touch_contacts: crate::pointer_inject::touch_count_of(conn.source),
         owns_pen: crate::pointer_inject::pen_owner() == Some(conn.source),
@@ -1750,6 +2092,18 @@ fn snapshot_of(conn: &Conn) -> ConnectionSnapshot {
             last_input_ms: (last_input_ms != 0).then_some(last_input_ms),
             queue_depth: conn.queue_depth.load(Ordering::Relaxed),
             reconnects: state.reconnects,
+            frames_sent: conn.frames_sent.load(Ordering::Relaxed),
+            ack_latency_ms: match conn.ack_latency_us.load(Ordering::Relaxed) {
+                0 => None,
+                micros => Some(micros as f32 / 1000.0),
+            },
+            keyframe_requests: conn.keyframe_requests.load(Ordering::Relaxed),
+            input: InputCounters {
+                keyboard: conn.keyboard_counts.snapshot(),
+                touch: conn.touch_counts.snapshot(),
+                pen: conn.pen_counts.snapshot(),
+                last_error: conn.input_error.lock().ok().and_then(|error| error.clone()),
+            },
         },
     }
 }
@@ -1879,11 +2233,12 @@ mod tests {
     /// Nothing a test peer sends may reach the real keyboard or pointer.
     fn no_input() -> ConnectOptions {
         ConnectOptions {
-            permissions: InputPermissions {
-                enable_input: false,
-                touch: false,
-                pen: false,
-                keyboard: false,
+            input: InputOverrides {
+                enable_input: Some(false),
+                keyboard: Some(false),
+                touch: Some(false),
+                pen: Some(false),
+                ..InputOverrides::default()
             },
             ..ConnectOptions::default()
         }
@@ -1913,6 +2268,11 @@ mod tests {
                 }
             }
             line
+        }
+
+        /// Sends bytes that are already framed the way the tablet frames them.
+        fn send_raw(&mut self, wire: &[u8]) {
+            self.stream.write_all(wire).unwrap();
         }
 
         fn send(&mut self, packet: &[u8]) {
@@ -2098,6 +2458,124 @@ mod tests {
         forget_device(&a);
         forget_device(&b);
         assert!(snapshot(&a).is_none());
+    }
+
+    fn touch_down() -> Vec<u8> {
+        let mut packet = vec![8u8, 1, 0, 1];
+        for value in [1000i16, 1000, 10] {
+            packet.extend_from_slice(&value.to_le_bytes());
+        }
+        packet
+    }
+
+    fn pen_packet(flags: u8) -> Vec<u8> {
+        let mut packet = vec![9u8, flags];
+        for value in [1000i16, 1000, 2000, 0, 0] {
+            packet.extend_from_slice(&value.to_le_bytes());
+        }
+        packet
+    }
+
+    #[test]
+    fn each_devices_input_is_handled_by_its_own_settings() {
+        // Nothing may reach the real pointer: the injectors run dry for the whole test
+        // process. A dry run still reports the reason a real run would have.
+        crate::input_inject::set_injection_enabled(false);
+        let (first, second, third) = (FakeTablet::start(), FakeTablet::start(), FakeTablet::start());
+        let (a, b, c) = (unique_id("palm-a"), unique_id("palm-b"), unique_id("palm-c"));
+        let allowed = InputOverrides { enable_input: Some(true), touch: Some(true), pen: Some(true), ..InputOverrides::default() };
+        let with_palm = ConnectOptions {
+            input: InputOverrides { palm_rejection: Some(true), palm_linger_ms: Some(5_000), ..allowed },
+            ..ConnectOptions::default()
+        };
+        let without_palm = ConnectOptions {
+            input: InputOverrides { palm_rejection: Some(false), ..allowed },
+            ..ConnectOptions::default()
+        };
+        connect_endpoint(&a, first.endpoint(), with_palm).unwrap();
+        connect_endpoint(&b, second.endpoint(), without_palm).unwrap();
+        // The third device has no overrides: it follows the defaults, which inject nothing.
+        connect_endpoint(&c, third.endpoint(), ConnectOptions::default()).unwrap();
+        let mut sessions = [first.accept(), second.accept(), third.accept()];
+        for session in &mut sessions {
+            session.expect_type(17);
+        }
+        assert!(snapshot(&a).unwrap().input_settings.palm_rejection);
+        assert!(!snapshot(&b).unwrap().input_settings.palm_rejection);
+        assert!(!snapshot(&c).unwrap().effective.touch);
+
+        // Every device brings its pen into range, then touches.
+        for session in &mut sessions {
+            session.send(&pen_packet(0x02));
+            session.send(&touch_down());
+        }
+        for id in [&a, &b, &c] {
+            wait_for("the touch packet", || snapshot(id).unwrap().stats.input.touch.received == 1);
+        }
+        let (stats_a, stats_b, stats_c) = (
+            snapshot(&a).unwrap().stats.input,
+            snapshot(&b).unwrap().stats.input,
+            snapshot(&c).unwrap().stats.input,
+        );
+        // A: palm rejection on, its own pen is in range, so its touch is ignored for that.
+        assert_eq!(stats_a.touch.ignored_palm, 1, "{stats_a:?}");
+        assert_eq!(stats_a.touch.ignored_dry_run, 0);
+        assert!(snapshot(&a).unwrap().pen_in_range);
+        // B: palm rejection off, so its touch would be injected (this run is dry).
+        assert_eq!(stats_b.touch.ignored_palm, 0, "{stats_b:?}");
+        assert_eq!(stats_b.touch.ignored_dry_run, 1);
+        // C: touch and pen are not allowed for it at all.
+        assert_eq!((stats_c.touch.ignored_not_allowed, stats_c.pen.ignored_not_allowed), (1, 1), "{stats_c:?}");
+        assert_eq!(stats_a.pen.received, 1);
+
+        // Switching A's palm rejection off takes effect on its next packet.
+        set_device_input(&a, InputOverrides { palm_rejection: Some(false), ..allowed });
+        sessions[0].send(&touch_down());
+        wait_for("the second touch packet", || snapshot(&a).unwrap().stats.input.touch.received == 2);
+        let stats_a = snapshot(&a).unwrap().stats.input;
+        assert_eq!((stats_a.touch.ignored_palm, stats_a.touch.ignored_dry_run), (1, 1), "{stats_a:?}");
+        // The reasons were written to the event log, once each.
+        let events = event_log::list(Some(&a), 0);
+        assert!(events.iter().any(|event| event.code == "input.ignored.touch.palmRejection"));
+        assert!(events.iter().any(|event| event.code == "link.connected"));
+        for id in [&a, &b, &c] {
+            forget_device(id);
+        }
+    }
+
+    #[test]
+    fn display_caps_sent_after_the_identity_are_kept_for_the_device() {
+        use crate::protocol::client_sim::{identity_wire_bytes, sample_display_caps};
+        use crate::protocol::device::CAP_FLAG_DISPLAY_CAPS;
+        let tablet = FakeTablet::start();
+        let id = unique_id("caps");
+        connect_endpoint(&id, tablet.endpoint(), no_input()).unwrap();
+        let mut session = tablet.accept();
+        let host_caps = session.expect_type(17);
+        let host_flags = u32::from_le_bytes(host_caps[5..9].try_into().unwrap());
+        assert_ne!(host_flags & CAP_FLAG_DISPLAY_CAPS, 0, "the host asks for display caps");
+        assert!(snapshot(&id).unwrap().display_caps.is_none());
+
+        // The tablet answers the way the app does: identity, then display caps, because the
+        // host set flag bit 2.
+        let info = DeviceInfoPacket {
+            version: DEVICE_INFO_VERSION,
+            device_id: [0xC4; 16],
+            capabilities: 0,
+            screen_width: 2560,
+            screen_height: 1600,
+            refresh_hz: 60,
+            name: "Caps".into(),
+            model: "Test Tab".into(),
+            app_version: "0.26.1".into(),
+        };
+        session.send_raw(&identity_wire_bytes(host_flags, &info, &sample_display_caps()));
+        wait_for("display caps", || snapshot(&id).unwrap().display_caps.is_some());
+        let caps = snapshot(&id).unwrap().display_caps.unwrap();
+        assert_eq!(caps, sample_display_caps());
+        assert_eq!((caps.max_hz, caps.current_hz), (120, 60));
+        assert!(event_log::list(Some(&id), 0).iter().any(|event| event.code == "device.displayCaps"));
+        forget_device(&id);
     }
 
     #[test]

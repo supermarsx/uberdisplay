@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod diagnostics;
 mod diagnostics_report;
 mod display_probe;
 mod driver_manager;
@@ -9,14 +10,13 @@ mod service_manager;
 use uberdisplay_pc::{device_store, devices, profile_sync, usb_discovery};
 mod driver_probe;
 mod host_log;
-mod input_settings;
 mod transport_probe;
 mod settings_registry;
 
 // Modules shared with the other binaries live in the library crate.
 use uberdisplay_pc::{
-    adb_bridge, app_state, codec, host_transport, session, session_state, stream_loop,
-    vdd_protocol,
+    adb_bridge, app_state, codec, event_log, host_transport, input_config, session, session_state,
+    stream_loop, vdd_protocol,
 };
 
 #[tauri::command]
@@ -73,6 +73,26 @@ fn list_usb_devices() -> usb_discovery::UsbStatus {
 fn refresh_usb_devices() -> usb_discovery::UsbStatus {
     usb_discovery::refresh_now();
     usb_discovery::status()
+}
+
+/// Opens the UberDisplay app on an attached device, as tapping its icon does. Runs only when
+/// the user asks for it.
+#[tauri::command(async)]
+fn open_device_app(app_handle: tauri::AppHandle, serial: String) -> Result<usb_discovery::UsbStatus, String> {
+    let serial = serial.trim().to_string();
+    if serial.is_empty() || serial.len() > 128 || serial.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("That is not a USB serial.".to_string());
+    }
+    let adb = adb_bridge::find_adb()?;
+    let result = adb_bridge::launch_app(&adb, &serial, adb_bridge::APP_PACKAGE);
+    match &result {
+        Ok(()) => event_log::info(None, "usb.appOpened", format!("Asked {serial} to open the app.")),
+        Err(reason) => event_log::warning(None, "usb.appOpenFailed", format!("Opening the app on {serial} failed: {reason}")),
+    }
+    let _ = host_log::append_log(&app_handle, format!("Open the app on {serial}: {}", if result.is_ok() { "asked" } else { "failed" }));
+    result?;
+    usb_discovery::refresh_now();
+    Ok(usb_discovery::status())
 }
 
 /// Whether tablets can be found on the local network.
@@ -179,6 +199,14 @@ fn set_device_stream_overrides(
     device_id: String,
     overrides: device_store::StreamOverrides,
 ) -> Result<Vec<devices::DeviceView>, String> {
+    if let Some(encoder) = overrides.encoder.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+        if !device_store::ENCODER_CHOICES.contains(&encoder.to_ascii_lowercase().as_str()) {
+            return Err(format!("Unknown encoder \"{encoder}\". Use auto, hardware or software."));
+        }
+    }
+    if overrides.width.is_some() != overrides.height.is_some() {
+        return Err("Set both the width and the height of the stream, or neither.".to_string());
+    }
     if let Some(name) = overrides.codec.as_deref().filter(|name| !name.trim().is_empty()) {
         let codec_id =
             codec::codec_id_from_name(name).ok_or_else(|| "Unsupported codec".to_string())?;
@@ -533,6 +561,7 @@ fn update_settings(
         return Err("Codec not available on this host".to_string());
     }
     settings_registry::save_settings(&app_handle, &settings)?;
+    devices::set_host_stream_defaults(settings.clone());
     let _ = host_log::append_log(&app_handle, "Updated host settings");
     Ok(settings)
 }
@@ -541,6 +570,7 @@ fn update_settings(
 fn reset_settings(app_handle: tauri::AppHandle) -> Result<app_state::HostSettings, String> {
     let settings = app_state::HostSettings::default();
     settings_registry::save_settings(&app_handle, &settings)?;
+    devices::set_host_stream_defaults(settings.clone());
     let _ = host_log::append_log(&app_handle, "Reset host settings to defaults");
     Ok(settings)
 }
@@ -851,32 +881,195 @@ fn export_diagnostics(app_handle: tauri::AppHandle) -> Result<String, String> {
     Ok(path)
 }
 
+fn last_stream() -> Option<stream_loop::StreamInfo> {
+    LAST_STREAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+fn device_values() -> Vec<serde_json::Value> {
+    devices::list_views()
+        .iter()
+        .filter_map(|view| serde_json::to_value(view).ok())
+        .collect()
+}
+
+/// Host-wide diagnostics: app, OS, adb, driver, the encoder chosen and why, capture source
+/// and stream totals. Per-device data is in `list_devices`.
+#[tauri::command(async)]
+fn diagnostics_snapshot() -> diagnostics::HostDiagnostics {
+    diagnostics::host_diagnostics(last_stream())
+}
+
+/// The event log: at most 1000 entries kept in memory, oldest first. `deviceId` keeps the
+/// entries of one device; `afterSeq` only those newer than a sequence number already shown.
+#[tauri::command]
+fn list_events(device_id: Option<String>, after_seq: Option<u64>) -> Vec<event_log::Event> {
+    event_log::list(device_id.as_deref(), after_seq.unwrap_or(0))
+}
+
+#[tauri::command]
+fn clear_events() {
+    event_log::clear();
+}
+
+/// Lets the interface add to the event log (a failed command, an unhandled error). The text
+/// is length-limited; nothing else is done with it.
+#[tauri::command]
+fn record_event(severity: String, code: String, message: String, device_id: Option<String>) {
+    let severity = match severity.as_str() {
+        "error" => event_log::Severity::Error,
+        "warning" => event_log::Severity::Warning,
+        _ => event_log::Severity::Info,
+    };
+    let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(64).collect();
+    let message: String = message.chars().filter(|c| !c.is_control() || *c == '\n').take(2000).collect();
+    event_log::record(severity, device_id.as_deref(), &format!("ui.{code}"), message);
+}
+
+/// The diagnostics report as plain text. `redact` (default true) replaces serials,
+/// addresses, device ids, device names and user folders by labels.
+#[tauri::command(async)]
+fn diagnostics_report(redact: Option<bool>) -> String {
+    diagnostics::report_text(&diagnostics::host_diagnostics(last_stream()), &device_values(), redact.unwrap_or(true))
+}
+
+/// Writes the report into the app's data folder and returns the path of the file.
+#[tauri::command(async)]
+fn save_diagnostics_report(
+    app_handle: tauri::AppHandle,
+    redact: Option<bool>,
+    local_stamp: Option<String>,
+) -> Result<String, String> {
+    let report = diagnostics_report(redact);
+    let path = diagnostics::save_report(&app_handle, &report, local_stamp.as_deref())?;
+    let _ = host_log::append_log(&app_handle, "Saved a diagnostics report");
+    Ok(path)
+}
+
+/// Shows a saved report in the system file manager (`reveal`, the file selected) or opens it
+/// with the system's text viewer. `path` must be a report file inside the app's own
+/// diagnostics folder; anything else is refused.
+#[tauri::command]
+fn open_diagnostics_report(app_handle: tauri::AppHandle, path: String, reveal: bool) -> Result<(), String> {
+    let file = diagnostics::report_inside(&diagnostics::reports_dir(&app_handle)?, &path)?;
+    if reveal { diagnostics::reveal(&file) } else { diagnostics::open_path(&file) }
+}
+
+/// Opens the folder saved reports go to and answers with its path.
+#[tauri::command]
+fn open_diagnostics_folder(app_handle: tauri::AppHandle) -> Result<String, String> {
+    let dir = diagnostics::reports_dir(&app_handle)?;
+    diagnostics::open_path(&dir)?;
+    Ok(dir.display().to_string())
+}
+
+/// Self-test: runs the loopback stream check in a separate process and answers with its
+/// result. Uses no device, captures no screen, injects no input.
+#[tauri::command(async)]
+fn run_loopback_check() -> diagnostics::SelfTestResult {
+    let result = diagnostics::run_loopback_check();
+    event_log::record(
+        if result.passed { event_log::Severity::Info } else { event_log::Severity::Error },
+        None,
+        if result.passed { "selftest.loopback.passed" } else { "selftest.loopback.failed" },
+        result.summary.clone(),
+    );
+    result
+}
+
+/// What the last stream that started settled on, for diagnostics.
+static LAST_STREAM: std::sync::Mutex<Option<stream_loop::StreamInfo>> = std::sync::Mutex::new(None);
+
+/// What `stream_to_device` answers.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamStart {
+    codec_name: String,
+    width: u16,
+    height: u16,
+    /// Where the size came from: `stream`, `displayMode`, `device` or `default`.
+    size_source: &'static str,
+}
+
+/// Makes a connected device the active one, configures a video session at the device's
+/// effective stream size (its stream override, else its saved display mode, else the size it
+/// reports) and starts streaming to it.
+#[tauri::command(async)]
+fn stream_to_device(app_handle: tauri::AppHandle, device_id: String) -> Result<StreamStart, String> {
+    let stream = devices::effective_stream_of(&device_id, &settings_registry::load_settings(&app_handle))
+        .ok_or_else(|| format!("Unknown device {device_id}"))?;
+    let (width, height) = (stream.width as i32, stream.height as i32);
+    let selection =
+        configure_device_session(app_handle.clone(), device_id, width, height, width, height, 1)?;
+    start_session(app_handle)?;
+    Ok(StreamStart {
+        codec_name: selection.codec_name,
+        width: stream.width,
+        height: stream.height,
+        size_source: stream.size_source,
+    })
+}
+
 #[tauri::command]
 fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     let state = session_state::snapshot();
     let codec_id = state.codec_id.ok_or_else(|| "No negotiated codec".to_string())?;
     let config = session_state::config_snapshot().ok_or_else(|| "No session config".to_string())?;
-    let display_target_id = state.display_target_id.clone();
+    // Frame rate, bitrate, keyframe spacing and encoder come from the active device's own
+    // stream settings, else from the host settings; the stream clamps the rate to what the
+    // captured display can deliver. The display that is captured is the one the device is
+    // set to drive, else the session's.
+    let active = host_transport::active_device().and_then(|id| device_store::get(&id));
     let settings = session_settings(&app_handle);
-    // Frame rate, bitrate and keyframe spacing come from the active device's own stream
-    // settings, else from the host settings; the stream clamps the rate to what the captured
-    // display can deliver.
-    let params = stream_loop::StreamParams::from_settings(
+    let stream = active
+        .as_ref()
+        .map(|record| devices::effective_stream(record, &settings_registry::load_settings(&app_handle)));
+    let display_target_id = active
+        .as_ref()
+        .and_then(|record| record.target_display_id.clone())
+        .filter(|id| !id.trim().is_empty())
+        .or_else(|| state.display_target_id.clone());
+    let mut params = stream_loop::StreamParams::from_settings(
         codec_id,
         config.encoder_id,
         config.width,
         config.height,
-        settings.refresh_cap_hz,
+        stream.as_ref().map_or(settings.refresh_cap_hz, |stream| stream.refresh_cap_hz),
         settings.quality,
         settings.keyframe_interval,
         display_target_id,
     );
+    if let Some(preference) = stream
+        .as_ref()
+        .filter(|stream| stream.encoder != "auto")
+        .and_then(|stream| uberdisplay_pc::mf_encoder::EncoderPreference::from_name(&stream.encoder))
+    {
+        params.encoder_preference = preference;
+    }
     let info = stream_loop::start_streaming(params).map_err(|err| {
         session_state::update_lifecycle(app_state::SessionLifecycle::Error);
         let _ = host_log::append_log(&app_handle, format!("Session start failed: {err}"));
         err
     })?;
     session_state::update_lifecycle(app_state::SessionLifecycle::Streaming);
+    event_log::info(
+        host_transport::active_device().as_deref(),
+        "stream.started",
+        format!(
+            "Stream started: {}x{} at {} fps, {} kbps, encoder {} ({}). {} Capture: {}, {}.",
+            info.width,
+            info.height,
+            info.fps,
+            info.bitrate_kbps,
+            info.encoder,
+            if info.hardware_encoder { "hardware" } else { "software" },
+            info.encoder_note,
+            info.capture_path,
+            info.capture_scale
+        ),
+    );
+    if let Ok(mut last) = LAST_STREAM.lock() {
+        *last = Some(info.clone());
+    }
     let _ = host_log::append_log(
         &app_handle,
         format!(
@@ -943,7 +1136,7 @@ fn tcp_connect_and_configure(
     client_codec_mask: u32,
 ) -> Result<app_state::CodecSelection, String> {
     session_state::update_lifecycle(app_state::SessionLifecycle::Connecting);
-    apply_input_settings(&app_handle);
+    apply_input_settings();
     if let Err(err) = devices::connect_adhoc_tcp(&host, port) {
         session_state::update_lifecycle(app_state::SessionLifecycle::Error);
         return Err(err);
@@ -975,7 +1168,7 @@ fn usb_connect_and_configure(
     client_codec_mask: u32,
 ) -> Result<app_state::CodecSelection, String> {
     session_state::update_lifecycle(app_state::SessionLifecycle::Connecting);
-    apply_input_settings(&app_handle);
+    apply_input_settings();
     let forward = match devices::connect_adhoc_usb(serial.as_deref()) {
         Ok((_, forward)) => forward,
         Err(err) => {
@@ -1086,55 +1279,138 @@ fn set_device_input_permissions(
     Ok(devices::list_views())
 }
 
+/// Sets a device's own remote input and pen settings. Every field is a value or `null`;
+/// `null` follows the host default again. Applies at once, also to a connected device.
+#[tauri::command]
+fn set_device_input_overrides(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    overrides: input_config::InputOverrides,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let device = devices::set_input_overrides(&device_id, overrides)?;
+    let line = if device.input.is_empty() {
+        format!("{} follows the default input settings", device.name)
+    } else {
+        format!("Updated input settings for {}", device.name)
+    };
+    event_log::info(Some(&device.id), "settings.input", line.clone());
+    let _ = host_log::append_log(&app_handle, line);
+    Ok(devices::list_views())
+}
+
+/// Sets the display a device drives (`displayId` from `list_displays`, or `null` for the
+/// session's display) and the mode saved for it (`{ width, height, refreshHz }`, or `null` to
+/// follow what the device reports).
+#[tauri::command]
+fn set_device_display(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    display_id: Option<String>,
+    mode: Option<device_store::DisplayModeSetting>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let device = devices::set_display(&device_id, display_id, mode)?;
+    let line = format!(
+        "{} display: {}, mode {}",
+        device.name,
+        device.target_display_id.as_deref().unwrap_or("the session's display"),
+        device.display_mode.map_or_else(
+            || "as the device reports".to_string(),
+            |mode| format!("{}x{} at {} Hz", mode.width, mode.height, mode.refresh_hz)
+        )
+    );
+    event_log::info(Some(&device.id), "settings.display", line.clone());
+    let _ = host_log::append_log(&app_handle, line);
+    Ok(devices::list_views())
+}
+
+/// Sets how a device's settings profile is synced: `shared` (one profile for all devices in
+/// that mode) or `separate` (the host keeps this device's profile under its id).
+#[tauri::command]
+fn set_device_sync_mode(
+    app_handle: tauri::AppHandle,
+    device_id: String,
+    mode: String,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "shared" => device_store::SyncMode::Shared,
+        "separate" => device_store::SyncMode::Separate,
+        other => return Err(format!("Unknown sync mode \"{other}\". Use shared or separate.")),
+    };
+    let device = devices::set_sync_mode(&device_id, mode)?;
+    let line = format!(
+        "{}: settings are {}",
+        device.name,
+        if mode == device_store::SyncMode::Shared { "shared with the other devices" } else { "kept separate" }
+    );
+    event_log::info(Some(&device.id), "settings.sync", line.clone());
+    let _ = host_log::append_log(&app_handle, line);
+    Ok(devices::list_views())
+}
+
 /// Older name of `set_input_settings`.
 #[tauri::command]
 fn set_session_input_permissions(
     app_handle: tauri::AppHandle,
-    permissions: input_settings::HostInputSettings,
+    permissions: serde_json::Value,
 ) -> Result<(), String> {
     set_input_settings(app_handle, permissions).map(|_| ())
 }
 
-/// What input of the active device is injected right now: the saved host switches narrowed by
-/// that device's permissions. Without an active device, the host switches themselves.
+/// What input of the active device is injected right now: that device's effective settings.
+/// Without an active device, the host defaults.
 fn effective_input_permissions() -> app_state::InputPermissions {
     host_transport::active_device()
         .and_then(|id| host_transport::snapshot(&id))
         .map(|link| link.effective)
-        .unwrap_or_else(|| session_state::snapshot().input_permissions)
+        .unwrap_or_else(|| input_config::defaults().permissions())
 }
 
-/// Applies the saved host switches to every device, releasing whatever a switch that is now
-/// off still held down. Each device's own permissions narrow them further.
-fn apply_input_settings(app_handle: &tauri::AppHandle) -> app_state::InputPermissions {
-    let settings = input_settings::load_settings(app_handle);
-    host_transport::apply_input_permissions(settings.effective(None));
+/// Applies the host defaults to every device, releasing whatever a kind that is now off for
+/// a device still held down.
+fn apply_input_settings() -> app_state::InputPermissions {
+    host_transport::refresh_permissions();
     effective_input_permissions()
 }
 
+/// The host defaults for remote input and the pen. Every device follows them except where it
+/// has an override of its own.
 #[tauri::command]
-fn get_input_settings(app_handle: tauri::AppHandle) -> input_settings::HostInputSettings {
-    input_settings::load_settings(&app_handle)
+fn get_input_settings() -> input_config::InputSettings {
+    input_config::defaults()
 }
 
+/// Changes the host defaults. `settings` may carry all fields or only the ones to change;
+/// the rest keep their saved value.
 #[tauri::command]
 fn set_input_settings(
     app_handle: tauri::AppHandle,
-    settings: input_settings::HostInputSettings,
-) -> Result<input_settings::HostInputSettings, String> {
-    input_settings::save_settings(&app_handle, &settings)?;
-    apply_input_settings(&app_handle);
+    settings: serde_json::Value,
+) -> Result<input_config::InputSettings, String> {
+    let mut merged = serde_json::to_value(input_config::defaults()).map_err(|err| err.to_string())?;
+    match (merged.as_object_mut(), settings.as_object()) {
+        (Some(current), Some(changes)) => {
+            for (key, value) in changes {
+                current.insert(key.clone(), value.clone());
+            }
+        }
+        _ => return Err("The input settings must be an object.".to_string()),
+    }
+    let settings: input_config::InputSettings =
+        serde_json::from_value(merged).map_err(|err| format!("The input settings are not valid: {err}"))?;
+    let settings = input_config::set_defaults(settings)?;
+    apply_input_settings();
     let on_off = |enabled: bool| if enabled { "on" } else { "off" };
-    let _ = host_log::append_log(
-        &app_handle,
-        format!(
-            "Remote input: master {}, keyboard {}, touch {}, pen {}",
-            on_off(settings.enable_input),
-            on_off(settings.keyboard),
-            on_off(settings.touch),
-            on_off(settings.pen)
-        ),
+    let line = format!(
+        "Default remote input: master {}, keyboard {}, touch {}, pen {}, palm rejection {} ({} ms)",
+        on_off(settings.enable_input),
+        on_off(settings.keyboard),
+        on_off(settings.touch),
+        on_off(settings.pen),
+        on_off(settings.palm_rejection),
+        settings.palm_linger_ms
     );
+    event_log::info(None, "settings.input", line.clone());
+    let _ = host_log::append_log(&app_handle, line);
     Ok(settings)
 }
 
@@ -1142,8 +1418,8 @@ fn set_input_settings(
 #[serde(rename_all = "camelCase")]
 struct InputStatus {
     connected: bool,
-    /// The saved host switches.
-    settings: input_settings::HostInputSettings,
+    /// The host defaults.
+    settings: input_config::InputSettings,
     /// What is injected right now, after the active device's permissions.
     effective: app_state::InputPermissions,
     keys_injected: u64,
@@ -1181,7 +1457,7 @@ fn input_status(app_handle: tauri::AppHandle) -> InputStatus {
 
     InputStatus {
         connected: host_transport::is_connected(),
-        settings: input_settings::load_settings(&app_handle),
+        settings: input_config::defaults(),
         effective: effective_input_permissions(),
         keys_injected: uberdisplay_pc::input_inject::injected_count(),
         pointer_frames: uberdisplay_pc::pointer_inject::injected_frames(),
@@ -1239,8 +1515,15 @@ fn main() {
                 .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()));
             device_store::init(&data_dir);
             profile_sync::init(&data_dir);
-            // Nothing is injected until the saved switches say so.
-            apply_input_settings(&handle);
+            // Nothing is injected until the saved settings say so.
+            input_config::init(&data_dir);
+            apply_input_settings();
+            devices::set_host_stream_defaults(settings_registry::load_settings(&handle));
+            event_log::info(
+                None,
+                "host.started",
+                format!("UberDisplay host {} started", env!("CARGO_PKG_VERSION")),
+            );
             start_device_events(handle.clone());
             // Tablets on USB are looked for from here on, without the user asking.
             usb_discovery::start(&data_dir);
@@ -1279,6 +1562,20 @@ fn main() {
             set_usb_device_port,
             set_device_usb_options,
             set_device_stream_overrides,
+            open_device_app,
+            diagnostics_snapshot,
+            list_events,
+            clear_events,
+            record_event,
+            diagnostics_report,
+            save_diagnostics_report,
+            open_diagnostics_report,
+            open_diagnostics_folder,
+            run_loopback_check,
+            set_device_input_overrides,
+            set_device_display,
+            set_device_sync_mode,
+            stream_to_device,
             get_usb_settings,
             set_usb_settings,
             upsert_device,

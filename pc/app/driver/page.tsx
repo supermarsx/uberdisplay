@@ -93,7 +93,7 @@ export default function DriverPage() {
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       if (detail.includes("pipe unavailable")) {
-        toast("Service offline. Install/start the VDD service first.", "error");
+        toast("Service not running. Install and start the VDD service.", "error");
       } else {
         toast("Unable to run driver action.", "error");
       }
@@ -137,9 +137,9 @@ export default function DriverPage() {
       };
       await invoke("driver_pipe_set_toggle", { option: optionMap[key], enabled });
       setDriverToggles((prev) => ({ ...prev, [key]: enabled }));
-      toast("Driver toggle updated.", "success");
+      toast("Driver option updated.", "success");
     } catch (err) {
-      toast("Unable to update driver toggle.", "error");
+      toast("Unable to update driver option.", "error");
       console.error(err);
     }
   };
@@ -168,7 +168,7 @@ export default function DriverPage() {
       <>
         {header}
         {backend === "loading" ? (
-          <Loading>Asking the host which platform it runs on</Loading>
+          <Loading>Checking host platform</Loading>
         ) : (
           <EmptyState title="Windows only">
             The virtual display driver and its service exist only on Windows hosts.
@@ -186,7 +186,7 @@ export default function DriverPage() {
         <Card
           className="span-7 wide-6"
           title="Driver manager"
-          subtitle="Windows only. Install requires admin once."
+          subtitle="Windows only. Installing needs administrator rights once."
           busy={loading}
         >
           <div className="status-row">

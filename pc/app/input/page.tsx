@@ -1,87 +1,102 @@
 "use client";
 
-// Input: the host-wide switches for injecting what a connected device sends, and what is
-// being injected right now.
+// Input: the defaults for remote input and the pen, one device's own settings over them,
+// and what is being injected right now.
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import { InputSettingsEditor } from "../components/DeviceSettings";
 import { useToast } from "../components/Toast";
-import { Card, Check, Metric, Metrics, PageHeader, Status } from "../components/ui";
+import { Card, Metric, Metrics, PageHeader, Status } from "../components/ui";
 import { useHost } from "../lib/host";
-import { invoke } from "../lib/tauri";
-
-type InputControls = {
-  enableInput: boolean;
-  captureOnConnect: boolean;
-  touch: boolean;
-  pen: boolean;
-  keyboard: boolean;
-};
+import { describeError, invoke } from "../lib/tauri";
+import { fallbackInputSettings, type DeviceView, type InputOverrides, type InputSettings } from "../lib/types";
 
 export default function InputPage() {
-  const { inputStatus, backend } = useHost();
+  const { inputStatus, backend, devices, setDevices } = useHost();
   const toast = useToast();
-  // Off until the saved host settings are loaded: nothing is injected by default.
-  const [inputControls, setInputControls] = useState<InputControls>({
-    enableInput: false,
-    captureOnConnect: true,
-    touch: false,
-    pen: false,
-    keyboard: false,
-  });
+  // Until the saved defaults are loaded the switches show the built-in defaults: nothing is
+  // injected.
+  const [defaults, setDefaults] = useState<InputSettings>(fallbackInputSettings);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // "" edits the defaults; a device id edits that device's own settings.
+  const [target, setTarget] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadInputSettings = async () => {
-      try {
-        const data = await invoke<{
-          enableInput: boolean;
-          touch: boolean;
-          pen: boolean;
-          keyboard: boolean;
-        }>("get_input_settings");
-        if (!cancelled) {
-          setInputControls((prev) => ({ ...prev, ...data }));
-          setLoaded(true);
-        }
-      } catch (_error) {
-        // Outside the host shell there is nothing to load.
-      }
-    };
-    loadInputSettings();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleInputToggle = async (label: string, enabled: boolean, nextPermissions: InputControls) => {
-    const previous = inputControls;
+  const load = async () => {
     try {
-      // Saved on the host and applied to the running session at once; turning an input off
-      // releases the keys or pointers it still holds.
-      await invoke("set_input_settings", {
-        settings: {
-          enableInput: nextPermissions.enableInput,
-          touch: nextPermissions.touch,
-          pen: nextPermissions.pen,
-          keyboard: nextPermissions.keyboard,
-        },
-      });
-      toast(`Remote input ${label} ${enabled ? "enabled" : "disabled"}.`, "success");
+      const data = await invoke<InputSettings>("get_input_settings");
+      if (data) {
+        setDefaults({ ...fallbackInputSettings, ...data });
+        setLoaded(true);
+        setLoadError(null);
+      }
     } catch (err) {
-      // Show what is really in effect.
-      setInputControls(previous);
-      toast("Unable to update remote input.", "error");
-      console.error(err);
+      setLoadError(describeError(err, "The saved input settings could not be read."));
     }
   };
 
-  const toggle = (key: keyof InputControls, label: string) => (next: boolean) => {
-    const nextState = { ...inputControls, [key]: next };
-    setInputControls(nextState);
-    handleInputToggle(label, next, nextState);
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saved = (devices ?? []).filter((device: DeviceView) => !device.discovered);
+  const device = saved.find((candidate) => candidate.id === target) ?? null;
+
+  /** Saves changed defaults. The switches keep their previous value when the save fails. */
+  const saveDefaults = async (changes: Partial<InputSettings>) => {
+    if (busy) {
+      return;
+    }
+    const previous = defaults;
+    setDefaults({ ...defaults, ...changes });
+    setBusy(true);
+    try {
+      const result = await invoke<InputSettings>("set_input_settings", { settings: changes });
+      if (result) {
+        setDefaults({ ...fallbackInputSettings, ...result });
+      }
+    } catch (err) {
+      setDefaults(previous);
+      toast(describeError(err, "The input settings were not saved. The previous values are still in effect."), "error");
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const saveDevice = async (overrides: InputOverrides) => {
+    if (!device || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const list = await invoke<DeviceView[]>("set_device_input_overrides", { deviceId: device.id, overrides });
+      setDevices(list ?? []);
+    } catch (err) {
+      toast(describeError(err, `The input settings of ${device.name} were not saved.`), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const values = device ? device.inputSettings ?? defaults : defaults;
+  const editor = (part: "input" | "pen") =>
+    device ? (
+      <InputSettingsEditor
+        part={part}
+        values={values}
+        defaults={defaults}
+        overrides={device.inputOverrides ?? {}}
+        busy={busy}
+        onChange={saveDevice}
+      />
+    ) : (
+      <InputSettingsEditor part={part} values={values} busy={busy || !loaded} onDefaultsChange={saveDefaults} />
+    );
+  const overrideCount = device
+    ? Object.values(device.inputOverrides ?? {}).filter((value) => value !== null && value !== undefined).length
+    : 0;
 
   const injecting = inputStatus?.effective.enableInput
     ? [
@@ -97,39 +112,60 @@ export default function InputPage() {
       <PageHeader
         eyebrow="Input"
         title="Remote input"
-        lede="Choose what a connected device may control on this PC. Everything is off until you turn it on."
+        lede="What connected devices may control on this PC. Keyboard, touch and pen are off until they are turned on."
       />
 
       <div className="grid">
         <Card
-          className="span-7 wide-6"
-          title="Allow from the device"
-          subtitle="Saved on this PC and applied to the running session immediately"
-          busy={backend === "loading"}
+          className="span-12"
+          title="Settings to edit"
+          subtitle="The defaults apply to every device. A device can have its own value for any setting."
         >
-          <div className="stack">
-            <Check label="Enable input" checked={inputControls.enableInput} onChange={toggle("enableInput", "master")} />
-            <div className="checks">
-              <Check label="Keyboard" checked={inputControls.keyboard} onChange={toggle("keyboard", "keyboard")} />
-              <Check label="Touch" checked={inputControls.touch} onChange={toggle("touch", "touch")} />
-              <Check label="Pen" checked={inputControls.pen} onChange={toggle("pen", "pen")} />
-            </div>
-            <Check
-              label="Capture on connect"
-              checked={inputControls.captureOnConnect}
-              onChange={toggle("captureOnConnect", "auto-capture")}
-            />
-          </div>
+          <label className="setting-row">
+            <span>Edit</span>
+            <select className="input" value={device ? device.id : ""} onChange={(event) => setTarget(event.target.value)}>
+              <option value="">Defaults for all devices</option>
+              {saved.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="note">
-            Off by default. Enable input is the master switch over keyboard, touch and pen. A paired device&apos;s own
-            permissions, set on the <Link href="/">Devices</Link> view, can only narrow these.
+            {device
+              ? `${device.name} has ${overrideCount === 0 ? "no settings of its own and follows the defaults" : `${overrideCount} setting${overrideCount === 1 ? "" : "s"} of its own`}. A setting with its own value has a Reset to default control.`
+              : "Changes are saved on this PC and apply at once to every device that has no value of its own for the setting. Switching an input off releases the keys or pointers it still holds."}
           </p>
-          {backend === "online" && !loaded && (
-            <p className="note error">The saved switches could not be read from the host.</p>
+          {loadError && (
+            <p className="note error">
+              {loadError}{" "}
+              <button className="button small quiet" type="button" onClick={load}>
+                Retry
+              </button>
+            </p>
           )}
         </Card>
 
-        <Card className="span-5 wide-6" title="Injecting now" subtitle="After the active device's permissions">
+        <Card
+          className="span-6"
+          title="Remote input (keyboard, touch)"
+          subtitle={device ? `Settings of ${device.name}` : "Defaults for all devices"}
+          busy={backend === "loading"}
+        >
+          {editor("input")}
+        </Card>
+
+        <Card
+          className="span-6"
+          title="Pen"
+          subtitle={device ? `Settings of ${device.name}` : "Defaults for all devices"}
+          busy={backend === "loading"}
+        >
+          {editor("pen")}
+        </Card>
+
+        <Card className="span-12" title="Injecting now" subtitle="For the active device, by its effective settings">
           {inputStatus ? (
             <>
               <div className="status-row">

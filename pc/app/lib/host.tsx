@@ -31,7 +31,7 @@ type HostContextValue = {
   platform: string;
   /** Every saved device with its live state (`list_devices`, kept fresh by `devices-changed`). */
   devices: DeviceView[];
-  /** Detected but not added yet: the `discovered` rows of the same list (tablets on USB). */
+  /** Detected but not added yet: the `discovered` rows of the same list (devices on USB). */
   availableDevices: DeviceView[];
   /** `available_devices`: USB detection's state and why the network is not searched. */
   available: AvailableDevices | null;
