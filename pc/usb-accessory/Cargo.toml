@@ -1,0 +1,40 @@
+[package]
+name = "uberdisplay-usb-accessory"
+version = "0.26.1"
+edition = "2021"
+description = "Host side of the UberDisplay USB cable routes: Android Open Accessory switch, bulk link, session preamble, driver checks and tethering detection"
+license-file = "../../license.md"
+publish = false
+
+[lib]
+name = "usb_accessory"
+
+[dependencies]
+nusb = "0.2.9"
+getrandom = "0.3"
+futures-core = { version = "0.3", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_Devices_Usb",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+] }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[workspace]

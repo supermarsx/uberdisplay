@@ -1,0 +1,51 @@
+# UberDisplay: let the logged-in user talk to Android devices over USB.
+#
+# Install:
+#   sudo cp 60-uberdisplay-usb-accessory.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+# then replug the tablet.
+#
+# "uaccess" gives access to the user at the seat (systemd-logind). It must be
+# set before 73-seat-late.rules runs, hence the 60- prefix. On a system
+# without logind, replace TAG+="uaccess" with GROUP="plugdev", MODE="0660".
+
+ACTION=="remove", GOTO="uberdisplay_usb_end"
+SUBSYSTEM!="usb", GOTO="uberdisplay_usb_end"
+ENV{DEVTYPE}!="usb_device", GOTO="uberdisplay_usb_end"
+
+# A tablet in accessory mode: accessory, accessory + adb, and the audio variants.
+ATTR{idVendor}=="18d1", ATTR{idProduct}=="2d00", TAG+="uaccess"
+ATTR{idVendor}=="18d1", ATTR{idProduct}=="2d01", TAG+="uaccess"
+ATTR{idVendor}=="18d1", ATTR{idProduct}=="2d04", TAG+="uaccess"
+ATTR{idVendor}=="18d1", ATTR{idProduct}=="2d05", TAG+="uaccess"
+
+# A tablet in its normal mode, so that the accessory switch can be sent.
+# Any device with an MTP/PTP or adb interface (udev's own probes set these).
+ENV{ID_MTP_DEVICE}=="1", TAG+="uaccess"
+ENV{ID_GPHOTO2}=="1", TAG+="uaccess"
+ENV{adb_user}=="yes", TAG+="uaccess"
+ENV{ID_USB_INTERFACES}=="*:060101:*", TAG+="uaccess"
+ENV{ID_USB_INTERFACES}=="*:ff4201:*", TAG+="uaccess"
+
+# Tablets that show neither (charging only, tethering): by vendor.
+ATTR{idVendor}=="04e8", TAG+="uaccess"
+ATTR{idVendor}=="18d1", TAG+="uaccess"
+ATTR{idVendor}=="22b8", TAG+="uaccess"
+ATTR{idVendor}=="2717", TAG+="uaccess"
+ATTR{idVendor}=="12d1", TAG+="uaccess"
+ATTR{idVendor}=="22d9", TAG+="uaccess"
+ATTR{idVendor}=="2a70", TAG+="uaccess"
+ATTR{idVendor}=="0bb4", TAG+="uaccess"
+ATTR{idVendor}=="1004", TAG+="uaccess"
+ATTR{idVendor}=="0fce", TAG+="uaccess"
+ATTR{idVendor}=="2d95", TAG+="uaccess"
+ATTR{idVendor}=="17ef", TAG+="uaccess"
+ATTR{idVendor}=="0b05", TAG+="uaccess"
+ATTR{idVendor}=="19d2", TAG+="uaccess"
+ATTR{idVendor}=="2a45", TAG+="uaccess"
+ATTR{idVendor}=="1949", TAG+="uaccess"
+ATTR{idVendor}=="1bbb", TAG+="uaccess"
+ATTR{idVendor}=="2ae5", TAG+="uaccess"
+ATTR{idVendor}=="2e04", TAG+="uaccess"
+
+LABEL="uberdisplay_usb_end"
