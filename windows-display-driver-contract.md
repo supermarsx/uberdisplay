@@ -1,0 +1,9 @@
+# Windows virtual-display ownership contract
+
+The current Windows service controls a pre-existing, separately supplied legacy MttVDD instance; it is not an indirect display driver. The service must not select devices using a friendly name, a partial instance ID, or the mere presence of an INF. The Windows service accepts only a single exact root model for legacy actions and refuses ambiguous matches.
+
+An UberDisplay-owned driver should use an explicitly reviewed, separate hardware ID (proposed `ROOT\\UBERDISPLAYVDD`) and an immutable package identifier. Do not add that ID to live mutating controls until the package's signed provider, INF instance match and package identity can be verified using device properties. Family/model matching alone is not package ownership or provenance. Device presence, active display topology, selected EDID profile, output color space, captured frame representation, and encoded stream metadata are distinct evidence.
+
+The initial driver profile should advertise SDR only. Before claiming HDR, require IddCx-capable DDI and reviewed EDID/profile, genuine 10-bit-or-better capture rather than the current 8-bit path, checked codec transfer/primaries/range metadata and a negotiated viewer rendering path. Reading an output's PQ space or component depth with DXGI does not establish HDR capture or transport.
+
+No driver install or signature bypass is part of this test. Synthetic identity tests cover unrelated virtual displays, prefix lookalikes, reserved-but-unprovisioned owned model, malformed IDs and ambiguity; Windows diagnostics must build and run without requiring a driver. A later expressly authorized disposable Windows fixture must separately prove package staging, new devnode creation, active extended output, hotplug/remove handling, and independent verified color markers.

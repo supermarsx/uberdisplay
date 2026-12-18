@@ -8,6 +8,7 @@ pub fn list_displays() -> Vec<DisplayInfo> {
     use windows::core::PCWSTR;
 
     let mut displays = Vec::new();
+    let color_by_output = query_output_colors();
     let mut device_index = 0;
 
     loop {
@@ -28,6 +29,12 @@ pub fn list_displays() -> Vec<DisplayInfo> {
 
         let (width, height, refresh_hz) = query_display_mode(&display_device.DeviceName);
 
+        let color = if active {
+            color_by_output.get(&id.to_ascii_lowercase()).cloned()
+        } else {
+            None
+        };
+
         displays.push(DisplayInfo {
             id,
             name,
@@ -37,6 +44,7 @@ pub fn list_displays() -> Vec<DisplayInfo> {
             height,
             refresh_hz,
             is_virtual,
+            color,
         });
 
         device_index += 1;
@@ -145,4 +153,80 @@ fn to_wide(value: &str) -> Vec<u16> {
     let mut wide: Vec<u16> = value.encode_utf16().collect();
     wide.push(0);
     wide
+}
+
+#[cfg(windows)]
+fn query_output_colors() -> std::collections::HashMap<String, crate::app_state::DisplayColorInfo> {
+    use crate::app_state::DisplayColorInfo;
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6, DXGI_OUTPUT_DESC1,
+    };
+
+    let mut colors = std::collections::HashMap::new();
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return colors;
+    };
+    for adapter_index in 0.. {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(adapter_index) }) else {
+            break;
+        };
+        for output_index in 0.. {
+            let Ok(output) = (unsafe { adapter.EnumOutputs(output_index) }) else {
+                break;
+            };
+            let Ok(output6) = output.cast::<IDXGIOutput6>() else {
+                continue;
+            };
+            let mut desc = DXGI_OUTPUT_DESC1::default();
+            if unsafe { output6.GetDesc1(&mut desc) }.is_err() || !desc.AttachedToDesktop.as_bool() {
+                continue;
+            }
+            let name = utf16_to_string(&desc.DeviceName).to_ascii_lowercase();
+            if name.is_empty() {
+                continue;
+            }
+            colors.insert(
+                name,
+                DisplayColorInfo {
+                    output_color_space: output_color_space(desc.ColorSpace).into(),
+                    output_bits_per_color: (desc.BitsPerColor > 0).then_some(desc.BitsPerColor),
+                },
+            );
+        }
+    }
+    colors
+}
+
+#[cfg(windows)]
+fn output_color_space(space: windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_TYPE) -> &'static str {
+    use windows::Win32::Graphics::Dxgi::Common::{
+        DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,
+        DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+    };
+    match space {
+        DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 => "RGB / Rec.709 / gamma 2.2",
+        DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 => "RGB / Rec.2020 / PQ",
+        DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 => "RGB / Rec.709 / linear",
+        _ => "Other or unknown",
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Dxgi::Common::*;
+
+    #[test]
+    fn output_color_space_does_not_infer_pq_from_bit_depth_or_unknown_space() {
+        assert_eq!(
+            output_color_space(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709),
+            "RGB / Rec.709 / gamma 2.2"
+        );
+        assert_eq!(
+            output_color_space(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020),
+            "RGB / Rec.2020 / PQ"
+        );
+        assert_eq!(output_color_space(DXGI_COLOR_SPACE_CUSTOM), "Other or unknown");
+    }
 }

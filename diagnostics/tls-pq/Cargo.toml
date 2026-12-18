@@ -1,0 +1,9 @@
+[package]
+name = "uberdisplay-tls-pq-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+rcgen = "=0.14.10"
