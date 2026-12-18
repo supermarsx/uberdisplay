@@ -80,11 +80,23 @@ class DecoderController {
 
     fun getStatus(): DecoderStatus = status
 
+    /** Display setting "Low-latency decoding"; applies the next time the decoder starts. */
+    @Volatile
+    var lowLatency: Boolean = true
+
     private fun initDecoder() {
         releaseDecoder()
         val currentSurface = surface ?: return
         val mime = status.mimeType
         val format = MediaFormat.createVideoFormat(mime, status.width, status.height)
+        // A display stream wants the newest frame now, not smooth playback later.
+        if (lowLatency && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        }
+        if (lowLatency && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            format.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
+            format.setInteger(MediaFormat.KEY_PRIORITY, 0)
+        }
         try {
             val codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, currentSurface, null, 0)

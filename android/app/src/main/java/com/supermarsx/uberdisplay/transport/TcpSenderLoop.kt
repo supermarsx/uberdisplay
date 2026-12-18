@@ -4,7 +4,11 @@ import com.supermarsx.uberdisplay.Diagnostics
 import com.supermarsx.uberdisplay.protocol.StreamChunkWriter
 import java.io.OutputStream
 
-class TcpSenderLoop(private val queue: TcpSenderQueue) {
+class TcpSenderLoop(
+    private val queue: TcpSenderQueue,
+    /** How often the outbox is checked. Short enough that typed keys feel immediate. */
+    private val pollMs: Long = ConnectionSettings.DEFAULT_SEND_POLL_MS.toLong()
+) {
     @Volatile
     private var running = false
     private var thread: Thread? = null
@@ -31,7 +35,7 @@ class TcpSenderLoop(private val queue: TcpSenderQueue) {
                     }
                 }
                 try {
-                    Thread.sleep(50)
+                    Thread.sleep(pollMs.coerceAtLeast(1L))
                 } catch (_: InterruptedException) {
                     return@Thread
                 }

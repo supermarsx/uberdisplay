@@ -26,6 +26,11 @@ class ConnectionController(
         start(TransportManager.Mode.AOAP)
     }
 
+    /** Hands the Connection settings to the listener; safe to call while it runs. */
+    fun configure(settings: com.supermarsx.uberdisplay.transport.ConnectionSettings) {
+        listener.configure(settings)
+    }
+
     fun stop() {
         transportManager.stop()
         listener.stop()
