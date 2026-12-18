@@ -1,0 +1,7 @@
+<resources>
+    <dimen name="page_padding">32dp</dimen>
+    <dimen name="content_max_width">720dp</dimen>
+    <dimen name="card_padding">24dp</dimen>
+    <dimen name="address_text">32sp</dimen>
+    <dimen name="headline_text">34sp</dimen>
+</resources>

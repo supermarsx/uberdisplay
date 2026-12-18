@@ -1,10 +1,186 @@
 <resources>
     <string-array name="connection_mode_entries">
-        <item>TCP (Wi-Fi)</item>
-        <item>AOAP (USB)</item>
+        <item>Wi-Fi / Ethernet</item>
+        <item>USB cable</item>
     </string-array>
     <string-array name="connection_mode_values">
         <item>tcp</item>
         <item>aoap</item>
+    </string-array>
+    <string-array name="orientation_entries">
+        <item>Follow the tablet</item>
+        <item>Landscape</item>
+        <item>Portrait</item>
+        <item>Landscape, flipped</item>
+        <item>Portrait, flipped</item>
+    </string-array>
+    <string-array name="orientation_values">
+        <item>auto</item>
+        <item>landscape</item>
+        <item>portrait</item>
+        <item>landscape_reverse</item>
+        <item>portrait_reverse</item>
+    </string-array>
+    <string-array name="theme_entries">
+        <item>Follow the system</item>
+        <item>Dark</item>
+        <item>Light</item>
+    </string-array>
+    <string-array name="theme_values">
+        <item>system</item>
+        <item>dark</item>
+        <item>light</item>
+    </string-array>
+    <string-array name="backdrop_fade_entries">
+        <item>Subtle</item>
+        <item>Balanced</item>
+        <item>Vivid</item>
+    </string-array>
+    <string-array name="backdrop_fade_values">
+        <item>subtle</item>
+        <item>balanced</item>
+        <item>vivid</item>
+    </string-array>
+    <string-array name="kbd_layout_entries">
+        <item>Automatic, by width</item>
+        <item>Full size, with number pad</item>
+        <item>Tenkeyless, no number pad</item>
+        <item>75%, compact with function row</item>
+        <item>60%, function keys behind Fn</item>
+        <item>Number pad only</item>
+        <item>Phone, narrow</item>
+    </string-array>
+    <string-array name="kbd_layout_values">
+        <item>auto</item>
+        <item>full</item>
+        <item>tkl</item>
+        <item>75</item>
+        <item>60</item>
+        <item>numpad</item>
+        <item>phone</item>
+    </string-array>
+    <string-array name="macro_size_entries">
+        <item>Small</item>
+        <item>Medium</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="macro_size_values">
+        <item>small</item>
+        <item>medium</item>
+        <item>large</item>
+    </string-array>
+    <string-array name="pen_curve_entries">
+        <item>Much softer</item>
+        <item>Softer</item>
+        <item>Linear</item>
+        <item>Firmer</item>
+        <item>Much firmer</item>
+    </string-array>
+    <string-array name="pen_curve_values">
+        <item>softer</item>
+        <item>soft</item>
+        <item>linear</item>
+        <item>firm</item>
+        <item>firmer</item>
+    </string-array>
+    <string-array name="pen_side_button_entries">
+        <item>Barrel button (right-click in most apps)</item>
+        <item>Eraser while held</item>
+        <item>Gestures only</item>
+    </string-array>
+    <string-array name="pen_side_button_values">
+        <item>barrel</item>
+        <item>eraser</item>
+        <item>none</item>
+    </string-array>
+    <string-array name="connection_network_entries">
+        <item>Automatic</item>
+        <item>Wi-Fi only</item>
+        <item>Ethernet only</item>
+        <item>Any network</item>
+    </string-array>
+    <string-array name="connection_network_values">
+        <item>auto</item>
+        <item>wifi</item>
+        <item>ethernet</item>
+        <item>any</item>
+    </string-array>
+    <string-array name="connection_allow_entries">
+        <item>Any PC on the network</item>
+        <item>Only PCs I approve</item>
+        <item>Only one address</item>
+    </string-array>
+    <string-array name="connection_allow_values">
+        <item>anyone</item>
+        <item>approved</item>
+        <item>single</item>
+    </string-array>
+    <string-array name="connection_grace_entries">
+        <item>Stop straight away</item>
+        <item>For 10 seconds</item>
+        <item>For 60 seconds</item>
+    </string-array>
+    <string-array name="connection_grace_values">
+        <item>0</item>
+        <item>10</item>
+        <item>60</item>
+    </string-array>
+    <string-array name="connection_send_poll_entries">
+        <item>1 ms</item>
+        <item>2 ms</item>
+        <item>4 ms</item>
+        <item>8 ms</item>
+        <item>16 ms</item>
+    </string-array>
+    <string-array name="connection_send_poll_values">
+        <item>1</item>
+        <item>2</item>
+        <item>4</item>
+        <item>8</item>
+        <item>16</item>
+    </string-array>
+    <string-array name="connection_idle_entries">
+        <item>Never</item>
+        <item>After 30 seconds</item>
+        <item>After 2 minutes</item>
+        <item>After 10 minutes</item>
+    </string-array>
+    <string-array name="connection_idle_values">
+        <item>0</item>
+        <item>30</item>
+        <item>120</item>
+        <item>600</item>
+    </string-array>
+    <string-array name="haptic_strength_entries">
+        <item>Light</item>
+        <item>Normal</item>
+        <item>Strong</item>
+    </string-array>
+    <string-array name="haptic_strength_values">
+        <item>light</item>
+        <item>normal</item>
+        <item>strong</item>
+    </string-array>
+    <string-array name="auto_hide_delay_entries">
+        <item>Never</item>
+        <item>After 2 seconds</item>
+        <item>After 5 seconds</item>
+        <item>After 10 seconds</item>
+    </string-array>
+    <string-array name="auto_hide_delay_values">
+        <item>0</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+    </string-array>
+    <string-array name="stats_content_entries">
+        <item>Video and network</item>
+        <item>Video only</item>
+        <item>Network only</item>
+    </string-array>
+    <string-array name="stats_content_values">
+        <item>all</item>
+        <item>video</item>
+        <item>network</item>
     </string-array>
 </resources>

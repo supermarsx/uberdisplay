@@ -1,11 +1,25 @@
 <resources>
-    <color name="uberdisplay_primary">#1E1E1E</color>
-    <color name="uberdisplay_primary_variant">#121212</color>
-    <color name="uberdisplay_on_primary">#FFFFFF</color>
-    <color name="uberdisplay_secondary">#8FA38C</color>
-    <color name="uberdisplay_on_secondary">#101010</color>
-    <color name="status_idle_bg">#2D2D2D</color>
-    <color name="status_waiting_bg">#3A3A1E</color>
-    <color name="status_connected_bg">#1E3A2B</color>
-    <color name="status_error_bg">#3A1E1E</color>
+    <!-- Light theme: ink on parchment. Dark values live in values-night/colors.xml.
+         Shared with the documentation site (docs/site.css). -->
+    <color name="ud_ink">#F6F1E6</color>
+    <color name="ud_surface">#FBF8F1</color>
+    <color name="ud_raised">#EDE6D6</color>
+    <color name="ud_raised_high">#E2DAC7</color>
+    <color name="ud_border">#CFC6B2</color>
+    <color name="ud_primary">#14130F</color>
+    <color name="ud_accent">#2B50C8</color>
+    <color name="ud_on_accent">#FFFFFF</color>
+    <color name="ud_strong">#14130F</color>
+    <color name="ud_text">#14130F</color>
+    <color name="ud_muted">#5C574C</color>
+    <color name="ud_gold">#856520</color>
+    <!-- The gold rule inside a primary (ink) button needs the brighter leaf. -->
+    <color name="ud_gold_on_primary">#C9A45C</color>
+    <color name="ud_danger">#B83A24</color>
+    <color name="ud_warn">#856520</color>
+    <color name="ud_ok">#1F7A5C</color>
+    <color name="ud_scrim">#E6F6F1E6</color>
+    <color name="ud_key">#FBF8F1</color>
+    <color name="ud_key_special">#EDE6D6</color>
+    <bool name="ud_light_bars">true</bool>
 </resources>

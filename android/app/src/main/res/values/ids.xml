@@ -1,0 +1,4 @@
+<resources>
+    <item name="backdrop_image" type="id" />
+    <item name="pref_reset_button" type="id" />
+</resources>

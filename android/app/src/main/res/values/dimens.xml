@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="page_padding">20dp</dimen>
+    <dimen name="content_max_width">560dp</dimen>
+    <dimen name="card_padding">20dp</dimen>
+    <dimen name="gap">16dp</dimen>
+    <dimen name="address_text">26sp</dimen>
+    <dimen name="headline_text">30sp</dimen>
+    <bool name="two_pane">false</bool>
+</resources>

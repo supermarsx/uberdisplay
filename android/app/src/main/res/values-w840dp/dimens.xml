@@ -1,0 +1,6 @@
+<resources>
+    <dimen name="page_padding">40dp</dimen>
+    <dimen name="content_max_width">1120dp</dimen>
+    <dimen name="gap">20dp</dimen>
+    <bool name="two_pane">true</bool>
+</resources>

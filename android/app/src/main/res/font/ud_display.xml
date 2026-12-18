@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cormorant Garamond (SIL OFL 1.1): headlines, titles and button labels. It is a light,
+     small face, so the lightest weight used is semibold. Weights come from the variable
+     font's wght axis on Android 8+; older versions fall back to its default instance. -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <font
+        android:font="@font/cormorant_garamond_vf"
+        android:fontStyle="normal"
+        android:fontVariationSettings="'wght' 600"
+        android:fontWeight="400"
+        app:font="@font/cormorant_garamond_vf"
+        app:fontStyle="normal"
+        app:fontVariationSettings="'wght' 600"
+        app:fontWeight="400" />
+    <font
+        android:font="@font/cormorant_garamond_vf"
+        android:fontStyle="normal"
+        android:fontVariationSettings="'wght' 700"
+        android:fontWeight="700"
+        app:font="@font/cormorant_garamond_vf"
+        app:fontStyle="normal"
+        app:fontVariationSettings="'wght' 700"
+        app:fontWeight="700" />
+</font-family>

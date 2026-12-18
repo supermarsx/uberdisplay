@@ -1,0 +1,29 @@
+<resources>
+    <!-- Shared with the documentation site (docs/site.css): ink and parchment, with
+         ultramarine, verdigris and gold leaf as the only colours. -->
+    <color name="ud_ink">#0B0B0C</color>
+    <color name="ud_surface">#141416</color>
+    <color name="ud_raised">#1D1D20</color>
+    <color name="ud_raised_high">#29292D</color>
+    <color name="ud_border">#3A3833</color>
+    <!-- Primary actions are parchment on ink. -->
+    <color name="ud_primary">#F3EDE0</color>
+    <!-- Ultramarine: the single interactive accent. -->
+    <color name="ud_accent">#3B6BF0</color>
+    <color name="ud_strong">#F3EDE0</color>
+    <color name="ud_text">#F3EDE0</color>
+    <color name="ud_muted">#A9A397</color>
+    <!-- Gold leaf: thin rules and small labels only. -->
+    <color name="ud_gold">#C9A45C</color>
+    <!-- On a parchment button the rule uses the darker leaf so it stays visible. -->
+    <color name="ud_gold_on_primary">#856520</color>
+    <color name="ud_danger">#E2553D</color>
+    <color name="ud_warn">#C9A45C</color>
+    <!-- Verdigris: connected. -->
+    <color name="ud_ok">#3DB28B</color>
+    <color name="ud_scrim">#E60B0B0C</color>
+    <color name="ud_key">#1D1D20</color>
+    <color name="ud_key_special">#141416</color>
+    <color name="ud_on_accent">#FFFFFF</color>
+    <bool name="ud_light_bars">false</bool>
+</resources>

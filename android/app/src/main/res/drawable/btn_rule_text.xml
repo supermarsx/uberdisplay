@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text buttons carry only a short gold rule under the label. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <item
+        android:width="24dp"
+        android:height="1dp"
+        android:bottom="9dp"
+        android:gravity="bottom|center_horizontal">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/ud_rule_gold" />
+        </shape>
+    </item>
+</layer-list>
