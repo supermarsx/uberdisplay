@@ -299,7 +299,7 @@ export default function DiagnosticsPage() {
               <div className="metric-value">{sessionStats.dxgiFailures}</div>
             </div>
             <div>
-              <div className="metric-label">Capture Path</div>
+              <div className="metric-label">Capture Path (SDR pipeline; source HDR is not preserved)</div>
               <div className="metric-value">{sessionStats.capturePath}</div>
             </div>
             <div>
@@ -362,7 +362,7 @@ export default function DiagnosticsPage() {
                     {display.active ? " • Active" : ""}
                     {display.isVirtual ? " • Virtual" : ""}
                     {display.color
-                      ? ` • Source output: ${display.color.outputColorSpace}${display.color.outputBitsPerColor ? `, ${display.color.outputBitsPerColor} bpc` : ""} (not stream color)`
+                      ? ` • Source output: ${display.color.outputColorSpace}${display.color.outputBitsPerColor ? `, ${display.color.outputBitsPerColor} bpc` : ""} (monitor output only)`
                       : " • Source color unavailable"}
                   </div>
                 </div>

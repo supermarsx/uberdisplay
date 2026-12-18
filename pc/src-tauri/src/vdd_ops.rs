@@ -14,7 +14,7 @@ struct DeviceRecord {
 #[cfg(windows)]
 pub fn status() -> Result<DriverManagerStatus, String> {
     let records = enum_display_devices()?;
-    let found = records.into_iter().find(is_virtual_display_device);
+    let found = select_legacy_vendor_device(records)?;
     if let Some(device) = found {
         let enabled = is_status_enabled(&device.status);
         let status = if enabled { "enabled" } else { "disabled" }.to_string();
@@ -145,21 +145,70 @@ fn parse_pnputil_devices(output: &str) -> Result<Vec<DeviceRecord>, String> {
 }
 
 #[cfg(windows)]
-fn is_virtual_display_device(record: &DeviceRecord) -> bool {
-    let instance = record.instance_id.to_ascii_lowercase();
-    let description = record.description.to_ascii_lowercase();
-    instance.contains("root\\mttvdd")
-        || description.contains("virtual display")
-        || description.contains("iddsample")
+fn matches_root_device_model(instance_id: &str, model: &str) -> bool {
+    let mut parts = instance_id.split('\\');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(enumerator), Some(device), Some(instance), None)
+            if enumerator.eq_ignore_ascii_case("ROOT")
+                && device.eq_ignore_ascii_case(model)
+                && !instance.is_empty()
+                && instance.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'&')
+    )
+}
+
+#[cfg(windows)]
+fn select_legacy_vendor_device(records: Vec<DeviceRecord>) -> Result<Option<DeviceRecord>, String> {
+    let mut candidates = records
+        .into_iter()
+        .filter(|record| matches_root_device_model(&record.instance_id, "MTTVDD"));
+    let first = candidates.next();
+    if candidates.next().is_some() {
+        return Err("Multiple MttVDD instances found; refusing to choose a device automatically.".into());
+    }
+    Ok(first)
 }
 
 #[cfg(windows)]
 fn find_device() -> Result<DeviceRecord, String> {
-    let records = enum_display_devices()?;
-    records
-        .into_iter()
-        .find(is_virtual_display_device)
-        .ok_or_else(|| "Virtual display driver not found.".to_string())
+    select_legacy_vendor_device(enum_display_devices()?)?
+        .ok_or_else(|| "No exact ROOT\\MTTVDD device match; no device was changed.".into())
+}
+
+#[cfg(all(test, windows))]
+mod device_identity_tests {
+    use super::*;
+
+    fn record(instance_id: &str, description: &str) -> DeviceRecord {
+        DeviceRecord {
+            instance_id: instance_id.into(),
+            description: description.into(),
+            status: "Started".into(),
+        }
+    }
+
+    #[test]
+    fn rejects_friendly_name_and_prefix_lookalikes() {
+        let device = select_legacy_vendor_device(vec![
+            record(r"ROOT\DISPLAY\0000", "Virtual Display"),
+            record(r"ROOT\MTTVDD_OTHER\0000", "IddSample"),
+            record(r"ROOT\UBERDISPLAYVDD\0000", "UberDisplay (unprovisioned owned profile)"),
+            record(r"root\mttvdd\0001", "Localized display name"),
+        ]).unwrap().unwrap();
+        assert_eq!(device.instance_id, r"root\mttvdd\0001");
+    }
+
+    #[test]
+    fn rejects_ambiguous_and_malformed_device_ids() {
+        assert!(select_legacy_vendor_device(vec![
+            record(r"ROOT\MTTVDD\0000", "One"),
+            record(r"ROOT\MTTVDD\0001", "Two"),
+        ]).is_err());
+        assert!(select_legacy_vendor_device(vec![
+            record(r"ROOT\MTTVDD\", "Empty suffix"),
+            record(r"ROOT\MTTVDD\0000\EXTRA", "Extra component"),
+        ]).unwrap().is_none());
+    }
 }
 
 #[cfg(windows)]
