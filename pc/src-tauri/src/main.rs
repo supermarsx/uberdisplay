@@ -881,6 +881,24 @@ fn export_diagnostics(app_handle: tauri::AppHandle) -> Result<String, String> {
     Ok(path)
 }
 
+/// This host's id and name, as devices see them.
+#[tauri::command]
+fn get_host_identity() -> uberdisplay_pc::host_identity::HostIdentity {
+    uberdisplay_pc::host_identity::current()
+}
+
+/// Changes the name this host shows to devices, saves it and sends it to every connected
+/// device that understands `HostInfo`. An empty name puts the computer's name back.
+#[tauri::command]
+fn set_host_name(app_handle: tauri::AppHandle, name: String) -> Result<uberdisplay_pc::host_identity::HostIdentity, String> {
+    let name = if name.trim().is_empty() { uberdisplay_pc::host_identity::computer_name() } else { name };
+    let identity = uberdisplay_pc::host_identity::set_name(&name)?;
+    host_transport::resend_host_info();
+    event_log::info(None, "settings.hostName", "The host name was changed.");
+    let _ = host_log::append_log(&app_handle, "Changed the host name");
+    Ok(identity)
+}
+
 fn last_stream() -> Option<stream_loop::StreamInfo> {
     LAST_STREAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
 }
@@ -1516,6 +1534,7 @@ fn main() {
             device_store::init(&data_dir);
             profile_sync::init(&data_dir);
             // Nothing is injected until the saved settings say so.
+            uberdisplay_pc::host_identity::init(&data_dir);
             input_config::init(&data_dir);
             apply_input_settings();
             devices::set_host_stream_defaults(settings_registry::load_settings(&handle));
@@ -1563,6 +1582,8 @@ fn main() {
             set_device_usb_options,
             set_device_stream_overrides,
             open_device_app,
+            get_host_identity,
+            set_host_name,
             diagnostics_snapshot,
             list_events,
             clear_events,

@@ -193,6 +193,12 @@ pub fn device_info_wire_bytes(info: &super::device::DeviceInfoPacket) -> Vec<u8>
     client_wire_bytes(&super::device::build_device_info_packet(info))
 }
 
+/// A `MouseEvent` as the tablet sends it in Touchpad mode. The tablet only sends it to a host
+/// whose `Capabilities.flags` has `CAP_FLAG_MOUSE_EVENT`.
+pub fn mouse_event_wire_bytes(packet: &crate::mouse_inject::MouseEventPacket) -> Vec<u8> {
+    client_wire_bytes(&crate::mouse_inject::build_mouse_event_packet(packet))
+}
+
 /// The `DisplayCaps` the tablet sends right after its `DeviceInfo`.
 pub fn display_caps_wire_bytes(caps: &super::device::DisplayCapsPacket) -> Vec<u8> {
     client_wire_bytes(&super::device::build_display_caps_packet(caps))

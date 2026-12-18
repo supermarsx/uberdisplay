@@ -210,6 +210,7 @@ pub struct InputCounters {
     pub keyboard: KindCounters,
     pub touch: KindCounters,
     pub pen: KindCounters,
+    pub mouse: KindCounters,
     /// The last injection failure of this device.
     pub last_error: Option<String>,
 }
@@ -380,6 +381,7 @@ struct Conn {
     keyboard_counts: KindAtomics,
     touch_counts: KindAtomics,
     pen_counts: KindAtomics,
+    mouse_counts: KindAtomics,
     input_error: Mutex<Option<String>>,
     frames_sent: AtomicU64,
     keyframe_requests: AtomicU64,
@@ -416,6 +418,7 @@ impl Conn {
             keyboard_counts: KindAtomics::default(),
             touch_counts: KindAtomics::default(),
             pen_counts: KindAtomics::default(),
+            mouse_counts: KindAtomics::default(),
             input_error: Mutex::new(None),
             frames_sent: AtomicU64::new(0),
             keyframe_requests: AtomicU64::new(0),
@@ -500,7 +503,7 @@ impl Conn {
         ] {
             counter.store(0, Ordering::Relaxed);
         }
-        for counts in [&self.keyboard_counts, &self.touch_counts, &self.pen_counts] {
+        for counts in [&self.keyboard_counts, &self.touch_counts, &self.pen_counts, &self.mouse_counts] {
             counts.reset();
         }
         if let Ok(mut error) = self.input_error.lock() {
@@ -544,6 +547,7 @@ impl Conn {
     fn release_inputs(&self) {
         crate::input_inject::release_source(self.source);
         crate::pointer_inject::release_source(self.source);
+        crate::mouse_inject::release_source(self.source);
     }
 
     fn link_sender(&self) -> Result<SyncSender<Outbound>, String> {
@@ -699,6 +703,16 @@ pub fn set_touch_observer(observer: Option<TouchObserver>) {
 }
 
 /// Registers a callback that sees every received pen packet, before permission checks.
+type MouseObserver = Box<dyn Fn(&crate::mouse_inject::MouseEventPacket) + Send>;
+static MOUSE_OBSERVER: Mutex<Option<MouseObserver>> = Mutex::new(None);
+
+/// Sees every `MouseEvent` before it is handled, whether or not it is injected.
+pub fn set_mouse_observer(observer: Option<MouseObserver>) {
+    if let Ok(mut guard) = MOUSE_OBSERVER.lock() {
+        *guard = observer;
+    }
+}
+
 pub fn set_pen_observer(observer: Option<PenObserver>) {
     if let Ok(mut guard) = PEN_OBSERVER.lock() {
         *guard = observer;
@@ -770,6 +784,36 @@ fn refresh_conn_permissions(conn: &Conn) {
     crate::pointer_inject::set_source_permissions(conn.source, settings.allows_touch(), settings.allows_pen());
     if !settings.allows_keyboard() {
         crate::input_inject::release_source(conn.source);
+    }
+    if !settings.allows_mouse() {
+        crate::mouse_inject::release_source(conn.source);
+    }
+}
+
+/// Sends `HostInfo` (this PC's id, name and app version) to a device that said it
+/// understands it. Every link goes through here, whatever the route.
+fn send_host_info(conn: &Conn) {
+    if conn.lock().peer_flags & crate::protocol::device::DEVICE_FLAG_HOST_INFO == 0 {
+        return;
+    }
+    let identity = crate::host_identity::current();
+    let packet = crate::protocol::device::build_host_info_packet(
+        &identity.id_bytes(),
+        &identity.name,
+        env!("CARGO_PKG_VERSION"),
+    );
+    if conn.send(&packet).is_ok() {
+        event_log::info(Some(&conn.id), "link.hostInfo", "Sent this PC's name to the device.");
+    }
+}
+
+/// Sends `HostInfo` again to every connected device that understands it. Call after the
+/// host name changed.
+pub fn resend_host_info() {
+    for conn in all_conns() {
+        if is_device_connected(&conn.id) {
+            send_host_info(&conn);
+        }
     }
 }
 
@@ -1695,6 +1739,9 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
                 "link.capabilities",
                 format!("Device capabilities: codec mask 0x{:x}, flags 0x{:x}", caps.codec_mask, caps.flags),
             );
+            // The device's Capabilities answer the host's own, so this is the first moment
+            // the host knows whether the device takes HostInfo.
+            send_host_info(conn);
             notify_changed();
         }
         ClientPacket::FrameDone(frame) => {
@@ -1781,6 +1828,19 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
             let outcome =
                 crate::pointer_inject::inject_pen_with(conn.source, &pen, target.as_deref(), &settings);
             note_outcome(conn, "pen", &conn.pen_counts, outcome);
+        }
+        ClientPacket::Mouse(mouse) => {
+            conn.mouse_counts.received.fetch_add(1, Ordering::Relaxed);
+            conn.last_input_ms.store(now_ms(), Ordering::Relaxed);
+            if let Ok(guard) = MOUSE_OBSERVER.lock() {
+                if let Some(observer) = guard.as_ref() {
+                    observer(&mouse);
+                }
+            }
+            // By the settings of the device the packet came from.
+            let settings = conn.input_settings();
+            let outcome = crate::mouse_inject::inject_mouse_with(conn.source, &mouse, &settings);
+            note_outcome(conn, "mouse", &conn.mouse_counts, outcome);
         }
         ClientPacket::DeviceInfo(info) => {
             conn.lock().device_info = Some(info.clone());
@@ -2102,6 +2162,7 @@ fn snapshot_of(conn: &Conn) -> ConnectionSnapshot {
                 keyboard: conn.keyboard_counts.snapshot(),
                 touch: conn.touch_counts.snapshot(),
                 pen: conn.pen_counts.snapshot(),
+                mouse: conn.mouse_counts.snapshot(),
                 last_error: conn.input_error.lock().ok().and_then(|error| error.clone()),
             },
         },
@@ -2541,6 +2602,83 @@ mod tests {
         for id in [&a, &b, &c] {
             forget_device(id);
         }
+    }
+
+    fn device_capabilities(flags: u32) -> Vec<u8> {
+        let mut packet = vec![17u8];
+        packet.extend_from_slice(&0x1u32.to_le_bytes());
+        packet.extend_from_slice(&flags.to_le_bytes());
+        packet
+    }
+
+    #[test]
+    fn the_host_name_reaches_a_device_that_understands_it_and_again_after_a_rename() {
+        use crate::protocol::device::{parse_host_info, DEVICE_FLAG_HOST_INFO};
+        let (modern, old) = (FakeTablet::start(), FakeTablet::start());
+        let (a, b) = (unique_id("hostinfo-new"), unique_id("hostinfo-old"));
+        connect_endpoint(&a, modern.endpoint(), no_input()).unwrap();
+        connect_endpoint(&b, old.endpoint(), no_input()).unwrap();
+        let (mut session_a, mut session_b) = (modern.accept(), old.accept());
+        session_a.expect_type(17);
+        session_b.expect_type(17);
+
+        // One device says it understands HostInfo, the other is an older app.
+        session_a.send(&device_capabilities(DEVICE_FLAG_HOST_INFO));
+        session_b.send(&device_capabilities(0));
+        let packet = session_a.expect_type(26);
+        let (id, name, version) = parse_host_info(&packet[1..]).unwrap();
+        let identity = crate::host_identity::current();
+        assert_eq!(id, identity.id_bytes());
+        assert_eq!(name, identity.name);
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+
+        // Renaming the host while connected sends it again, to that device only.
+        crate::host_identity::set_name_unsaved("Renamed PC");
+        resend_host_info();
+        let packet = session_a.expect_type(26);
+        assert_eq!(parse_host_info(&packet[1..]).unwrap().1, "Renamed PC");
+        assert_eq!(parse_host_info(&packet[1..]).unwrap().0, id, "the id stays");
+
+        // The older app got nothing it does not know: the next thing it sees is this probe.
+        wait_for("the old device's capabilities", || snapshot(&b).is_some());
+        send_to(&b, &[0, 77]).unwrap();
+        assert_eq!(session_b.next_packet().unwrap(), vec![0, 77]);
+        forget_device(&a);
+        forget_device(&b);
+    }
+
+    #[test]
+    fn mouse_events_are_counted_and_handled_by_the_devices_own_settings() {
+        use crate::mouse_inject::{MouseEventPacket, BUTTON_LEFT};
+        use crate::protocol::client_sim::mouse_event_wire_bytes;
+        // Never inject: the process runs dry.
+        crate::input_inject::set_injection_enabled(false);
+        let (first, second) = (FakeTablet::start(), FakeTablet::start());
+        let (a, b) = (unique_id("mouse-on"), unique_id("mouse-off"));
+        let on = ConnectOptions {
+            input: InputOverrides { enable_input: Some(true), mouse: Some(true), ..InputOverrides::default() },
+            ..ConnectOptions::default()
+        };
+        connect_endpoint(&a, first.endpoint(), on).unwrap();
+        // No override: mouse input follows the default, which is off.
+        connect_endpoint(&b, second.endpoint(), ConnectOptions::default()).unwrap();
+        let (mut session_a, mut session_b) = (first.accept(), second.accept());
+        let caps = session_a.expect_type(17);
+        assert_ne!(u32::from_le_bytes(caps[5..9].try_into().unwrap()) & 0x8, 0, "the host advertises MouseEvent");
+        session_b.expect_type(17);
+
+        let event = MouseEventPacket { version: 1, buttons: BUTTON_LEFT, dx: 4, dy: -2, ..MouseEventPacket::default() };
+        session_a.send_raw(&mouse_event_wire_bytes(&event));
+        session_b.send_raw(&mouse_event_wire_bytes(&event));
+        wait_for("mouse packet of a", || snapshot(&a).unwrap().stats.input.mouse.received == 1);
+        wait_for("mouse packet of b", || snapshot(&b).unwrap().stats.input.mouse.received == 1);
+        wait_for("outcome of a", || snapshot(&a).unwrap().stats.input.mouse.ignored_dry_run == 1);
+        wait_for("outcome of b", || snapshot(&b).unwrap().stats.input.mouse.ignored_not_allowed == 1);
+        assert_eq!(snapshot(&a).unwrap().stats.input.mouse.applied, 0);
+        assert!(snapshot(&a).unwrap().input_settings.allows_mouse());
+        assert!(!snapshot(&b).unwrap().input_settings.allows_mouse());
+        forget_device(&a);
+        forget_device(&b);
     }
 
     #[test]

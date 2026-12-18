@@ -71,6 +71,11 @@ const UNRESTRICTED: InputSettings = InputSettings {
     pen_barrel: BarrelMode::Barrel,
     palm_rejection: false,
     palm_linger_ms: 0,
+    mouse: true,
+    mouse_speed: 1.0,
+    mouse_acceleration: true,
+    scroll_speed: 1.0,
+    mouse_swap_buttons: false,
 };
 
 static INJECTED_FRAMES: AtomicU64 = AtomicU64::new(0);

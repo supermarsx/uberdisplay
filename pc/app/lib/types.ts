@@ -44,6 +44,7 @@ export type InputCounters = {
   keyboard: KindCounters;
   touch: KindCounters;
   pen: KindCounters;
+  mouse?: KindCounters;
   lastError?: string | null;
 };
 
@@ -66,6 +67,15 @@ export type InputSettings = {
   penBarrel: BarrelMode;
   palmRejection: boolean;
   palmLingerMs: number;
+  /** Mouse / touchpad input (the device's Touchpad mode). */
+  mouse: boolean;
+  /** Pointer speed multiplier, 0.1 to 10. */
+  mouseSpeed: number;
+  /** Windows pointer acceleration applies; off moves by exactly the counts sent. */
+  mouseAcceleration: boolean;
+  /** Scroll speed multiplier, 0.1 to 10. */
+  scrollSpeed: number;
+  mouseSwapButtons: boolean;
 };
 
 /** A device's own input settings: a null or missing field follows the host default. */
@@ -85,6 +95,11 @@ export const fallbackInputSettings: InputSettings = {
   penBarrel: "barrel",
   palmRejection: true,
   palmLingerMs: 300,
+  mouse: false,
+  mouseSpeed: 1,
+  mouseAcceleration: true,
+  scrollSpeed: 1,
+  mouseSwapButtons: false,
 };
 
 export type DisplayModeSetting = { width: number; height: number; refreshHz: number };
@@ -110,6 +125,15 @@ export type EffectiveStream = {
   codec: string;
   quality: number;
   refreshCapHz: number;
+  /** What was asked for before the device's limit. */
+  requestedFps?: number;
+  /** The most the device reported it can take at this size and codec. */
+  deviceMaxHz?: number | null;
+  /** `display`, `decoder` or `identity`. */
+  deviceMaxSource?: string | null;
+  fpsLimitedByDevice?: boolean;
+  manualMaxFps?: boolean;
+  refreshAuto?: boolean;
   keyframeInterval: number;
   width: number;
   height: number;
@@ -213,6 +237,10 @@ export type StreamOverrides = {
   quality?: number | null;
   refreshCapHz?: number | null;
   keyframeInterval?: number | null;
+  /** Automatic frame rate: the device's reported maximum. */
+  refreshAuto?: boolean | null;
+  /** Use `refreshCapHz` even above what the device reports. */
+  manualMaxFps?: boolean | null;
   /** Stream size; both set or neither. */
   width?: number | null;
   height?: number | null;

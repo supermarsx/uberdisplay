@@ -193,6 +193,35 @@ export function InputSettingsEditor({
         )}
         {check("keyboard", "Keyboard")}
         {check("touch", "Touch")}
+        {check("mouse", "Mouse / touchpad", "Pointer movement, buttons and scrolling from the device's Touchpad mode.")}
+        <Row {...num("mouseSpeed", "×")}>
+          <NumberInput
+            label="Pointer speed (multiplier)"
+            value={values.mouseSpeed}
+            min={0.1}
+            max={10}
+            step={0.1}
+            disabled={busy || !values.mouse}
+            onCommit={(value) => set("mouseSpeed", Math.round(value * 100) / 100)}
+          />
+        </Row>
+        {check(
+          "mouseAcceleration",
+          "Apply Windows pointer acceleration",
+          "Off: the pointer moves by exactly the distance the device sends."
+        )}
+        <Row {...num("scrollSpeed", "×")}>
+          <NumberInput
+            label="Scroll speed (multiplier)"
+            value={values.scrollSpeed}
+            min={0.1}
+            max={10}
+            step={0.1}
+            disabled={busy || !values.mouse}
+            onCommit={(value) => set("scrollSpeed", Math.round(value * 100) / 100)}
+          />
+        </Row>
+        {check("mouseSwapButtons", "Swap left and right buttons")}
       </div>
     );
   }
@@ -529,6 +558,129 @@ const SIZE_SOURCES: Record<string, string> = {
   device: "what the device reports",
   default: "the built-in default; the device has not reported a size",
 };
+
+const COMMON_RATES = [30, 60, 90, 120, 144, 165, 240, 360];
+
+const MAX_SOURCES: Record<string, string> = {
+  display: "the highest refresh rate the device reported",
+  decoder: "what the device's decoder is rated for at this size and codec",
+  identity: "the refresh rate the device reported",
+};
+
+/**
+ * The frame rate of the stream to one device. By default the device's reported maximum
+ * bounds it: Automatic and the listed values stay at or below it. "Set the maximum frame
+ * rate manually" allows any value up to 480, which is then used as it is.
+ */
+export function FrameRateSetting({
+  device,
+  defaultHz,
+  busy,
+  save,
+}: {
+  device: DeviceView;
+  defaultHz: number;
+  busy: boolean;
+  save: (next: StreamOverrides, done: string) => void;
+}) {
+  const overrides = device.streamOverrides ?? {};
+  const effective = device.streamEffective;
+  const max = effective?.deviceMaxHz ?? null;
+  const manual = overrides.manualMaxFps === true;
+  const auto = !manual && overrides.refreshAuto === true;
+  const modeRates = (device.displayCaps?.modes ?? []).map((mode) => mode.refreshHz);
+  // With a report: the device's own rates and the common ones up to its maximum. Without:
+  // the common ones.
+  const rates = Array.from(new Set(max ? [...COMMON_RATES, ...modeRates, max].filter((hz) => hz > 0 && hz <= max) : COMMON_RATES)).sort(
+    (a, b) => a - b
+  );
+  const saved = overrides.refreshCapHz ?? null;
+  const value = manual ? "manual" : auto ? "auto" : saved != null ? String(saved) : "";
+  const overridden = manual || auto || saved != null;
+  const boundedDefault = max ? Math.min(defaultHz, max) : defaultHz;
+
+  return (
+    <div className="setting-rows">
+      <Row
+        overridden={overridden}
+        defaultText={`${boundedDefault} Hz`}
+        onReset={() => save({ ...overrides, refreshCapHz: null, refreshAuto: null, manualMaxFps: null }, "The frame rate follows the default.")}
+        busy={busy}
+      >
+        <label className="setting-row">
+          <span>Frame rate</span>
+          <select
+            className="input"
+            value={value}
+            disabled={busy || manual}
+            onChange={(event) => {
+              const choice = event.target.value;
+              if (choice === "") {
+                save({ ...overrides, refreshCapHz: null, refreshAuto: null, manualMaxFps: null }, "The frame rate follows the default.");
+              } else if (choice === "auto") {
+                save({ ...overrides, refreshCapHz: null, refreshAuto: true, manualMaxFps: null }, "The frame rate follows the device's maximum.");
+              } else {
+                save({ ...overrides, refreshCapHz: Number(choice), refreshAuto: null, manualMaxFps: null }, "Frame rate saved for this device.");
+              }
+            }}
+          >
+            <option value="">
+              Default ({defaultHz} Hz{max && defaultHz > max ? `, limited to ${max} by the device` : ""})
+            </option>
+            <option value="auto">Automatic ({max ? `device maximum, ${max} Hz` : "device maximum once it is reported"})</option>
+            {rates.map((hz) => (
+              <option key={hz} value={hz}>
+                {hz} Hz
+              </option>
+            ))}
+            {/* A saved value that is not in the list stays visible. */}
+            {saved != null && !manual && !rates.includes(saved) && (
+              <option value={saved}>
+                {saved} Hz{max && saved > max ? ` (limited to ${max} by the device)` : ""}
+              </option>
+            )}
+            {manual && <option value="manual">Set manually</option>}
+          </select>
+        </label>
+      </Row>
+      <div className="setting-row">
+        <Check
+          label="Set the maximum frame rate manually"
+          checked={manual}
+          disabled={busy}
+          onChange={(checked) =>
+            checked
+              ? save(
+                  { ...overrides, refreshCapHz: saved ?? effective?.refreshCapHz ?? defaultHz, refreshAuto: null, manualMaxFps: true },
+                  "The frame rate is set manually for this device."
+                )
+              : save({ ...overrides, manualMaxFps: null }, "The frame rate is bounded by the device again.")
+          }
+        />
+        {manual && (
+          <NumberInput
+            label="Frames per second (1 to 480)"
+            value={saved ?? defaultHz}
+            min={1}
+            max={480}
+            disabled={busy}
+            onCommit={(next) => save({ ...overrides, refreshCapHz: Math.round(next), manualMaxFps: true }, "Frame rate saved for this device.")}
+          />
+        )}
+      </div>
+      <p className="note">
+        {max
+          ? `Device maximum: ${max} Hz, ${MAX_SOURCES[effective?.deviceMaxSource ?? "display"] ?? "reported by the device"}.`
+          : "This device has not reported a maximum frame rate, so the rate is not limited by it."}
+        {effective?.fpsLimitedByDevice ? ` The ${effective.requestedFps} Hz asked for is limited to ${effective.refreshCapHz} by the device.` : ""}
+        {manual && max && saved != null && saved > max
+          ? ` Above the ${max} Hz this device reports; frames it cannot show are wasted.`
+          : ""}{" "}
+        The source display and the encoder can lower the rate further.
+      </p>
+    </div>
+  );
+}
 
 export function StreamSizeSettings({
   device,

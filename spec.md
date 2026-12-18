@@ -733,7 +733,7 @@ The TCP listener runs in all three modes. Only one host is served at a time acro
 
 The host should ignore a `UDAK` whose nonce is not its own and repeat `UDAC` when no matching answer comes.
 
-**Accessory heartbeat and goodbye.** _As implemented by the device; to be reconciled with the host crate's `pc/usb-accessory/PROTOCOL.md`, which did not exist when this was written._ A chunk with `stream_id` `0xFF` carries no packet bytes but one control byte: `0x01` heartbeat, `0x02` goodbye; other values are ignored. Each side sends a heartbeat when it has written nothing for 1 s. 5 s without a byte from the host ends the session on the device; so does a goodbye, and so does a chunk header with a `stream_id` other than `0`, `1` or `0xFF` (framing lost, for example a new `UDAC` in the middle of a session). After any of these the device waits for the next `UDAC` on the same link. The device sends a goodbye when it ends a session itself (the user stopped listening, silence, lost framing, or another transport already has a host) and not in answer to the host's.
+**Accessory heartbeat and goodbye.** These follow `pc/usb-accessory/PROTOCOL.md` section 4, which is the authority for the accessory link. Control messages are chunks on stream id `0xFF`, one message per chunk, selected by the first body byte: `01` heartbeat (`FF 01 00 01`), `02` bye (`FF 02 00 02 rr` with a reason byte, or `FF 01 00 02` meaning reason `00`). Further body bytes and unknown first bytes are ignored. A side that has written nothing for 1,000 ms writes a heartbeat; a side that has received no byte for 5,000 ms ends the session. A bye ends the session, not the link: the device goes back to waiting for a preamble and keeps the accessory open. A chunk header with a `stream_id` other than `0`, `1` or `0xFF` also ends the session (framing lost, for example a new `UDAC` in the middle of a session). The device sends a bye when it ends a session itself (listening stopped, silence, lost framing, or another transport already has a host) and not in answer to the host's. The device reads the reason byte but does not act on it, and its own bye is always the form without a reason (it does not yet send reason `04` after silence or `03` after a framing error).
 
 **Accessory I/O rules (device).** Every read of the accessory asks for 16 KiB, because a shorter read returns the start of a USB transfer and loses the rest. The reading thread is never waited for: a read cannot be interrupted and may not return when the accessory is closed. Writes go through one thread with a bounded queue; a write stuck for 3 s, or a queue that stays full that long, closes the link. No write ends on a multiple of 512 bytes (the last byte is sent as its own transfer), so the host's read never waits for a zero-length packet.
 
@@ -768,8 +768,10 @@ The client recognizes these `data_type` IDs:
 | `ProfileAck` | 23 | Both | Answer to an offer, a push or a request. |
 | `ProfileRequest` | 24 | Host -> Client | "Send me a `ProfileOffer` now." |
 | `DisplayCaps` | 25 | Client -> Host | What the device's screen and video decoders can do: current and maximum mode, mode list, density, HDR, per-codec decoder limits. |
+| `HostInfo` | 26 | Host -> Client | Who the PC is: stable id, computer name, app version. Sent on every link so the device can show and remember the PC by name. |
+| `MouseEvent` | 27 | Client -> Host | Relative mouse / touchpad input from the device's Touchpad mode: button state, motion, vertical and horizontal wheel. |
 
-Unknown data types are ignored by both sides. That is what makes 18–25 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
+Unknown data types are ignored by both sides. That is what makes 18–26 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
 
 ### 7.5 Payload formats (as implemented by the client)
 
@@ -877,6 +879,7 @@ Notes:
 - Host injects the pen with the Windows synthetic pointer API onto the session's target display (primary monitor by default), subject to the pen input permission. `tilt`/`rotation` become `tiltX = atan2(-sin(rotation)·sin(tilt), cos(tilt))`, `tiltY = atan2(cos(rotation)·sin(tilt), cos(tilt))`; the barrel button maps to `PEN_FLAG_BARREL`, the eraser end to `PEN_FLAG_INVERTED` (plus `PEN_FLAG_ERASER` in contact) and the secondary button to `PEN_FLAG_ERASER`.
 - Host lifts the pen and takes it out of range when the client disconnects or the permission is revoked.
 - The pen permission is off by default on the host (see Remote input permissions).
+- The client's side-button assignments (Pen settings) use only the existing packets: "barrel" and "eraser" set bits 2 and 3 while the button is held; a modifier assignment sends `Keyboard` down/up around the stroke; "pan or scroll" takes the pen out of range and sends the stroke as a single `Touch` contact with `pointerId` 31; the "right-click" action sends an in-range sample with bit 2, a contact sample with bits 0-2 at half pressure, and about 40 ms later the release, all at the pen's position; "switch between pen and eraser" sets bit 3 on every sample after one out-of-range sample.
 
 #### `Scale` (Both)
 The `Scale` data type is **multi-form**, keyed by a leading signed byte (`i8`):
@@ -939,7 +942,8 @@ Payload (Little Endian):
 - `flags` (`u32`) — feature flags; an older peer sends 0.
   - bit 0 (`0x1`): the sender understands `DeviceInfo` and `SetName`
   - bit 1 (`0x2`): the sender understands profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
-  - bit 2 (`0x4`): the sender (host) wants `DisplayCaps`. The client sends `DisplayCaps` only to a host that set this bit; the client does not set it itself.
+  - bit 2 (`0x4`): the two directions give this bit different meanings, because each side's flags describe that side. **In the host's flags** it means the host wants `DisplayCaps`; the client sends `DisplayCaps` only to a host that set it. **In the client's flags** it means the client wants `HostInfo`; the host sends `HostInfo` only to a client that set it. The client sets it (its flags are `0x7`).
+  - bit 3 (`0x8`), **in the host's flags**: the host accepts `MouseEvent`. The client sends `MouseEvent` only to a host that set it.
   - The host sets both of the first two. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
 - `refreshHz` (`u16`, optional, Client -> Host only) — the device's display refresh rate, appended after `flags`. The host reads it when the payload is at least 10 bytes and the value is not 0, and shows it in the device list.
 - Optional fields may be appended in future versions; a receiver reads the first eight bytes and ignores the rest.
@@ -1019,6 +1023,22 @@ Which copy is newer (host): the higher `schemaVersion` wins, so a tablet with an
 
 Opt-out is per device and exists on both sides: the host has a sync switch per device (off: offers are answered `SYNC_DISABLED`, nothing is pushed or requested); a device with sync off sends no offer and answers pushes and requests with `SYNC_DISABLED`.
 
+#### `HostInfo` (Host -> Client)
+Sent by the host right after its `Capabilities`, on every link (network, USB debugging bridge, direct USB accessory, USB tethering), and again whenever the PC's name changes, only when the client's `Capabilities` flags have bit 2 (`0x4`).
+
+Payload (Little Endian):
+- `version` (`u8`) = 1. A receiver accepts higher versions and ignores bytes after the fields it knows.
+- `hostId` (16 bytes) — random, created once per host install, the same on every link and address. All zero is not a valid id.
+- `nameLen` (`u8`) + `name` (UTF-8, at most 96 bytes) — the PC's name.
+- `verLen` (`u8`) + `appVersion` (UTF-8) — the host app's version.
+
+Client behaviour:
+- The name is cleaned before it is shown or stored: control, format and line-break characters become spaces, runs of spaces collapse, and it is cut to 96 UTF-8 bytes without splitting a character.
+- Remembered PCs are kept by `hostId`, not by address (over USB the address is loopback; on a network it changes). The first `HostInfo` from an address merges the entry that was kept under that address into the id's entry: the local label, the allow/block decision and the first-connected time carry over.
+- A name given on the device is a local label that overrides the reported name on screen; the reported name stays stored and visible in the PC's details.
+- A host that sends no `HostInfo` is shown by its address, or as a PC on the USB cable.
+- The id is not authenticated. It is used to name and group PCs. Admission (the allow / ask / block decision) happens when the link opens, before any packet, and still goes by address and, for a paired PC, its last address.
+
 #### `DisplayCaps` (Client -> Host)
 What the device's screen and hardware decoders can do, so the host can offer resolutions and frame rates the device can really show. Sent once per connection, right after `DeviceInfo`, and only when a `Capabilities` from the host has flag bit 2 (`0x4`): as the client sends `DeviceInfo` without waiting for the host, in practice it goes out when the host's first `Capabilities` with that bit arrives, before anything else the client answers it with. An older host never sets the bit and never receives the packet.
 
@@ -1043,6 +1063,18 @@ All widths and heights are in the device's **natural orientation** (the way the 
 Offsets are of the payload, after the `data_type` byte. A codec the device has no decoder for has no entry; per codec the entry describes a hardware decoder when there is one, else the largest software one (`maxH` is the tallest picture at `maxW`). A device with more than 32 modes leaves out the smallest pictures; `maxW`/`maxH`/`maxHz` are computed from all of them. Bytes after the mode entries belong to a later version and are ignored; a packet shorter than its counts say is dropped.
 
 Host side (implemented): the host sets flag bit 2 in every `Capabilities` it sends, accepts `DisplayCaps` with a higher `version` and trailing bytes, reads at most 32 modes, keeps the packet per device (in memory for the link and in the device record, so it is shown while the device is offline) and lists it in `list_devices` rows as `displayCaps`. It uses it to default a device's stream size to the reported current mode and to warn (`streamWarnings`) when the device's effective stream settings exceed the reported maximum mode, refresh rate or decoder limits; sizes are compared in either orientation. It never refuses a stream because of it.
+
+#### `MouseEvent` (Client -> Host)
+Relative pointer input from a device acting as a touchpad. Sent only to a host whose `Capabilities` flags have bit 3 (`0x8`).
+
+Payload (Little Endian), 11 bytes:
+- `version` (`u8`) = 1. A receiver accepts higher versions and longer payloads and reads the fields it knows.
+- `buttons` (`u8`): the full current state. bit 0 left, bit 1 right, bit 2 middle, bit 3 back, bit 4 forward.
+- `dx`, `dy` (`i16` each): relative motion in counts.
+- `wheelV`, `wheelH` (`i16` each): 120 is one notch; parts of a notch are allowed. Positive `wheelV` scrolls away from the user, positive `wheelH` to the right.
+- `flags` (`u8`): bit 0 precise scrolling (a touchpad, not a notched wheel).
+
+Host side (implemented): "Mouse / touchpad" is a remote input kind of its own next to keyboard, touch and pen, off until enabled, with a host default and a per-device override (`mouse`, `mouseSpeed` and `scrollSpeed` multipliers 0.1 to 10, `mouseAcceleration`, `mouseSwapButtons`). Button presses and releases are derived from changes of the state mask; every button a device holds is released when it disconnects or its mouse input is switched off. Motion is injected as relative mouse input (with Windows pointer acceleration, or by exactly the counts sent when acceleration is off). Wheel values are multiplied by the scroll speed and accumulated: with the precise flag they are passed on in the counts they have, without it only in whole notches, the rest kept for the next packet.
 
 #### `Unlock` (Reserved)
 UberDisplay does not implement the `Unlock` flow.
@@ -1200,7 +1232,7 @@ Per attached serial the host knows: serial, `model` and `product` from `-l`, adb
 
 **USB modes.** Per device, with a host default: `adb` ("USB debugging bridge", implemented) and `accessory` ("Direct USB accessory", Android Open Accessory, no USB debugging, needs a USB driver on Windows). The accessory transport is **not implemented**: a device set to it fails to connect at once with reason code `usbModeUnavailable` ("not available yet in this build") and is not retried, even with auto-connect. The boundary is the `UsbTransport` trait in `usb_transport.rs` (`open(owner, serial, device_port) -> UsbRoute { local_addr, … }`, `close(owner)`, `route_of(owner)`, `info()`): a transport sets up the cable side and returns a loopback address the connection manager dials like any other.
 
-**Per-device stream settings.** The host's stream settings (`host_settings.json`: codec, quality, frame rate cap, keyframe interval) are the defaults for every device. A device record may carry `stream: { codec?, quality?, refreshCapHz?, keyframeInterval? }`; a field that is absent follows the default. A session that is configured or started for a device uses its effective settings (override, else default). `set_device_stream_overrides(deviceId, overrides)` saves them (null resets a field); `list_devices` rows carry them as `streamOverrides`. The same record may carry `width` and `height` (both or neither) and `encoder` (`hardware` or `software`; absent is automatic). The stream size of a device is its `stream` size, else the display mode saved for it, else the current mode it reports (`DisplayCaps`, else `DeviceInfo`), else 2560x1600; `stream_to_device(deviceId)` configures and starts a session with it.
+**Per-device stream settings.** The host's stream settings (`host_settings.json`: codec, quality, frame rate cap, keyframe interval) are the defaults for every device. A device record may carry `stream: { codec?, quality?, refreshCapHz?, keyframeInterval? }`; a field that is absent follows the default. A session that is configured or started for a device uses its effective settings (override, else default). `set_device_stream_overrides(deviceId, overrides)` saves them (null resets a field); `list_devices` rows carry them as `streamOverrides`. The same record may carry `width` and `height` (both or neither) and `encoder` (`hardware` or `software`; absent is automatic). The stream size of a device is its `stream` size, else the display mode saved for it, else the current mode it reports (`DisplayCaps`, else `DeviceInfo`), else 2560x1600; `stream_to_device(deviceId)` configures and starts a session with it. *Frame rate*: the cap may be 1 to 480. A device's reported maximum bounds it: the highest refresh rate in its `DisplayCaps`, lowered to what its decoder for the codec is rated for at the stream size (`maxW x maxH x maxFpsAtMax` pixels per second) when that is less; without `DisplayCaps`, the `refreshHz` of its `DeviceInfo`; a device that reported nothing sets no bound. `refreshAuto` asks for that maximum. `manualMaxFps` with `refreshCapHz` ("Set the maximum frame rate manually") uses the value as it is, also above the report. Rows carry the result in `streamEffective` (`refreshCapHz`, `requestedFps`, `deviceMaxHz`, `deviceMaxSource`, `fpsLimitedByDevice`, `manualMaxFps`, `refreshAuto`). The source display and the encoder may lower the rate further in the stream layer.
 
 **Per-device settings (one override model).** Host values are defaults; a device record overrides any of them and a field that is absent or null follows the default. Behaviour always uses the effective value of the device concerned.
 - *Remote input and pen* (`input` in the device record, `input_settings.json` for the defaults): `enableInput` (master), `keyboard`, `touch`, `pen`, `penPressure`, `penPressureCurve` (0.25 to 4), `penPressureMin`/`penPressureMax` (percent), `penTilt`, `penEraser`, `penBarrel` (`barrel`, `eraser`, `ignore`), `palmRejection`, `palmLingerMs` (0 to 5000). The defaults ship with the master switch on and keyboard, touch and pen off, so nothing is injected until the owner turns a kind on. Each packet is handled with the effective settings of the device it came from. Palm rejection: touch from a device is ignored while that device's own pen is in range and for `palmLingerMs` after it leaves; another device's pen has no effect on it. The earlier per-device `inputPermissions` (which could only narrow the host switches) are migrated: a kind that was off becomes an override `false`. Commands: `get_input_settings`, `set_input_settings(settings)` (partial objects allowed), `set_device_input_overrides(deviceId, overrides)`; rows carry `inputOverrides` and the effective `inputSettings`.

@@ -145,7 +145,21 @@ function DeviceDiagnostics({ device }: { device: DeviceView }) {
                 .join("; ")
             : "Not reported"}
         </Metric>
-        <Metric label="Frame rate sent" hint={video?.streaming ? `${video.stats.bitrateKbps} kbps` : undefined}>
+        <Metric
+          label="Frame rate requested"
+          hint={
+            device.streamEffective?.fpsLimitedByDevice
+              ? `${device.streamEffective.requestedFps} Hz asked for, limited by the device`
+              : device.streamEffective?.manualMaxFps
+                ? "Set manually"
+                : device.streamEffective?.deviceMaxHz
+                  ? `Device maximum ${device.streamEffective.deviceMaxHz} Hz`
+                  : "The device has not reported a maximum"
+          }
+        >
+          {device.streamEffective ? `${device.streamEffective.refreshCapHz} fps` : "Not known"}
+        </Metric>
+        <Metric label="Frame rate achieved" hint={video?.streaming ? `${video.stats.bitrateKbps} kbps` : undefined}>
           {video?.streaming ? `${video.stats.fps.toFixed(1)} fps` : "Not streaming"}
         </Metric>
         <Metric label="Frames sent and acknowledged" hint={stats ? `Queue depth ${stats.queueDepth}` : undefined}>
@@ -163,6 +177,7 @@ function DeviceDiagnostics({ device }: { device: DeviceView }) {
         <Metric label="Keyboard packets">{countersText(stats?.input?.keyboard)}</Metric>
         <Metric label="Touch packets">{countersText(stats?.input?.touch)}</Metric>
         <Metric label="Pen packets">{countersText(stats?.input?.pen)}</Metric>
+        <Metric label="Mouse / touchpad packets">{countersText(stats?.input?.mouse)}</Metric>
         <Metric label="Settings sync" hint={device.profile.error ?? undefined}>
           {device.syncEnabled ? `${device.syncMode === "separate" ? "Separate" : "Shared"}, ${device.profile.status}` : "Off"}
         </Metric>

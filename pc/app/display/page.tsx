@@ -225,17 +225,23 @@ export default function DisplayPage() {
             </Field>
             <Field
               label="Frame rate limit (fps)"
-              hint="The most frames per second the host sends. 120 is the default; never more than the captured display's refresh rate."
+              hint="The default for every device, 1 to 480. Each device's reported maximum, the captured display and the encoder can lower it. A device can have its own value."
             >
               <input
                 className="input"
                 type="number"
-                min={30}
-                max={240}
+                min={1}
+                max={480}
+                list="frame-rates"
                 value={form.refreshCapHz}
                 onChange={(event) => edit({ refreshCapHz: Number(event.target.value) })}
               />
             </Field>
+            <datalist id="frame-rates">
+              {[30, 60, 90, 120, 144, 165, 240, 360, 480].map((hz) => (
+                <option key={hz} value={hz} />
+              ))}
+            </datalist>
             <Field label="Keyframe interval (frames)" hint="Shorter intervals recover faster after loss.">
               <input
                 className="input"

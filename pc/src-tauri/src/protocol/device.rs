@@ -25,7 +25,53 @@ pub const CAP_FLAG_PROFILE_SYNC: u32 = 1 << 1;
 /// right after its `DeviceInfo`, and only to a host that set this flag.
 pub const CAP_FLAG_DISPLAY_CAPS: u32 = 1 << 2;
 /// The flags this host advertises.
-pub const HOST_CAP_FLAGS: u32 = CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS;
+/// Host flag: the host accepts `MouseEvent` (type 27), the device's Touchpad mode.
+pub const CAP_FLAG_MOUSE_EVENT: u32 = 1 << 3;
+/// Device flag (in the `Capabilities` the device sends): it understands `HostInfo` (type 26).
+/// Bit 2 in the other direction means "the host wants `DisplayCaps`"; a device never sets
+/// that meaning, so the bit is free in its own packets.
+pub const DEVICE_FLAG_HOST_INFO: u32 = 1 << 2;
+pub const HOST_CAP_FLAGS: u32 =
+    CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS | CAP_FLAG_MOUSE_EVENT;
+
+pub const TYPE_HOST_INFO: u8 = 26;
+pub const HOST_INFO_VERSION: u8 = 1;
+/// Longest host name in bytes of UTF-8.
+pub const MAX_HOST_NAME_BYTES: usize = 96;
+
+/// The longest prefix of `text` that fits `max` bytes without cutting a character.
+fn utf8_prefix(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// `HostInfo` (Host -> Client): `u8 version=1; 16 bytes hostId; u8 nameLen + UTF-8 name
+/// (at most 96 bytes); u8 verLen + UTF-8 app version`. With its `data_type` byte.
+pub fn build_host_info_packet(host_id: &[u8; 16], name: &str, app_version: &str) -> Vec<u8> {
+    let name = utf8_prefix(name, MAX_HOST_NAME_BYTES);
+    let version = utf8_prefix(app_version, 255);
+    let mut out = vec![TYPE_HOST_INFO, HOST_INFO_VERSION];
+    out.extend_from_slice(host_id);
+    out.push(name.len() as u8);
+    out.extend_from_slice(name.as_bytes());
+    out.push(version.len() as u8);
+    out.extend_from_slice(version.as_bytes());
+    out
+}
+
+/// Reads a `HostInfo` payload (after the `data_type` byte) the way a device does: host id,
+/// name, app version. Later versions and trailing bytes are accepted.
+pub fn parse_host_info(payload: &[u8]) -> Option<([u8; 16], String, String)> {
+    let host_id: [u8; 16] = payload.get(1..17)?.try_into().ok()?;
+    let name_len = *payload.get(17)? as usize;
+    let name = payload.get(18..18 + name_len)?;
+    let version_len = *payload.get(18 + name_len)? as usize;
+    let version = payload.get(19 + name_len..19 + name_len + version_len)?;
+    Some((host_id, String::from_utf8_lossy(name).into_owned(), String::from_utf8_lossy(version).into_owned()))
+}
 
 pub const DISPLAY_CAPS_VERSION: u8 = 1;
 /// Most display modes a `DisplayCaps` may list.
@@ -633,6 +679,28 @@ mod tests {
     #[test]
     fn the_host_advertises_display_caps_support() {
         assert_eq!(CAP_FLAG_DISPLAY_CAPS, 0x4);
+        assert_eq!(CAP_FLAG_MOUSE_EVENT, 0x8);
+        assert_ne!(HOST_CAP_FLAGS & CAP_FLAG_MOUSE_EVENT, 0);
+        assert_eq!(DEVICE_FLAG_HOST_INFO, 0x4);
+
+        // HostInfo: the documented layout, and names cut at 96 bytes on a character boundary.
+        let id = [0xAB; 16];
+        let packet = build_host_info_packet(&id, "Studio PC", "0.26.1");
+        let mut expected = vec![26, 1];
+        expected.extend_from_slice(&id);
+        expected.push(9);
+        expected.extend_from_slice(b"Studio PC");
+        expected.push(6);
+        expected.extend_from_slice(b"0.26.1");
+        assert_eq!(packet, expected);
+        assert_eq!(parse_host_info(&packet[1..]), Some((id, "Studio PC".to_string(), "0.26.1".to_string())));
+        let long = "é".repeat(60);
+        let packet = build_host_info_packet(&id, &long, "1");
+        assert_eq!(packet[18], 96);
+        assert_eq!(parse_host_info(&packet[1..]).unwrap().1, "é".repeat(48));
+        let odd = format!("a{}", "é".repeat(60));
+        assert_eq!(build_host_info_packet(&id, &odd, "1")[18], 95);
+        assert_eq!(parse_host_info(&[1, 2, 3]), None);
         assert_ne!(HOST_CAP_FLAGS & CAP_FLAG_DISPLAY_CAPS, 0);
     }
 

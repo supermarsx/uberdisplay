@@ -149,7 +149,7 @@ export default function InputPage() {
 
         <Card
           className="span-6"
-          title="Remote input (keyboard, touch)"
+          title="Remote input (keyboard, touch, mouse)"
           subtitle={device ? `Settings of ${device.name}` : "Defaults for all devices"}
           busy={backend === "loading"}
         >

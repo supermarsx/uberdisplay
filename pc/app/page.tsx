@@ -14,6 +14,7 @@ import {
   DeviceSpecifics,
   DisplayCapsDetails,
   DisplaySection,
+  FrameRateSetting,
   InputSettingsEditor,
   StreamSizeSettings,
   SyncModeSetting,
@@ -151,7 +152,6 @@ type StreamNumberKey = "quality" | "refreshCapHz" | "keyframeInterval";
 
 const STREAM_NUMBERS: Array<{ key: StreamNumberKey; label: string; min: number; max: number }> = [
   { key: "quality", label: "Quality (10 to 100)", min: 10, max: 100 },
-  { key: "refreshCapHz", label: "Frame rate cap (Hz)", min: 1, max: 480 },
   { key: "keyframeInterval", label: "Keyframe interval (frames)", min: 0, max: 65535 },
 ];
 
@@ -918,6 +918,14 @@ function DeviceCard({
               run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
             }
           />
+            <FrameRateSetting
+              device={device}
+              defaultHz={status.settings.refreshCapHz}
+              busy={busy === "stream-settings"}
+              save={(next, done) =>
+                run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
+              }
+            />
             <StreamSizeSettings
               device={device}
               busy={busy === "stream-settings"}
@@ -928,7 +936,7 @@ function DeviceCard({
           </section>
 
           <section className="settings-section">
-            <h4 className="subhead">Remote input (keyboard, touch)</h4>
+            <h4 className="subhead">Remote input (keyboard, touch, mouse)</h4>
             <InputSettingsEditor
               part="input"
               values={inputSettings}

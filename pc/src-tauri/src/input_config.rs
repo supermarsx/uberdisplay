@@ -67,6 +67,16 @@ pub struct InputSettings {
     pub palm_rejection: bool,
     /// How long touch stays ignored after the pen left range, in milliseconds.
     pub palm_linger_ms: u32,
+    /// Mouse / touchpad input (`MouseEvent`, the device's Touchpad mode).
+    pub mouse: bool,
+    /// Pointer speed multiplier, 0.1 to 10.
+    pub mouse_speed: f32,
+    /// Let Windows apply its pointer acceleration; off moves by exactly the counts sent.
+    pub mouse_acceleration: bool,
+    /// Scroll speed multiplier, 0.1 to 10.
+    pub scroll_speed: f32,
+    /// The device's left button is the host's right button and the other way round.
+    pub mouse_swap_buttons: bool,
 }
 
 impl Default for InputSettings {
@@ -85,6 +95,11 @@ impl Default for InputSettings {
             pen_barrel: BarrelMode::Barrel,
             palm_rejection: true,
             palm_linger_ms: 300,
+            mouse: false,
+            mouse_speed: 1.0,
+            mouse_acceleration: true,
+            scroll_speed: 1.0,
+            mouse_swap_buttons: false,
         }
     }
 }
@@ -97,6 +112,11 @@ fn clean_curve(curve: f32) -> f32 {
     }
 }
 
+/// A speed multiplier brought into 0.1 to 10; anything that is not a number is 1.
+fn clean_multiplier(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(0.1, 10.0) } else { 1.0 }
+}
+
 impl InputSettings {
     /// Brings the numbers into range so what is saved can be used as is.
     pub fn cleaned(mut self) -> Self {
@@ -104,6 +124,8 @@ impl InputSettings {
         self.pen_pressure_max = self.pen_pressure_max.clamp(1, 100);
         self.pen_pressure_min = self.pen_pressure_min.min(self.pen_pressure_max);
         self.palm_linger_ms = self.palm_linger_ms.min(MAX_PALM_LINGER_MS);
+        self.mouse_speed = clean_multiplier(self.mouse_speed);
+        self.scroll_speed = clean_multiplier(self.scroll_speed);
         self
     }
 
@@ -127,6 +149,10 @@ impl InputSettings {
 
     pub fn allows_pen(&self) -> bool {
         self.enable_input && self.pen
+    }
+
+    pub fn allows_mouse(&self) -> bool {
+        self.enable_input && self.mouse
     }
 
     /// Shapes a pen pressure (`0..=1024`, Windows units) by these settings: the curve, then
@@ -160,6 +186,11 @@ pub struct InputOverrides {
     pub pen_barrel: Option<BarrelMode>,
     pub palm_rejection: Option<bool>,
     pub palm_linger_ms: Option<u32>,
+    pub mouse: Option<bool>,
+    pub mouse_speed: Option<f32>,
+    pub mouse_acceleration: Option<bool>,
+    pub scroll_speed: Option<f32>,
+    pub mouse_swap_buttons: Option<bool>,
 }
 
 impl InputOverrides {
@@ -172,6 +203,8 @@ impl InputOverrides {
         self.pen_pressure_max = self.pen_pressure_max.map(|max| max.clamp(1, 100));
         self.pen_pressure_min = self.pen_pressure_min.map(|min| min.min(100));
         self.palm_linger_ms = self.palm_linger_ms.map(|ms| ms.min(MAX_PALM_LINGER_MS));
+        self.mouse_speed = self.mouse_speed.map(clean_multiplier);
+        self.scroll_speed = self.scroll_speed.map(clean_multiplier);
         self
     }
 
@@ -191,6 +224,11 @@ impl InputOverrides {
             pen_barrel: self.pen_barrel.unwrap_or(defaults.pen_barrel),
             palm_rejection: self.palm_rejection.unwrap_or(defaults.palm_rejection),
             palm_linger_ms: self.palm_linger_ms.unwrap_or(defaults.palm_linger_ms),
+            mouse: self.mouse.unwrap_or(defaults.mouse),
+            mouse_speed: self.mouse_speed.unwrap_or(defaults.mouse_speed),
+            mouse_acceleration: self.mouse_acceleration.unwrap_or(defaults.mouse_acceleration),
+            scroll_speed: self.scroll_speed.unwrap_or(defaults.scroll_speed),
+            mouse_swap_buttons: self.mouse_swap_buttons.unwrap_or(defaults.mouse_swap_buttons),
         }
         .cleaned()
     }
@@ -296,6 +334,11 @@ mod tests {
         pen_barrel: BarrelMode::Barrel,
         palm_rejection: true,
         palm_linger_ms: 300,
+        mouse: true,
+        mouse_speed: 1.0,
+        mouse_acceleration: true,
+        scroll_speed: 1.0,
+        mouse_swap_buttons: false,
     };
 
     #[test]

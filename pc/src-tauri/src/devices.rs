@@ -316,7 +316,22 @@ pub struct DeviceView {
 pub struct EffectiveStream {
     pub codec: String,
     pub quality: u8,
+    /// The frame rate cap in effect, after the device's limit.
     pub refresh_cap_hz: u16,
+    /// What was asked for before the limit: the device's own cap, else the host default.
+    pub requested_fps: u16,
+    /// The most the device can show or decode at this size and codec, when it reported it.
+    pub device_max_hz: Option<u16>,
+    /// Where `device_max_hz` comes from: `display` (its highest refresh rate), `decoder`
+    /// (its decoder for this codec at this size) or `identity` (the rate in its identity).
+    pub device_max_source: Option<&'static str>,
+    /// The request was above the device's limit and was lowered to it.
+    pub fps_limited_by_device: bool,
+    /// The cap is set manually and is used even above what the device reports. The stream
+    /// layer must not clamp to the device report when this is set.
+    pub manual_max_fps: bool,
+    /// Automatic: the cap follows the device's maximum.
+    pub refresh_auto: bool,
     pub keyframe_interval: u16,
     pub width: u16,
     pub height: u16,
@@ -353,18 +368,63 @@ pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> Effec
     } else {
         (DEFAULT_STREAM_SIZE, "default")
     };
+    let (device_max_hz, device_max_source) = device_max_fps(record, &settings.codec, size);
+    let manual = record.stream.manual_max_fps == Some(true) && record.stream.refresh_cap_hz.is_some();
+    let auto = !manual && record.stream.refresh_auto == Some(true);
+    // Automatic asks for the device's maximum; without a report it is the host default.
+    let wanted = if auto { device_max_hz.unwrap_or(settings.refresh_cap_hz) } else { settings.refresh_cap_hz }.max(1);
     // A display mode with a refresh rate also caps the frame rate.
     let mode_hz = record.display_mode.map(|mode| mode.refresh_hz).filter(|hz| *hz > 0);
+    let requested = if manual { wanted } else { mode_hz.map_or(wanted, |hz| hz.min(wanted)) };
+    // The device's report bounds the rate unless the maximum is set manually.
+    let capped = match device_max_hz {
+        Some(max) if !manual => requested.min(max.max(1)),
+        _ => requested,
+    };
     EffectiveStream {
         codec: settings.codec,
         quality: settings.quality,
-        refresh_cap_hz: mode_hz.map_or(settings.refresh_cap_hz, |hz| hz.min(settings.refresh_cap_hz.max(1))),
+        refresh_cap_hz: capped,
+        requested_fps: requested,
+        device_max_hz,
+        device_max_source,
+        fps_limited_by_device: capped < requested,
+        manual_max_fps: manual,
+        refresh_auto: auto,
         keyframe_interval: settings.keyframe_interval,
         width: size.0,
         height: size.1,
         size_source,
         encoder: record.stream.encoder.clone().unwrap_or_else(|| "auto".to_string()),
     }
+}
+
+/// The highest frame rate the device reported it can take for `codec` at `size`: its highest
+/// display refresh rate, lowered by its decoder's rated rate when that is less. Without
+/// display capabilities, the refresh rate in its identity. `None` when it reported nothing.
+fn device_max_fps(record: &DeviceRecord, codec: &str, size: (u16, u16)) -> (Option<u16>, Option<&'static str>) {
+    let Some(caps) = record.display_caps.as_ref().filter(|caps| caps.max_hz > 0) else {
+        let identity = record.refresh_hz.filter(|hz| *hz > 0).map(|hz| hz.min(u16::MAX as u32) as u16);
+        return (identity, identity.map(|_| "identity"));
+    };
+    let mut limit = (caps.max_hz, "display");
+    if let Some(codec_id) = codec::codec_id_from_name(codec) {
+        let pixels = size.0 as u64 * size.1 as u64;
+        // What a decoder rated for `maxFpsAtMax` at its largest size does at this size.
+        let decoder = caps
+            .codecs
+            .iter()
+            .filter(|decoder| decoder.codec_id == codec_id as u8 && decoder.max_fps_at_max > 0 && pixels > 0)
+            .map(|decoder| {
+                let rated = decoder.max_width as u64 * decoder.max_height as u64 * decoder.max_fps_at_max as u64;
+                (rated / pixels).min(u16::MAX as u64) as u16
+            })
+            .max();
+        if let Some(decoder) = decoder.filter(|fps| *fps > 0 && *fps < limit.0) {
+            limit = (decoder, "decoder");
+        }
+    }
+    (Some(limit.0), Some(limit.1))
 }
 
 /// `effective_stream` for a saved device; `None` when the id is not in the registry.
@@ -388,7 +448,7 @@ pub fn stream_warnings(caps: &DisplayCapsPacket, stream: &EffectiveStream) -> Ve
     }
     if caps.max_hz > 0 && fps > caps.max_hz {
         warnings.push(format!(
-            "The frame rate cap of {fps} Hz is above the device's highest refresh rate, {} Hz. Frames above that rate are not shown.",
+            "The frame rate of {fps} Hz is above the {} Hz this device reports; frames it cannot show are wasted.",
             caps.max_hz
         ));
     } else if caps.current_hz > 0 && fps > caps.current_hz {
@@ -1781,9 +1841,42 @@ mod tests {
         assert!(warnings[0].contains("60 Hz") && warnings[0].contains("120 Hz"));
 
         // Above the maximum refresh rate, and more than the H.264 decoder is rated for.
-        let too_fast = HostSettings { refresh_cap_hz: 144, ..defaults.clone() };
-        let warnings = stream_warnings(&caps(), &effective_stream(&device, &too_fast));
-        assert!(warnings.iter().any(|warning| warning.contains("highest refresh rate, 120 Hz")), "{warnings:?}");
+        // A default above the device's maximum is lowered to it for this device, and says so.
+        let too_fast = HostSettings { refresh_cap_hz: 240, ..defaults.clone() };
+        let stream = effective_stream(&device, &too_fast);
+        assert_eq!((stream.requested_fps, stream.refresh_cap_hz, stream.fps_limited_by_device), (240, 120, true));
+        assert_eq!((stream.device_max_hz, stream.device_max_source), (Some(120), Some("display")));
+        assert!(!stream_warnings(&caps(), &stream).iter().any(|warning| warning.contains("this device reports")));
+        // Automatic follows the device's maximum whatever the default says.
+        device.stream = StreamOverrides { refresh_auto: Some(true), ..StreamOverrides::default() };
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.refresh_cap_hz, stream.refresh_auto, stream.fps_limited_by_device), (120, true, false));
+        // A maximum set manually is used as it is, with a plain note.
+        device.stream = StreamOverrides { refresh_cap_hz: Some(240), manual_max_fps: Some(true), ..StreamOverrides::default() };
+        let stream = effective_stream(&device, &defaults);
+        assert_eq!((stream.refresh_cap_hz, stream.manual_max_fps, stream.fps_limited_by_device), (240, true, false));
+        let warnings = stream_warnings(&caps(), &stream);
+        assert!(warnings.iter().any(|warning| warning.contains("above the 120 Hz this device reports")), "{warnings:?}");
+        // The same value without the manual switch is limited by the device.
+        device.stream = StreamOverrides { refresh_cap_hz: Some(240), ..StreamOverrides::default() };
+        assert_eq!(effective_stream(&device, &defaults).refresh_cap_hz, 120);
+        // A decoder rated for less than the display at this size is the limit.
+        let mut weak = device.clone();
+        if let Some(caps) = weak.display_caps.as_mut() {
+            for decoder in &mut caps.codecs {
+                decoder.max_width = 2560;
+                decoder.max_height = 1600;
+                decoder.max_fps_at_max = 90;
+            }
+        }
+        let stream = effective_stream(&weak, &defaults);
+        assert_eq!((stream.refresh_cap_hz, stream.device_max_source), (90, Some("decoder")));
+        // A device that reported nothing is not limited: up to 480 is kept.
+        let mut silent = record("Silent");
+        silent.stream = StreamOverrides { refresh_cap_hz: Some(480), ..StreamOverrides::default() }.cleaned();
+        let stream = effective_stream(&silent, &defaults);
+        assert_eq!((stream.refresh_cap_hz, stream.device_max_hz), (480, None));
+        device.stream = StreamOverrides::default();
 
         // Larger than the screen and than the decoder takes.
         device.stream = StreamOverrides { width: Some(7680), height: Some(4320), ..StreamOverrides::default() };

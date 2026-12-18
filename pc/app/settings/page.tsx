@@ -11,6 +11,87 @@ import { describeError, invoke } from "../lib/tauri";
 import { useTheme, type ThemeChoice } from "../lib/theme";
 import { fallbackUsbModes, type UsbSettings } from "../lib/types";
 
+/** The name and id this PC shows to devices (`get_host_identity` / `set_host_name`). */
+function HostIdentityCard() {
+  const toast = useToast();
+  const [identity, setIdentity] = useState<{ hostId: string; name: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () =>
+    invoke<{ hostId: string; name: string }>("get_host_identity")
+      .then((value) => {
+        if (value) {
+          setIdentity(value);
+          setName(value.name);
+          setError(null);
+        }
+      })
+      .catch((err) => setError(describeError(err, "The host name could not be read.")));
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await invoke<{ hostId: string; name: string }>("set_host_name", { name });
+      if (saved) {
+        setIdentity(saved);
+        setName(saved.name);
+      }
+      toast("Host name saved. Connected devices that support it are told the new name.", "success");
+    } catch (err) {
+      // The previous name stays in effect.
+      setName(identity?.name ?? "");
+      toast(describeError(err, "The host name was not saved. The previous name is still in effect."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="span-12 wide-4" title="This PC" subtitle="The name devices show for this host">
+      <form className="stack" onSubmit={save}>
+        <label className="field">
+          <span className="field-label">Host name</span>
+          <input
+            className="input"
+            value={name}
+            maxLength={96}
+            disabled={busy || !identity}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <span className="field-hint">
+            Sent to a device each time it connects, over USB or the network. Leave empty to use the computer name.
+          </span>
+        </label>
+        <div className="actions">
+          <button className="button small" type="submit" disabled={busy || !identity || name === identity.name}>
+            Save name
+          </button>
+        </div>
+      </form>
+      {identity && <p className="note">Host ID: {identity.hostId}</p>}
+      {error && (
+        <p className="note error">
+          {error}{" "}
+          <button className="button small quiet" type="button" onClick={load}>
+            Retry
+          </button>
+        </p>
+      )}
+    </Card>
+  );
+}
+
 /** The host's USB settings (`get_usb_settings` / `set_usb_settings`), saved on change. */
 function UsbCard() {
   const toast = useToast();
@@ -193,6 +274,8 @@ export default function SettingsPage() {
       />
 
       <div className="grid">
+        <HostIdentityCard />
+
         <Card className="span-12 wide-4" title="Appearance" subtitle="Saved on this PC">
           <fieldset className="field">
             <legend>Theme</legend>

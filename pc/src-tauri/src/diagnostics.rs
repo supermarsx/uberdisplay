@@ -307,11 +307,14 @@ fn device_section(out: &mut String, device: &Value) {
         out,
         "Stream settings in effect",
         format!(
-            "{}x{} (size from {}), up to {} fps, {}, quality {}, keyframe interval {}, encoder {}",
+            "{}x{} (size from {}), up to {} fps (asked for {}, device maximum {}, manual maximum {}), {}, quality {}, keyframe interval {}, encoder {}",
             text(&stream["width"]),
             text(&stream["height"]),
             text(&stream["sizeSource"]),
             text(&stream["refreshCapHz"]),
+            text(&stream["requestedFps"]),
+            text(&stream["deviceMaxHz"]),
+            text(&stream["manualMaxFps"]),
             text(&stream["codec"]),
             text(&stream["quality"]),
             text(&stream["keyframeInterval"]),
@@ -371,7 +374,7 @@ fn device_section(out: &mut String, device: &Value) {
                 text(&stats["bytesOut"])
             ),
         );
-        for kind in ["keyboard", "touch", "pen"] {
+        for kind in ["keyboard", "touch", "pen", "mouse"] {
             line(out, &format!("Input, {kind}"), kind_counters(&stats["input"][kind]));
         }
         if let Some(error) = stats["input"]["lastError"].as_str() {

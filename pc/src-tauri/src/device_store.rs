@@ -67,6 +67,13 @@ pub struct StreamOverrides {
     pub quality: Option<u8>,
     /// Frame rate cap in Hz.
     pub refresh_cap_hz: Option<u16>,
+    /// Automatic frame rate: the device's reported maximum. Wins over `refresh_cap_hz`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_auto: Option<bool>,
+    /// "Set the maximum frame rate manually": use `refresh_cap_hz` even above what the
+    /// device reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_max_fps: Option<bool>,
     /// Frames between keyframes.
     pub keyframe_interval: Option<u16>,
     /// Size of the encoded picture. Both set, or neither; unset follows the device's display
@@ -99,6 +106,8 @@ impl StreamOverrides {
                 .filter(|codec| !codec.is_empty()),
             quality: self.quality.map(|quality| quality.clamp(10, 100)),
             refresh_cap_hz: self.refresh_cap_hz.filter(|hz| *hz > 0).map(|hz| hz.min(480)),
+            refresh_auto: self.refresh_auto.filter(|on| *on),
+            manual_max_fps: self.manual_max_fps.filter(|on| *on),
             keyframe_interval: self.keyframe_interval,
             width: size.map(|size| size.0),
             height: size.map(|size| size.1),
@@ -913,6 +922,8 @@ mod tests {
             width: Some(1921),
             height: Some(1081),
             encoder: Some(" Hardware ".into()),
+            refresh_auto: Some(false),
+            manual_max_fps: None,
         }
         .cleaned();
         assert_eq!(cleaned.size(), Some((1920, 1080)));
