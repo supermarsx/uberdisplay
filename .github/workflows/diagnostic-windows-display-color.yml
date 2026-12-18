@@ -1,0 +1,22 @@
+name: Windows stream worker diagnostic
+on:
+  push:
+    branches: [diagnostics/windows-display-color]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: pc/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Compile real Windows capture, transport and encoder modules
+        run: cargo +1.100.1 check --all-targets
+      - name: Verify native host test suite
+        run: cargo +1.100.1 test --all-targets

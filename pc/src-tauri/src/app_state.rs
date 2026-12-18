@@ -18,6 +18,14 @@ pub struct DisplayInfo {
     pub height: i32,
     pub refresh_hz: i32,
     pub is_virtual: bool,
+    pub color: Option<DisplayColorInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayColorInfo {
+    pub output_color_space: String,
+    pub output_bits_per_color: Option<u32>,
 }
 
 #[derive(Debug, Serialize, serde::Deserialize)]

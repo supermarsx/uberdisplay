@@ -42,6 +42,7 @@ type DisplayInfo = {
   height: number;
   refreshHz: number;
   isVirtual: boolean;
+  color?: { outputColorSpace: string; outputBitsPerColor?: number | null } | null;
 };
 
 type SessionStats = {
@@ -360,6 +361,9 @@ export default function DiagnosticsPage() {
                     {display.primary ? " • Primary" : ""}
                     {display.active ? " • Active" : ""}
                     {display.isVirtual ? " • Virtual" : ""}
+                    {display.color
+                      ? ` • Source output: ${display.color.outputColorSpace}${display.color.outputBitsPerColor ? `, ${display.color.outputBitsPerColor} bpc` : ""} (not stream color)`
+                      : " • Source color unavailable"}
                   </div>
                 </div>
               </div>
