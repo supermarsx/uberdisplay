@@ -249,4 +249,22 @@ mod tests {
             assert_eq!(reference_mapped_scrgb_rgba16f_to_p010(&bytes, 2, 2, 16, 10), Err(error));
         }
     }
+
+    #[test]
+    fn composed_paper_white_change_does_not_scale_absolute_highlights() {
+        let convert = |ui_white: u16| {
+            let mut bytes = Vec::new();
+            for _y in 0..2 {
+                for sample in [ui_white, ui_white, 0x4a40, 0x4a40] {
+                    push_texel(&mut bytes, [sample, sample, sample, 0x3c00]);
+                }
+            }
+            reference_mapped_scrgb_rgba16f_to_p010(&bytes, 4, 2, 32, 10).unwrap()
+        };
+        // Input pixels are already composed in absolute scRGB units.
+        let baseline = convert(0x3c00); // 80 nits
+        let brighter = convert(0x4000); // 160 nits
+        assert_eq!(baseline, [490, 490, 723, 723, 490, 490, 723, 723, 512, 512, 512, 512].map(|code| code << 6));
+        assert_eq!(brighter, [551, 551, 723, 723, 551, 551, 723, 723, 512, 512, 512, 512].map(|code| code << 6));
+    }
 }
