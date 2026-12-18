@@ -1,0 +1,48 @@
+name: Windows host test isolation
+on:
+  push:
+    branches: [diagnostics/windows-test-isolation]
+permissions:
+  contents: read
+jobs:
+  isolate:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows host baseline
+            ref: 4d852150e8f8cb20863fa1c8b9a7bd64df8f7d06
+          - label: Color and identity candidate
+            ref: 0ef83e7468639d9032c08c415e2b18ccdde3341f
+    name: ${{ matrix.label }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: pc/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Run stock harness serially and identify individual failures
+        run: |
+          $listing = & cargo +1.100.1 test --bin uberdisplay_pc -- --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tests = @($listing | ForEach-Object { if ($_ -match '^(.+): test$') { $Matches[1] } })
+          if ($tests.Count -lt 20) { throw 'Expected at least 20 host tests' }
+          & cargo +1.100.1 test --bin uberdisplay_pc -- --test-threads=1 --nocapture
+          $serial = $LASTEXITCODE
+          $failures = @()
+          foreach ($test in $tests) {
+            Write-Host "ISOLATED START: $test"
+            & cargo +1.100.1 test --bin uberdisplay_pc -- $test --exact --test-threads=1 --nocapture
+            $code = $LASTEXITCODE
+            Write-Host "ISOLATED END: $test ($code)"
+            if ($code -ne 0) { $failures += $test }
+          }
+          Write-Host "Serial exit: $serial"
+          Write-Host "Isolated failures: $($failures -join ', ')"
+          if ($serial -ne 0 -or $failures.Count -ne 0) { exit 1 }
