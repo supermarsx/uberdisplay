@@ -53,7 +53,6 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun wireSonarPenPreferences() {
-        val statusPref = findPreference<Preference>("sonarpen_status")
         val calibratePref = findPreference<Preference>("sonarpen_calibrate")
 
         calibratePref?.setOnPreferenceClickListener {

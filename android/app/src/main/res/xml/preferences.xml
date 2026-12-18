@@ -20,12 +20,34 @@
 
         <Preference
             android:key="sonarpen_status"
+            android:selectable="false"
             android:title="@string/sonarpen_status_title"
             android:summary="@string/sonarpen_status_unknown" />
 
+        <ListPreference
+            android:key="sonarpen_pressure_curve"
+            android:title="@string/sonarpen_pressure_curve"
+            android:entries="@array/sonarpen_pressure_entries"
+            android:entryValues="@array/sonarpen_pressure_values"
+            android:defaultValue="1"
+            android:summary="%s" />
+
+        <SwitchPreferenceCompat
+            android:key="sonarpen_touch_size"
+            android:title="@string/sonarpen_touch_size"
+            android:summary="@string/sonarpen_touch_size_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            android:key="sonarpen_pen_only"
+            android:title="@string/sonarpen_pen_only"
+            android:summary="@string/sonarpen_pen_only_summary"
+            android:defaultValue="false" />
+
         <Preference
             android:key="sonarpen_calibrate"
-            android:title="@string/sonarpen_calibrate" />
+            android:title="@string/sonarpen_calibrate"
+            android:summary="@string/sonarpen_calibrate_summary" />
 
     </PreferenceCategory>
 
