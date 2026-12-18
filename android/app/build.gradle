@@ -11,8 +11,8 @@ android {
         applicationId 'com.supermarsx.uberdisplay'
         minSdk 21
         targetSdk 34
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2601
+        versionName "0.26.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

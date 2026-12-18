@@ -34,3 +34,6 @@ Recent history uses short, imperative subject lines (for example, “Add …”)
 ## Security & Configuration Tips
 - USB and Wi-Fi transports are described in `spec.md`; if you change protocol behavior, update the spec alongside code.
 - The SonarPen SDK in `libs/sonarpen-sdk/` may carry licensing constraints; verify before redistributing.
+
+## Versioning
+Versions follow `0.YY.N`: `YY` is the two-digit year of the release and `N` counts releases within that year, starting at 1 (for example `0.26.1`). Keep the Android app (`android/app/build.gradle`), the host (`pc/package.json`, `pc/src-tauri/Cargo.toml`, `pc/src-tauri/tauri.conf.json`) and `pc/usb-accessory/Cargo.toml` on the same version. The Android `versionCode` is `YY * 100 + N` (for example `2601`).
