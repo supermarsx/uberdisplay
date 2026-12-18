@@ -1,0 +1,40 @@
+name: Windows Media Foundation SDR bitstream diagnostic
+on:
+  push:
+    branches: [diagnostics/windows-mf-color-bitstream]
+permissions:
+  contents: read
+jobs:
+  encode:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Encode synthetic patches with the production Media Foundation backend
+        working-directory: pc/src-tauri/diagnostics/mf-color-fixture
+        run: cargo +1.100.1 run -- "$env:RUNNER_TEMP/color-patches"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-color-patches
+          path: ${{ runner.temp }}/color-patches
+          retention-days: 3
+          if-no-files-found: error
+  verify:
+    needs: encode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-color-patches
+          path: color-patches
+      - name: Verify actual emitted tags and decoded luma/chroma
+        run: |
+          command -v ffprobe && command -v ffmpeg
+          python3 pc/src-tauri/diagnostics/mf-color-fixture/check.py color-patches
