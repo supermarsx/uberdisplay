@@ -37,6 +37,7 @@ Targeted by the spec:
 - Enhanced input modes, action menu, and diagnostics.
 
 ## Where to Start
+- Browse the [documentation source](docs/index.html) for the quick start, compatibility, troubleshooting, and build instructions.
 - Read `spec.md` for system goals, protocol details, and architecture targets.
 - The Android app lives in `android/app/src/main/`.
 

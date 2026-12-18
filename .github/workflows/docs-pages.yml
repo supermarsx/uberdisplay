@@ -1,0 +1,56 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main, docs/uberdisplay-site]
+    paths: ['docs/**', 'scripts/docs-smoke.cjs', '.github/workflows/docs-pages.yml']
+  pull_request:
+    branches: [main]
+    paths: ['docs/**', 'scripts/docs-smoke.cjs', '.github/workflows/docs-pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Validate pages and search in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/uberdisplay-docs" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/uberdisplay-docs/node_modules/.bin/playwright" install --with-deps chromium
+          export NODE_PATH="$RUNNER_TEMP/uberdisplay-docs/node_modules"
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory . &
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent http://127.0.0.1:8766/docs/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node --check docs/site.js
+          UBERDISPLAY_DOCS_URL=http://127.0.0.1:8766/docs/ node scripts/docs-smoke.cjs
+      - name: Upload the verified static site
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: uberdisplay-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified docs
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,43 @@
+const assert=require('node:assert/strict');
+const { chromium }=require('playwright');
+(async()=>{
+const browser=await chromium.launch();
+try {
+ const page=await browser.newPage({viewport:{width:1366,height:800}});
+ const errors=[];page.on('pageerror',err=>errors.push(err.message));
+ const url=new URL(process.env.UBERDISPLAY_DOCS_URL || 'file://'+process.cwd()+'/docs/index.html').href;
+ await page.goto(url);
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+ assert.equal(await page.locator('h1').count(),1);
+ assert.equal(await page.locator('nav a').count(),9);
+ const links=await page.locator('a[href^="#"]').evaluateAll(xs=>xs.map(x=>x.hash.slice(1)));
+ for(const id of links) assert.equal(await page.locator('#'+id).count(),1,id);
+ await page.keyboard.press('/');assert.equal(await page.locator('#doc-search').evaluate(el=>el===document.activeElement),true);
+ await page.locator('#doc-search').fill('HEVC');
+ assert.match(await page.locator('#search-status').textContent(),/\d results/);
+ assert.equal(await page.locator('#search-results a[href="#video"]').count(),1);
+ await page.locator('#doc-search').fill('displays codecs');
+ await page.keyboard.press('Enter');assert.equal(new URL(page.url()).hash,'#video');
+ await page.locator('#doc-search').fill('Android build');assert.match(await page.locator('#search-status').textContent(),/\d result/);
+ await page.locator('#doc-search').fill('not-a-result-zzqq');assert.match(await page.locator('#search-status').textContent(),/No results/);
+ await page.locator('#doc-search').press('Escape');assert.equal(await page.locator('#doc-search').inputValue(),'');
+ await page.getByRole('button',{name:'Use light theme'}).click();await page.reload();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ await page.getByRole('button',{name:'Use dark theme'}).click();
+ const mobile=await browser.newPage({viewport:{width:375,height:790},isMobile:true,hasTouch:true});
+ await mobile.goto(url);
+ assert.equal(await mobile.locator('#menu').getAttribute('open'),null);
+ await mobile.getByText('Browse documentation').click();
+ await mobile.locator('#doc-search').fill('sonarpen');
+ assert.match(await mobile.locator('#search-status').textContent(),/\d result/);
+ await mobile.locator('#search-results a[href="#input"]').click();
+ assert.equal(new URL(mobile.url()).hash,'#input');
+ assert.equal(await mobile.locator('#menu').getAttribute('open'),null);
+ assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth),true);
+ assert.equal(await mobile.locator('.table-wrap').evaluate(e=>e.scrollWidth>e.clientWidth),true);
+ const noJs=await browser.newPage({javaScriptEnabled:false,viewport:{width:375,height:790}});
+ await noJs.goto(url);
+ assert.equal(await noJs.getByRole('navigation',{name:'Sections'}).isVisible(),true);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: dark default, sidebar, valid anchors, keyboard search, mobile search/navigation, light/dark persistence, no horizontal overflow, no-JS navigation');
+} finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});
