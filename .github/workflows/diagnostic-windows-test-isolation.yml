@@ -33,6 +33,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $tests = @($listing | ForEach-Object { if ($_ -match '^(.+): test$') { $Matches[1] } })
           if ($tests.Count -lt 20) { throw 'Expected at least 20 host tests' }
+          $control = Join-Path $env:RUNNER_TEMP host-harness-control.rs
+          $exe = Join-Path $env:RUNNER_TEMP host-harness-control.exe
+          Set-Content -LiteralPath $control -Value '#[test] fn pure_rust_smoke() { assert_eq!(2 + 2, 4); }'
+          & rustc +1.100.1 --test $control -o $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --test-threads=1
+          $plain = $LASTEXITCODE
+          & cargo +1.100.1 test --bin uberdisplay_pc -- no_uberdisplay_test_with_this_name --exact --test-threads=1 --nocapture
+          $zero = $LASTEXITCODE
+          & cargo +1.100.1 test --lib -- --test-threads=1 --nocapture
+          $lib = $LASTEXITCODE
+          Write-Host "HARNESS CONTROLS: plain_rust=$plain host_zero_tests=$zero project_lib=$lib"
           & cargo +1.100.1 test --bin uberdisplay_pc -- --test-threads=1 --nocapture
           $serial = $LASTEXITCODE
           $failures = @()
@@ -45,4 +57,4 @@ jobs:
           }
           Write-Host "Serial exit: $serial"
           Write-Host "Isolated failures: $($failures -join ', ')"
-          if ($serial -ne 0 -or $failures.Count -ne 0) { exit 1 }
+          if ($plain -ne 0 -or $zero -ne 0 -or $lib -ne 0 -or $serial -ne 0 -or $failures.Count -ne 0) { exit 1 }
