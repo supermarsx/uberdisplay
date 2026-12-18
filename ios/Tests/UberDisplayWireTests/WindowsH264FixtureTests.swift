@@ -2,6 +2,10 @@ import XCTest
 #if canImport(CoreMedia)
 import CoreMedia
 #endif
+#if os(iOS) && targetEnvironment(simulator) && canImport(VideoToolbox)
+import CoreVideo
+import VideoToolbox
+#endif
 @testable import UberDisplayWire
 
 final class WindowsH264FixtureTests: XCTestCase {
@@ -57,6 +61,9 @@ final class WindowsH264FixtureTests: XCTestCase {
             let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
             XCTAssertEqual(pts.value, Int64(expected[index].0))
             XCTAssertEqual(pts.timescale, 10_000_000)
+            #if os(iOS) && targetEnvironment(simulator) && canImport(VideoToolbox)
+            if index == 0 { try assertSimulatorDecodesFixtureIDR(buffer) }
+            #endif
         }
         #endif
         XCTAssertEqual(samples.map(\.presentationTicks100ns), expected.map { Optional(Int64($0.0)) })
@@ -77,4 +84,38 @@ final class WindowsH264FixtureTests: XCTestCase {
             XCTAssertEqual(types, index == 0 ? [9, 7, 8, 6, 6, 5, 5] : [9, 1, 1])
         }
     }
+    #if os(iOS) && targetEnvironment(simulator) && canImport(VideoToolbox)
+    // Decode the repository's existing synthetic 320x240 fixture IDR. This is
+    // an offscreen pixel-buffer check, not a view/paint or hardware assertion.
+    private func assertSimulatorDecodesFixtureIDR(_ sample: CMSampleBuffer) throws {
+        let format = try XCTUnwrap(CMSampleBufferGetFormatDescription(sample))
+        var decoder: VTDecompressionSession?
+        let create = VTDecompressionSessionCreate(
+            allocator: nil, formatDescription: format, decoderSpecification: nil,
+            imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &decoder)
+        XCTAssertEqual(create, 0)
+        let session = try XCTUnwrap(decoder)
+        defer { VTDecompressionSessionInvalidate(session) }
+
+        let decoded = expectation(description: "VideoToolbox returns fixture pixel buffer")
+        let submitted = VTDecompressionSessionDecodeFrame(
+            session, sampleBuffer: sample, flags: [], infoFlagsOut: nil,
+            outputHandler: { status, _, buffer, _, _ in
+                defer { decoded.fulfill() }
+                XCTAssertEqual(status, 0)
+                guard let buffer else {
+                    XCTFail("VideoToolbox produced no pixel buffer")
+                    return
+                }
+                XCTAssertEqual(CVPixelBufferGetWidth(buffer), 320)
+                XCTAssertEqual(CVPixelBufferGetHeight(buffer), 240)
+            })
+        XCTAssertEqual(submitted, 0)
+        if submitted == 0 {
+            XCTAssertEqual(VTDecompressionSessionFinishDelayedFrames(session), 0)
+            XCTAssertEqual(VTDecompressionSessionWaitForAsynchronousFrames(session), 0)
+            wait(for: [decoded], timeout: 5)
+        }
+    }
+    #endif
 }

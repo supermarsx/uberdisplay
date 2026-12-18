@@ -1,7 +1,7 @@
 name: iOS receiver prototype
 on:
   push:
-    branches: [prototype/ios-viewer, prototype/ios-local-presentation]
+    branches: [prototype/ios-viewer, prototype/ios-local-presentation, prototype/ios-fixture-decode]
     paths:
       - 'ios/**'
       - '.github/workflows/ios-prototype.yml'
@@ -34,7 +34,7 @@ jobs:
         run: |
           xcodebuild build -scheme UberDisplayWire -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/uberdisplay-ios" CODE_SIGNING_ALLOWED=NO
       - name: Run synthetic XCTest in the iOS Simulator
-        if: github.ref == 'refs/heads/prototype/ios-local-presentation'
+        if: github.ref == 'refs/heads/prototype/ios-local-presentation' || github.ref == 'refs/heads/prototype/ios-fixture-decode'
         working-directory: ios
         run: |
           set -euo pipefail
