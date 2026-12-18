@@ -1,0 +1,368 @@
+/* Help view. Uses the tokens and components of globals.css; only what is new is here.
+   Motion follows the global reduced-motion rule (transitions and animations off). */
+
+:root {
+  --art-help: url("/art/augustine.jpg") 50% 30%;
+}
+
+:root[data-theme="light"] {
+  --art-help: url("/art/durer.jpg") 50% 30%;
+}
+
+.view[data-view="help"] {
+  --art: var(--art-help);
+}
+
+.help-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+}
+
+.help-search {
+  position: relative;
+  flex: 1 1 320px;
+  max-width: 560px;
+}
+
+.help-search .input {
+  height: 40px;
+  padding-right: var(--s7);
+  background: var(--surface);
+  font-size: 15px;
+}
+
+.help-key {
+  position: absolute;
+  top: 50%;
+  right: var(--s3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.help-search .input:focus-visible + .help-key {
+  opacity: 0;
+}
+
+.help-filter {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.help-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s5);
+}
+
+/* The list stays in sight while the article scrolls. */
+.help-nav {
+  position: sticky;
+  top: var(--s4);
+  gap: var(--s4);
+  max-height: calc(100vh - var(--titlebar) - var(--statusbar) - var(--s6));
+  padding: var(--s4);
+  overflow-y: auto;
+}
+
+.help-group ul,
+.help-results,
+.help-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-group .eyebrow {
+  margin-bottom: var(--s1);
+}
+
+.help-topic {
+  display: block;
+  padding: 6px var(--s3);
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.35;
+  text-decoration: none;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.help-topic:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.help-topic[aria-current="page"] {
+  border-left-color: var(--accent);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.help-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s3);
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.help-result:last-child {
+  border-bottom: 0;
+}
+
+.help-result:hover {
+  background: var(--raised);
+}
+
+.help-result[aria-selected="true"] {
+  border-left-color: var(--accent);
+  background: var(--raised);
+}
+
+.help-result-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.help-result-heading {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.help-result-section {
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.help-result-text {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.help-result mark,
+.help-article mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--gold) 38%, transparent);
+  color: var(--text);
+}
+
+.help-empty h3 {
+  margin: 0 0 var(--s2);
+  font-size: 20px;
+}
+
+.help-empty p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.help-pane {
+  min-width: 0;
+}
+
+.help-article {
+  gap: var(--s5);
+  padding: var(--s6);
+}
+
+.help-article-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.help-article-head h2 {
+  margin: 0;
+  font-size: clamp(26px, 20px + 1vw, 34px);
+  line-height: 1.1;
+}
+
+.help-article-head h2::after {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 1px;
+  margin-top: var(--s3);
+  background: var(--gold);
+}
+
+.help-meta {
+  margin: 0;
+}
+
+.help-related {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s2);
+}
+
+.help-toc {
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+}
+
+.help-toc ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  margin-top: var(--s1);
+}
+
+.help-toc a {
+  font-size: 13px;
+}
+
+.help-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 78ch;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.help-body p,
+.help-body ul,
+.help-body ol {
+  margin: 0;
+}
+
+.help-body ul,
+.help-body ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding-left: var(--s5);
+}
+
+.help-heading {
+  margin: var(--s4) 0 0;
+  scroll-margin-top: var(--s4);
+}
+
+h3.help-heading {
+  font-size: 23px;
+}
+
+h4.help-heading {
+  font-size: 19px;
+}
+
+.help-article-head h2,
+.help-heading {
+  outline: none;
+}
+
+.help-anchor {
+  margin-left: var(--s2);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.help-heading:hover .help-anchor,
+.help-anchor:focus-visible {
+  opacity: 1;
+}
+
+.help-table {
+  max-width: 100%;
+}
+
+.help-table td,
+.help-table th {
+  vertical-align: top;
+  white-space: normal;
+}
+
+.help-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--gold);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--bg);
+  font-size: 14px;
+}
+
+.help-note strong {
+  color: var(--gold);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.help-note.warning {
+  border-left-color: var(--danger);
+}
+
+.help-note.warning strong {
+  color: var(--danger-text);
+}
+
+.help-code {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-x: auto;
+}
+
+/* Narrow windows: the list goes above the article and scrolls on its own. */
+@media (max-width: 1000px) {
+  .help-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .help-nav {
+    position: static;
+    max-height: 260px;
+  }
+
+  .help-article {
+    padding: var(--s5);
+  }
+}

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help: a topic list with search, and the article. On wide screens (bool two_pane) both
+     are shown side by side; otherwise HelpActivity shows one at a time. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/helpToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="@color/ud_text"
+        app:title="@string/help_title"
+        app:titleTextAppearance="@style/TextAppearance.UD.Headline" />
+
+    <LinearLayout
+        android:id="@+id/helpPanes"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/helpListPane"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/page_padding"
+                android:background="@drawable/bg_search_field"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/ud_muted" />
+
+                <EditText
+                    android:id="@+id/helpSearchField"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:hint="@string/help_search_hint"
+                    android:imeOptions="actionSearch|flagNoExtractUi"
+                    android:importantForAutofill="no"
+                    android:inputType="text|textNoSuggestions"
+                    android:maxLines="1"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:textAppearance="@style/TextAppearance.UD.Subtitle"
+                    android:textColorHint="@color/ud_muted" />
+
+                <ImageButton
+                    android:id="@+id/helpSearchClear"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/help_search_clear"
+                    android:src="@drawable/ic_close"
+                    android:visibility="invisible"
+                    app:tint="@color/ud_text" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/helpStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/page_padding"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/help_loading"
+                android:textAppearance="@style/TextAppearance.UD.Body" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/helpList"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingBottom="24dp"
+                android:scrollbars="vertical" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/helpDivider"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="@color/ud_border"
+            android:visibility="gone" />
+
+        <ScrollView
+            android:id="@+id/helpArticleScroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/page_padding"
+                android:paddingBottom="40dp">
+
+                <LinearLayout
+                    android:id="@+id/helpArticle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </FrameLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

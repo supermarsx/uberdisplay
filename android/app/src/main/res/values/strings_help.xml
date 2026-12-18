@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The built-in documentation (help/HelpActivity). The articles themselves are in
+     assets/help/help.json, generated from docs/content by pc/scripts/help.mjs. -->
+<resources>
+    <string name="help_title">Help</string>
+    <string name="help_search_hint">Search help</string>
+    <string name="help_search_clear">Clear search</string>
+    <string name="help_loading">Reading the documentation</string>
+    <string name="help_load_failed">The documentation could not be read. Reinstall the app to restore it.</string>
+    <string name="help_no_results">Nothing matches “%1$s”. Try fewer or different words.</string>
+    <plurals name="help_results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <string name="help_result_title">%1$s › %2$s</string>
+    <string name="help_for_device">This device</string>
+    <string name="help_for_host">The PC</string>
+    <string name="help_for_both">This device and the PC</string>
+    <string name="help_on_pc">In UberDisplay Host on the PC: %1$s.</string>
+    <string name="help_note">Note</string>
+    <string name="help_warning">Warning</string>
+    <string name="help_contents">On this page</string>
+    <string name="help_link_unavailable">That screen is not available in this version of the app.</string>
+    <string name="help_no_browser">No app on this device can open links.</string>
+    <string name="help_pick_topic">Choose a topic from the list, or search.</string>
+    <string name="pref_help_title">Help</string>
+    <string name="pref_help_summary">How to set up and use UberDisplay, with search. Built into the app; no network is used.</string>
+</resources>

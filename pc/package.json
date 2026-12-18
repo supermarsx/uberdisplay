@@ -9,6 +9,9 @@
     "start": "next start",
     "lint": "next lint",
     "third-party": "node scripts/third-party.mjs",
+    "help": "node scripts/help.mjs",
+    "help:test": "node --test scripts/help.test.mjs",
+    "controls:test": "node --test scripts/check-controls.test.mjs",
     "tauri": "tauri --config ./src-tauri/tauri.conf.json",
     "tauri:dev": "tauri dev --config ./src-tauri/tauri.conf.json",
     "tauri:build": "tauri build --config ./src-tauri/tauri.conf.json"
