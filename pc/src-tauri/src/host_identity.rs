@@ -18,6 +18,10 @@ pub struct HostIdentity {
     /// 32 hexadecimal digits.
     pub host_id: String,
     pub name: String,
+    /// True when the owner typed a name. Otherwise the name follows the computer's name, so
+    /// renaming the computer in the system settings renames the host too.
+    #[serde(default)]
+    pub name_is_custom: bool,
 }
 
 impl HostIdentity {
@@ -69,13 +73,68 @@ pub fn clean_name(name: &str) -> Option<String> {
     (!cleaned.is_empty()).then(|| cleaned.to_string())
 }
 
-/// The computer's name, the default host name.
-pub fn computer_name() -> String {
+/// The name the old default came from: the environment, which on Windows is the upper-case
+/// NetBIOS name cut to 15 characters.
+fn environment_name() -> Option<String> {
     ["COMPUTERNAME", "HOSTNAME"]
         .iter()
         .filter_map(|name| std::env::var(name).ok())
         .find_map(|name| clean_name(&name))
+}
+
+/// The computer's name as the system settings show it, the default host name.
+pub fn computer_name() -> String {
+    system_name()
+        .and_then(|name| clean_name(&name))
+        .or_else(environment_name)
         .unwrap_or_else(|| "This computer".to_string())
+}
+
+/// Windows: the device name from Settings > System > About, in the case it was typed.
+#[cfg(windows)]
+fn system_name() -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetComputerNameExW(name_type: i32, buffer: *mut u16, size: *mut u32) -> i32;
+    }
+    // ComputerNamePhysicalDnsHostname: the full name, not the 15-character NetBIOS one.
+    const PHYSICAL_DNS_HOSTNAME: i32 = 5;
+    let mut size: u32 = 0;
+    unsafe { GetComputerNameExW(PHYSICAL_DNS_HOSTNAME, std::ptr::null_mut(), &mut size) };
+    if size == 0 || size > 1024 {
+        return None;
+    }
+    let mut buffer = vec![0u16; size as usize];
+    let ok = unsafe { GetComputerNameExW(PHYSICAL_DNS_HOSTNAME, buffer.as_mut_ptr(), &mut size) };
+    if ok == 0 {
+        return None;
+    }
+    buffer.truncate(size as usize);
+    Some(String::from_utf16_lossy(&buffer))
+}
+
+/// macOS: the name from System Settings > General > Sharing.
+#[cfg(target_os = "macos")]
+fn system_name() -> Option<String> {
+    command_line("scutil", &["--get", "ComputerName"])
+}
+
+/// Linux and others: the pretty host name when one is set, else the host name.
+#[cfg(all(not(windows), not(target_os = "macos")))]
+fn system_name() -> Option<String> {
+    command_line("hostnamectl", &["--pretty"])
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .or_else(|| command_line("hostname", &[]))
+}
+
+#[cfg(not(windows))]
+fn command_line(program: &str, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new(program).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Reads the identity in `dir`. A missing or unreadable file, an id of the wrong form or an
@@ -84,16 +143,24 @@ pub fn load_from(dir: &Path) -> HostIdentity {
     let saved: Option<HostIdentity> = std::fs::read_to_string(dir.join(IDENTITY_FILE))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok());
+    let host_id = saved
+        .as_ref()
+        .map(|identity| identity.host_id.to_ascii_lowercase())
+        .filter(|id| is_host_id(id))
+        .unwrap_or_else(new_host_id);
+    let system = computer_name();
+    // A saved name counts as the owner's only when it was marked so, or when it is neither
+    // the system's name nor the name older versions took from the environment.
+    let custom = saved.as_ref().and_then(|identity| {
+        let name = clean_name(&identity.name)?;
+        let followed = name.eq_ignore_ascii_case(&system)
+            || environment_name().is_some_and(|old| name.eq_ignore_ascii_case(&old));
+        (identity.name_is_custom || !followed).then_some(name)
+    });
     HostIdentity {
-        host_id: saved
-            .as_ref()
-            .map(|identity| identity.host_id.to_ascii_lowercase())
-            .filter(|id| is_host_id(id))
-            .unwrap_or_else(new_host_id),
-        name: saved
-            .as_ref()
-            .and_then(|identity| clean_name(&identity.name))
-            .unwrap_or_else(computer_name),
+        host_id,
+        name_is_custom: custom.is_some(),
+        name: custom.unwrap_or(system),
     }
 }
 
@@ -117,7 +184,7 @@ fn store() -> &'static Mutex<Store> {
     STORE.get_or_init(|| {
         Mutex::new(Store {
             dir: None,
-            identity: HostIdentity { host_id: new_host_id(), name: computer_name() },
+            identity: HostIdentity { host_id: new_host_id(), name: computer_name(), name_is_custom: false },
         })
     })
 }
@@ -139,7 +206,9 @@ pub fn current() -> HostIdentity {
 pub fn set_name(name: &str) -> Result<HostIdentity, String> {
     let name = clean_name(name).ok_or_else(|| "The host name cannot be empty.".to_string())?;
     let mut store = store().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let identity = HostIdentity { host_id: store.identity.host_id.clone(), name };
+    // Typing the computer's own name goes back to following it.
+    let name_is_custom = !name.eq_ignore_ascii_case(&computer_name());
+    let identity = HostIdentity { host_id: store.identity.host_id.clone(), name, name_is_custom };
     if let Some(dir) = store.dir.as_deref() {
         save_to(dir, &identity)?;
     }
@@ -150,7 +219,9 @@ pub fn set_name(name: &str) -> Result<HostIdentity, String> {
 /// Changes the name in memory only. For tools and tests.
 pub fn set_name_unsaved(name: &str) {
     if let Some(name) = clean_name(name) {
-        store().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identity.name = name;
+        let mut store = store().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        store.identity.name = name;
+        store.identity.name_is_custom = true;
     }
 }
 
@@ -176,7 +247,7 @@ mod tests {
         // Two hosts do not get the same id.
         assert_ne!(new_host_id(), new_host_id());
         // The bytes on the wire are the id.
-        let identity = HostIdentity { host_id: "ffeeddccbbaa99887766554433221100".into(), name: "x".into() };
+        let identity = HostIdentity { host_id: "ffeeddccbbaa99887766554433221100".into(), name: "x".into(), name_is_custom: true };
         assert_eq!(identity.id_bytes()[..3], [0xff, 0xee, 0xdd]);
         assert_eq!(identity.id_bytes()[15], 0x00);
         let _ = std::fs::remove_dir_all(dir);
@@ -196,6 +267,27 @@ mod tests {
         let identity = load_from(&dir);
         assert_eq!(identity.host_id, "ffeeddccbbaa99887766554433221100");
         assert_eq!(identity.name, "Studio");
+        assert!(identity.name_is_custom);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_name_follows_the_computer_until_the_owner_types_one() {
+        let dir = temp_dir("follow");
+        let system = computer_name();
+        assert!(!system.is_empty());
+        // A name saved by an older version from the environment is not the owner's.
+        if let Some(old) = environment_name() {
+            let text = format!(r#"{{"hostId":"ffeeddccbbaa99887766554433221100","name":{}}}"#, serde_json::to_string(&old).unwrap());
+            std::fs::write(dir.join(IDENTITY_FILE), text).unwrap();
+            let identity = load_from(&dir);
+            assert_eq!(identity.name, system);
+            assert!(!identity.name_is_custom);
+        }
+        // A marked name is kept even when it matches nothing.
+        std::fs::write(dir.join(IDENTITY_FILE), r#"{"hostId":"ffeeddccbbaa99887766554433221100","name":"Desk","nameIsCustom":true}"#).unwrap();
+        let identity = load_from(&dir);
+        assert_eq!((identity.name.as_str(), identity.name_is_custom), ("Desk", true));
         let _ = std::fs::remove_dir_all(dir);
     }
 
