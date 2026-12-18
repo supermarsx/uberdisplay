@@ -1,0 +1,20 @@
+name: Diagnostic TLS hybrid
+on:
+  push:
+    branches: [diagnostics/paired-tls-pq]
+permissions:
+  contents: read
+jobs:
+  loopback:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - run: cargo +1.100.1 test --manifest-path diagnostics/tls-pq/Cargo.toml -- --nocapture
