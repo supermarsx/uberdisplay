@@ -37,12 +37,12 @@ Targeted by the spec:
 - Enhanced input modes, action menu, and diagnostics.
 
 ## Where to Start
-- Browse the [documentation source](docs/index.html) for the quick start, compatibility, troubleshooting, and build instructions.
+- Browse the [documentation source](https://supermarsx.github.io/uberdisplay/) · [docs source](docs/index.html) for the quick start, compatibility, troubleshooting, and build instructions.
 - Read `spec.md` for system goals, protocol details, and architecture targets.
 - The Android app lives in `android/app/src/main/`.
 
 ## Quick build
-From `android/`, run `./gradlew testDebugUnitTest assembleDebug` (PowerShell: `.\gradlew.bat testDebugUnitTest assembleDebug`). This produces a **debug APK**, not a release installer. See the [build guide](docs/index.html#build) for the Windows host and prerequisites.
+From `android/`, run `./gradlew testDebugUnitTest assembleDebug` (PowerShell: `.\gradlew.bat testDebugUnitTest assembleDebug`). This produces a **debug APK**, not a release installer. See the [build guide](https://supermarsx.github.io/uberdisplay/#build) for the Windows host and prerequisites.
 
 ## Android Layout
 - `android/app/src/main/java/com/supermarsx/uberdisplay/` contains app code.
