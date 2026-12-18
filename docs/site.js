@@ -5,9 +5,9 @@ const key = 'uberdisplay-docs-theme';
 function applyTheme(value) {
   root.dataset.theme = value;
   const next = value === 'dark' ? 'light' : 'dark';
-  const label = next === 'light' ? 'Light theme' : 'Dark theme';
-  theme.textContent = label;
-  theme.setAttribute('aria-label', 'Use ' + label.toLowerCase());
+  // Short visible label so the top bar fits narrow phones; the full action is the accessible name.
+  theme.textContent = next === 'light' ? 'Light' : 'Dark';
+  theme.setAttribute('aria-label', 'Use ' + next + ' theme');
 }
 try { applyTheme(localStorage.getItem(key) === 'light' ? 'light' : 'dark'); } catch { applyTheme('dark'); }
 theme.hidden = false;

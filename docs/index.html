@@ -7,92 +7,235 @@
 <meta name="description" content="Set up UberDisplay, check compatibility and build the Android viewer and Windows host.">
 <title>UberDisplay Docs</title>
 <link rel="icon" href="./mark.svg" type="image/svg+xml">
+<link rel="preload" href="./fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./fonts/CormorantGaramond-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./site.css">
 <script src="./site.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="topbar"><a class="brand" href="./" aria-label="UberDisplay Docs"><img src="./mark.svg" alt="" width="34" height="34"><span>UberDisplay <small>Documentation</small></span></a><div class="tools"><button id="theme" hidden type="button" aria-label="Use light theme">Light theme</button><a href="https://github.com/supermarsx/uberdisplay">GitHub <span aria-hidden="true">↗</span></a></div></header>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./" aria-label="UberDisplay Docs">
+      <img src="./mark.svg" alt="" width="32" height="32">
+      <span>UberDisplay<small>Docs</small></span>
+    </a>
+    <div class="tools">
+      <button class="button" id="theme" hidden type="button" aria-label="Use light theme">Light</button>
+      <a class="button quiet source" href="https://github.com/supermarsx/uberdisplay">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+</header>
+
 <div class="shell">
 <aside class="sidebar" aria-label="Documentation navigation">
-  <details id="menu" open><summary>Browse documentation</summary>
-  <div class="search" id="search-ui" hidden>
-    <label for="doc-search">Search docs <kbd aria-hidden="true">/</kbd></label><div class="search-field"><input type="search" id="doc-search" placeholder="Try “HEVC” or “Android build”" autocomplete="off" aria-controls="search-results"></div>
-    <p id="search-status" role="status" aria-live="polite"></p><ul id="search-results" hidden></ul>
-  </div>
-  <nav aria-label="Sections"><div class="nav-group"><p>Get started</p><a href="#quick-start">Quick start</a>
-<a href="#compatibility">What works today</a></div>
-<div class="nav-group"><p>Use UberDisplay</p><a href="#connections">Connection modes</a>
-<a href="#video">Displays, codecs and color</a>
-<a href="#input">Input and SonarPen</a>
-<a href="#security">Security and privacy</a>
-<a href="#troubleshooting">Troubleshooting</a></div>
-<div class="nav-group"><p>Develop</p><a href="#build">Build from source</a>
-<a href="#architecture">Architecture and testing</a></div></nav>
+  <details id="menu" open>
+    <summary>Browse documentation</summary>
+    <div class="search" id="search-ui" hidden>
+      <label for="doc-search">Search docs <kbd aria-hidden="true">/</kbd></label>
+      <div class="search-field"><input type="search" id="doc-search" placeholder="Try “HEVC” or “Android build”" autocomplete="off" aria-controls="search-results"></div>
+      <p id="search-status" role="status" aria-live="polite"></p>
+      <ul id="search-results" hidden></ul>
+    </div>
+    <nav aria-label="Sections">
+      <div class="nav-group">
+        <p>Get started</p>
+        <a href="#quick-start">Quick start</a>
+        <a href="#compatibility">What works today</a>
+      </div>
+      <div class="nav-group">
+        <p>Use UberDisplay</p>
+        <a href="#connections">Connection modes</a>
+        <a href="#video">Displays, codecs and color</a>
+        <a href="#input">Input and SonarPen</a>
+        <a href="#keyboard">Keyboard mode</a>
+        <a href="#security">Security and privacy</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </div>
+      <div class="nav-group">
+        <p>Develop</p>
+        <a href="#build">Build from source</a>
+        <a href="#architecture">Architecture and testing</a>
+      </div>
+    </nav>
   </details>
 </aside>
+
 <main id="content" tabindex="-1">
-<section class="hero" aria-labelledby="hero-title"><p class="eyebrow">Source preview</p><h1 id="hero-title">A second screen.<br><em>On the device you already own.</em></h1><p>UberDisplay is an experimental Windows-to-Android display project. Start with a local mirror, check what’s available, and follow the build from source.</p><div class="actions"><a class="primary" href="#quick-start">Quick start</a><a href="#compatibility">Check compatibility</a></div></section>
-<section id="quick-start" class="chapter" data-search="Windows Android APK debug TCP 1445 IP"><p class="eyebrow">Get started</p><h2>Quick start</h2>
-<p class="intro">Try the Windows host and Android viewer together on an isolated, trusted network. UberDisplay is a source preview: there is no published installer or APK from this repository.</p>
-<ol class="steps"><li><strong>Build the two apps.</strong> Follow <a href="#build">Build from source</a>. Android debug builds need no root. Do not install a third-party virtual display driver just to try mirroring.</li><li><strong>Open the Android viewer.</strong> In Settings, choose the TCP connection mode. Note the listening TCP port (default <code>1445</code>) and the Android device’s LAN IPv4 address. Tap <strong>Connect</strong> on Android to start the listener and open the viewer.</li><li><strong>Connect from Windows.</strong> In the host, open <strong>TCP Session</strong>, enter the Android IP and matching port, and choose <strong>Connect + Configure</strong>. For a first test, select H.264. Select an existing display to mirror, then use <strong>Start Session</strong>. A connection label is not evidence that video is decoding.</li><li><strong>Verify visible output.</strong> Move a window on the captured display and check the same motion appears in the viewer. If you see only black, zeros, or a stale frame, use <a href="#troubleshooting">Troubleshooting</a>. Stop the session and disconnect both apps afterward.</li></ol>
-<aside class="notice"><strong>Keep it local.</strong> The current TCP path does not authenticate or encrypt the peer. Keep the listener off public networks, don’t forward ports, and don’t stream sensitive content. See <a href="#security">Security and privacy</a>.</aside></section>
-<section id="compatibility" class="chapter" data-search="Windows platforms macOS Linux iOS Samsung iPad USB HEVC SDR HDR input driver security"><p class="eyebrow">Get started</p><h2>What works today</h2>
-<p>“In source” means code is present on the default branch. “Prototype” does not mean available in an app build. See the <a href="https://github.com/supermarsx/uberdisplay/releases">release page</a> before sharing a download link.</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="Feature availability"><table><thead><tr><th scope="col">Feature</th><th scope="col">Status</th><th scope="col">What you can rely on</th></tr></thead><tbody>
-<tr><th scope="row">Windows host and Android viewer</th><td><span class="tag">Source preview</span></td><td>Buildable project paths and an experimental TCP route. No documented physical end-to-end acceptance.</td></tr>
-<tr><th scope="row">Wi-Fi / Ethernet</th><td><span class="tag">Experimental</span></td><td>Same IP/TCP route; physical wired streaming is not verified.</td></tr>
-<tr><th scope="row">Direct Android USB</th><td><span class="tag planned">Not available</span></td><td>Accessory detection/stubs on main; no complete live transport.</td></tr>
-<tr><th scope="row">iPhone / iPad viewer</th><td><span class="tag planned">Prototype</span></td><td>No shipped viewer; offscreen or simulator tests do not prove on-device playback.</td></tr>
-<tr><th scope="row">Extended Windows monitor</th><td><span class="tag planned">Not available</span></td><td>Driver service/installer scaffolding is not a bundled or validated display driver.</td></tr>
-<tr><th scope="row">H.264 / HEVC and HDR</th><td><span class="tag">Partial</span></td><td>Android HEVC was demonstrated on synthetic loopback only. No verified HDR or full hardware encode-to-viewer path.</td></tr>
-<tr><th scope="row">Touch, keys and SonarPen</th><td><span class="tag">Partial</span></td><td>Input packets and permission settings exist. Windows does not currently inject this input.</td></tr>
-<tr><th scope="row">Encrypted transport</th><td><span class="tag planned">Prototype</span></td><td>Post-quantum TLS diagnostics are not wired into the live application.</td></tr>
-</tbody></table></div></section>
-<section id="connections" class="chapter" data-search="network laptop Wi-Fi wireless Ethernet wired cable Android Open Accessory AOAP QUIC UDP port"><p class="eyebrow">Use UberDisplay</p><h2>Connection modes</h2>
-<h3>Wi-Fi</h3><p>Use a trusted private network without client isolation. The Windows host dials the Android viewer, not the other way round. Use the Android device’s address and listening port; no automatic pairing or discovery is required by this path.</p>
-<h3>Wired Ethernet</h3><p>Use the viewer’s wired IP. A compatible USB-C Ethernet adapter is wired networking, not direct USB accessory mode. For an isolated direct Ethernet link without DHCP, configure both devices on the same subnet. During a deliberate route test, turn off Wi-Fi and verify that the TCP connection actually uses the wired interface.</p>
-<h3>Direct USB and UDP</h3><p>Direct USB via Android Open Accessory is unfinished. Changing the setting or attaching a cable does not make this a live video path. An iPhone/iPad requires its own compatible transport. QUIC over UDP is a design target; the live code currently uses TCP. See the <a href="https://github.com/supermarsx/uberdisplay/blob/main/connection-modes.md">connection status and test matrix</a>.</p></section>
-<section id="video" class="chapter" data-search="display monitor DXGI GDI NV12 hardware capture H.264 H264 HEVC H265 SDR HDR color space SDR tone mapping Main10 P010"><p class="eyebrow">Use UberDisplay</p><h2>Displays, codecs and color</h2>
-<h3>Mirror versus Extend</h3><p>For testing, select an existing Windows screen. Extending the desktop requires a separate virtual display device Windows actually recognizes. The service and installer hooks don’t supply or qualify an owned driver. Don’t install an arbitrary or unsigned driver from a test guide.</p>
-<h3>Codec selection</h3><p>Start with H.264 to reduce decode compatibility variables. Report the negotiated codec and the actual decoded result separately. A device reporting HEVC support, or a synthetic Android HEVC loopback succeeding, does not establish a real Windows HEVC encoding path. Claims about ideal FPS or input-to-photon latency need physical measurements.</p>
-<h3>SDR and HDR</h3><p>The experimental Windows path converts BGRA to 8-bit NV12. Display color metadata, a reference P010 conversion, and individual HDR encode/decode fixtures are separate test milestones. A complete HDR path needs high-precision capture, compatible 10-bit encoding, color metadata, and a viewer rendering the intended brightness; none is a verified end-to-end feature. Use an SDR test display for the first preview.</p></section>
-<section id="input" class="chapter" data-search="pen stylus SonarPen pressure calibration shortcut button palm rejection touch keys Windows Ink root microphone audio"><p class="eyebrow">Use UberDisplay</p><h2>Input and SonarPen</h2>
-<p>Android can emit touch, Android stylus and keyboard packets. The current Windows receiver parses them and checks input permissions, but does not apply them to Windows. Don’t assume a host setting or a packet count means a remote stroke occurred.</p>
-<p>The bundled SonarPen SDK and samples are not a full integration. On main, the calibration screen checks Android microphone permission and does not measure pressure or calibrate the pen. Confirm pressure and shortcut buttons in a real drawing app before considering SonarPen supported end-to-end. Use <a href="https://www.sonarpen.com/programming">SonarPen’s SDK guidance</a> for vendor details.</p>
-<p>Basic Android viewer testing does not require the Magisk module. Leave optional root features off unless separately testing their implementation in an isolated setup.</p></section>
-<section id="security" class="chapter" data-search="TLS ChaCha20 AES post-quantum PQ ML-KEM key pairing authentication firewall unencrypted Wi-Fi VPN privacy"><p class="eyebrow">Use UberDisplay</p><h2>Security and privacy</h2>
-<p>The LAN mode sends its protocol over unauthenticated, unencrypted TCP. The greeting is not a trust check. Use disposable content on an isolated LAN, never enable a public listener or forwarding rule, and don’t assume the protocol protects screen contents or input. Only share scrubbed logs.</p>
-<p>AES-GCM, ChaCha20-Poly1305 and hybrid post-quantum group tests have been explored in separate diagnostics. This is not a product encryption switch. A release must prove actual host and viewer pairing and handshake enforcement before claiming protection. A fixed pairing profile must fail closed, not fall back to plaintext.</p>
-<p>Android requests microphone permission for SonarPen-related use. Microphone permission is not proof of hardware detection; leave it off for ordinary mirror testing.</p></section>
-<section id="troubleshooting" class="chapter" data-search="black screen zero frame connection refused TCP no video no input firewall error reconnect log APK Fails wireless"><p class="eyebrow">Use UberDisplay</p><h2>Troubleshooting</h2>
-<details open><summary>Connection fails or times out</summary><p>Start the viewer’s TCP listener before connecting the Windows host. Recheck Android IP and port, private network routing, guest/client isolation, and whether your network policy blocks local peers. Do not disable your firewall or broaden exposure to troubleshoot.</p></details>
-<details><summary>Connected, but no moving video</summary><p>Confirm you selected an active Windows display, started a session, and chose a compatible codec such as H.264. Try a modest resolution and verify the host reports real capture/encode output, not merely a connected socket. If Android receives frames, check its decoder status and whether it has a bound surface.</p></details>
-<details><summary>No pen pressure, touch, or keyboard</summary><p>Windows input is not implemented end-to-end in the main branch. SonarPen microphone permission alone cannot solve this. See <a href="#input">Input and SonarPen</a>.</p></details>
-<details><summary>USB charger works but no video</summary><p>Charging, cable data support, Android accessory enumeration and live video are separate checks. Direct Android USB streaming is not a completed route. Use experimental TCP for a source-preview test.</p></details>
-<details><summary>How to report a problem</summary><p>Include the exact commit, Windows and Android versions/device, link type, selected display, codec, frame behavior, error text, and reproducible steps. Redact private addresses, paths, account names and screen content. File it in <a href="https://github.com/supermarsx/uberdisplay/issues">GitHub Issues</a>.</p></details></section>
-<section id="build" class="chapter" data-search="gradlew JDK Java SDK 34 adb APK gradle Android Studio npm pnpm Next Tauri Windows rust MSVC WebView2 debug"><p class="eyebrow">Develop</p><h2>Build from source</h2>
-<p>Use a known commit and note it in test results. Download source or clone <a href="https://github.com/supermarsx/uberdisplay">the repository</a>. There is no official binary release at the time of writing.</p>
-<h3>Android debug APK</h3><p>Install JDK 17 and Android SDK Platform 34. Use the repository’s Gradle wrapper; on Windows PowerShell, use <code>.\gradlew.bat</code> instead of <code>./gradlew</code>.</p>
+
+<section class="hero" aria-labelledby="hero-title">
+  <p class="eyebrow">Source preview</p>
+  <h1 id="hero-title">A second screen.<br><span>On the device you already own.</span></h1>
+  <p class="lede">UberDisplay is an experimental Windows-to-Android display project. Start with a local mirror, check what’s available, and follow the build from source.</p>
+  <div class="actions">
+    <a class="button primary" href="#quick-start">Quick start</a>
+    <a class="button" href="#compatibility">Check compatibility</a>
+  </div>
+</section>
+
+<section id="quick-start" class="chapter" data-search="Windows Android APK debug TCP 1445 IP">
+  <p class="eyebrow">Get started</p>
+  <h2>Quick start</h2>
+  <p class="intro">Try the Windows host and Android viewer together on an isolated, trusted network. UberDisplay is a source preview: there is no published installer or APK from this repository.</p>
+  <ol class="steps">
+    <li><strong>Build the two apps.</strong> Follow <a href="#build">Build from source</a>. Android debug builds need no root. Do not install a third-party virtual display driver just to try mirroring.</li>
+    <li><strong>Open the Android viewer.</strong> In Settings, choose the TCP connection mode. Note the listening TCP port (default <code>1445</code>) and the Android device’s LAN IPv4 address. Tap <strong>Connect</strong> on Android to start the listener and open the viewer.</li>
+    <li><strong>Connect from Windows.</strong> In the host, open <strong>TCP Session</strong>, enter the Android IP and matching port, and choose <strong>Connect + Configure</strong>. For a first test, select H.264. Select an existing display to mirror, then use <strong>Start Session</strong>. A connection label is not evidence that video is decoding.</li>
+    <li><strong>Verify visible output.</strong> Move a window on the captured display and check the same motion appears in the viewer. If you see only black, zeros, or a stale frame, use <a href="#troubleshooting">Troubleshooting</a>. Stop the session and disconnect both apps afterward.</li>
+  </ol>
+  <aside class="notice"><strong>Keep it local.</strong> The current TCP path does not authenticate or encrypt the peer. Keep the listener off public networks, don’t forward ports, and don’t stream sensitive content. See <a href="#security">Security and privacy</a>.</aside>
+</section>
+
+<section id="compatibility" class="chapter" data-search="Windows platforms macOS Linux iOS Samsung iPad USB HEVC SDR HDR input driver security">
+  <p class="eyebrow">Get started</p>
+  <h2>What works today</h2>
+  <p>“In source” means code is present on the default branch. “Prototype” does not mean available in an app build. See the <a href="https://github.com/supermarsx/uberdisplay/releases">release page</a> before sharing a download link.</p>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Feature availability">
+    <table>
+      <thead>
+        <tr><th scope="col">Feature</th><th scope="col">Status</th><th scope="col">What you can rely on</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Windows host and Android viewer</th><td><span class="tag">Source preview</span></td><td>Buildable project paths and an experimental TCP route. No documented physical end-to-end acceptance.</td></tr>
+        <tr><th scope="row">Wi-Fi / Ethernet</th><td><span class="tag">Experimental</span></td><td>Same IP/TCP route; physical wired streaming is not verified.</td></tr>
+        <tr><th scope="row">Direct Android USB</th><td><span class="tag planned">Not available</span></td><td>Accessory detection/stubs on main; no complete live transport.</td></tr>
+        <tr><th scope="row">iPhone / iPad viewer</th><td><span class="tag planned">Prototype</span></td><td>No shipped viewer; offscreen or simulator tests do not prove on-device playback.</td></tr>
+        <tr><th scope="row">Extended Windows monitor</th><td><span class="tag planned">Not available</span></td><td>Driver service/installer scaffolding is not a bundled or validated display driver.</td></tr>
+        <tr><th scope="row">H.264 / HEVC and HDR</th><td><span class="tag">Partial</span></td><td>Android HEVC was demonstrated on synthetic loopback only. No verified HDR or full hardware encode-to-viewer path.</td></tr>
+        <tr><th scope="row">Touch, keys and SonarPen</th><td><span class="tag">Partial</span></td><td>Input packets and permission settings exist. Windows injects keyboard keys, and that is experimental. Pen and touch injection through the Windows synthetic pointer API is in progress and unverified on real hardware.</td></tr>
+        <tr><th scope="row">Encrypted transport</th><td><span class="tag planned">Prototype</span></td><td>Post-quantum TLS diagnostics are not wired into the live application.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="connections" class="chapter" data-search="network laptop Wi-Fi wireless Ethernet wired cable Android Open Accessory AOAP QUIC UDP port">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Connection modes</h2>
+  <h3>Wi-Fi</h3>
+  <p>Use a trusted private network without client isolation. The Windows host dials the Android viewer, not the other way round. Use the Android device’s address and listening port; this path needs no automatic pairing or discovery.</p>
+  <h3>Wired Ethernet</h3>
+  <p>Use the viewer’s wired IP. A compatible USB-C Ethernet adapter is wired networking, not direct USB accessory mode. For an isolated direct Ethernet link without DHCP, configure both devices on the same subnet. During a deliberate route test, turn off Wi-Fi and verify that the TCP connection actually uses the wired interface.</p>
+  <h3>Direct USB and UDP</h3>
+  <p>Direct USB via Android Open Accessory is unfinished. Changing the setting or attaching a cable does not make this a live video path. An iPhone/iPad requires its own compatible transport. QUIC over UDP is a design target; the live code currently uses TCP. See the <a href="https://github.com/supermarsx/uberdisplay/blob/main/connection-modes.md">connection status and test matrix</a>.</p>
+</section>
+
+<section id="video" class="chapter" data-search="display monitor DXGI GDI NV12 hardware capture H.264 H264 HEVC H265 SDR HDR color space SDR tone mapping Main10 P010">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Displays, codecs and color</h2>
+  <h3>Mirror versus Extend</h3>
+  <p>For testing, select an existing Windows screen. Extending the desktop requires a separate virtual display device Windows actually recognizes. The service and installer hooks don’t supply or qualify an owned driver. Don’t install an arbitrary or unsigned driver from a test guide.</p>
+  <h3>Codec selection</h3>
+  <p>Start with H.264 to reduce decode compatibility variables. Report the negotiated codec and the actual decoded result separately. A device reporting HEVC support, or a synthetic Android HEVC loopback succeeding, does not establish a real Windows HEVC encoding path. Claims about ideal FPS or input-to-photon latency need physical measurements.</p>
+  <h3>SDR and HDR</h3>
+  <p>The experimental Windows path converts BGRA to 8-bit NV12. Display color metadata, a reference P010 conversion, and individual HDR encode/decode fixtures are separate test milestones. A complete HDR path needs high-precision capture, compatible 10-bit encoding, color metadata, and a viewer rendering the intended brightness; none is a verified end-to-end feature. Use an SDR test display for the first preview.</p>
+</section>
+
+<section id="input" class="chapter" data-search="pen stylus SonarPen pressure calibration shortcut button palm rejection touch keys Windows Ink root microphone audio">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Input and SonarPen</h2>
+  <p>Android can emit touch, Android stylus and keyboard packets. The current Windows receiver parses them and checks input permissions. It injects keyboard keys, which is experimental (see <a href="#keyboard">Keyboard mode</a>). Pen and touch injection through the Windows synthetic pointer API (Windows 10 1809 or later) is in progress and has not been verified on real hardware, so don’t rely on it yet. Don’t assume a host setting or a packet count means a remote stroke occurred.</p>
+  <p>The bundled SonarPen SDK and samples are not a full integration. On main, the calibration screen checks Android microphone permission and does not measure pressure or calibrate the pen. Confirm pressure and shortcut buttons in a real drawing app before considering SonarPen supported end-to-end. Use <a href="https://www.sonarpen.com/programming">SonarPen’s SDK guidance</a> for vendor details.</p>
+  <p>Basic Android viewer testing does not require the Magisk module. Leave optional root features off unless separately testing their implementation in an isolated setup.</p>
+</section>
+
+<section id="keyboard" class="chapter" data-search="keyboard keys typing type function row Fn modifiers sticky Shift Ctrl Alt Win arrows repeat keycodes scan codes SendInput layout experimental TCP 1445 USB">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Keyboard mode</h2>
+  <aside class="notice"><strong>Experimental.</strong> Keyboard mode works over the same trusted-LAN TCP connection as the display (port <code>1445</code>). Direct USB accessory transport is not finished, so USB is not yet a supported way to use it. That connection is not encrypted; see <a href="#security">Security and privacy</a>.</aside>
+  <p>The Android app has a Keyboard screen that turns the tablet into a full PC keyboard, with a function row, modifiers and arrow keys. On narrow screens the function and navigation keys move behind an <kbd>Fn</kbd> key.</p>
+  <h3>Typing</h3>
+  <p>Modifiers are sticky by default: tap <kbd>Shift</kbd>, <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>Win</kbd> once and it applies to the next key. Keys repeat while held.</p>
+  <h3>How keys reach Windows</h3>
+  <p>Keys are sent as Android keycodes. The Windows host injects them as scan codes with <code>SendInput</code>, so typed characters follow the keyboard layout set on the PC. The host releases any held keys when the connection drops.</p>
+</section>
+
+<section id="security" class="chapter" data-search="TLS ChaCha20 AES post-quantum PQ ML-KEM key pairing authentication firewall unencrypted Wi-Fi VPN privacy">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Security and privacy</h2>
+  <p>The LAN mode sends its protocol over unauthenticated, unencrypted TCP. The greeting is not a trust check. Use disposable content on an isolated LAN, never enable a public listener or forwarding rule, and don’t assume the protocol protects screen contents or input. Only share scrubbed logs.</p>
+  <p>AES-GCM, ChaCha20-Poly1305 and hybrid post-quantum group tests have been explored in separate diagnostics. This is not a product encryption switch. A release must prove actual host and viewer pairing and handshake enforcement before claiming protection. A fixed pairing profile must fail closed, not fall back to plaintext.</p>
+  <p>Android requests microphone permission for SonarPen-related use. Microphone permission is not proof of hardware detection; leave it off for ordinary mirror testing.</p>
+</section>
+
+<section id="troubleshooting" class="chapter" data-search="black screen zero frame connection refused TCP no video no input firewall error reconnect log APK Fails wireless">
+  <p class="eyebrow">Use UberDisplay</p>
+  <h2>Troubleshooting</h2>
+  <details open>
+    <summary>Connection fails or times out</summary>
+    <p>Start the viewer’s TCP listener before connecting the Windows host. Recheck Android IP and port, private network routing, guest/client isolation, and whether your network policy blocks local peers. Do not disable your firewall or broaden exposure to troubleshoot.</p>
+  </details>
+  <details>
+    <summary>Connected, but no moving video</summary>
+    <p>Confirm you selected an active Windows display, started a session, and chose a compatible codec such as H.264. Try a modest resolution and verify the host reports real capture/encode output, not merely a connected socket. If Android receives frames, check its decoder status and whether it has a bound surface.</p>
+  </details>
+  <details>
+    <summary>No pen pressure, touch, or keyboard</summary>
+    <p>Pen and touch injection on Windows is in progress and unverified, and SonarPen microphone permission alone cannot solve this. Keyboard input is experimental and works only over the TCP connection. See <a href="#input">Input and SonarPen</a> and <a href="#keyboard">Keyboard mode</a>.</p>
+  </details>
+  <details>
+    <summary>USB charger works but no video</summary>
+    <p>Charging, cable data support, Android accessory enumeration and live video are separate checks. Direct Android USB streaming is not a completed route. Use experimental TCP for a source-preview test.</p>
+  </details>
+  <details>
+    <summary>How to report a problem</summary>
+    <p>Include the exact commit, Windows and Android versions/device, link type, selected display, codec, frame behavior, error text, and reproducible steps. Redact private addresses, paths, account names and screen content. File it in <a href="https://github.com/supermarsx/uberdisplay/issues">GitHub Issues</a>.</p>
+  </details>
+</section>
+
+<section id="build" class="chapter" data-search="gradlew JDK Java SDK 34 adb APK gradle Android Studio npm pnpm Next Tauri Windows rust MSVC WebView2 debug">
+  <p class="eyebrow">Develop</p>
+  <h2>Build from source</h2>
+  <p>Use a known commit and note it in test results. Download source or clone <a href="https://github.com/supermarsx/uberdisplay">the repository</a>. There is no official binary release at the time of writing.</p>
+  <h3>Android debug APK</h3>
+  <p>Install JDK 17 and Android SDK Platform 34. Use the repository’s Gradle wrapper; on Windows PowerShell, use <code>.\gradlew.bat</code> instead of <code>./gradlew</code>.</p>
 <pre><code>cd android
 ./gradlew testDebugUnitTest assembleDebug</code></pre>
-<p>Find the resulting APK under <code>android/app/build/outputs/apk/debug/</code>; use Android Studio’s Run command or <code>./gradlew installDebug</code> on a device you control. The bundled SonarPen dependency has separate vendor terms; a local build is not permission to redistribute that SDK.</p>
-<h3>Windows host (development)</h3><p>Use Windows with Rust’s MSVC toolchain, Visual Studio C++ Build Tools, WebView2, and Node.js compatible with the repository’s Next.js version. The host development script starts the Next.js dev server through Tauri.</p>
+  <p>Find the resulting APK under <code>android/app/build/outputs/apk/debug/</code>; use Android Studio’s Run command or <code>./gradlew installDebug</code> on a device you control. The bundled SonarPen dependency has separate vendor terms; a local build is not permission to redistribute that SDK.</p>
+  <h3>Windows host (development)</h3>
+  <p>Use Windows with Rust’s MSVC toolchain, Visual Studio C++ Build Tools, WebView2, and Node.js compatible with the repository’s Next.js version. The host development script starts the Next.js dev server through Tauri.</p>
 <pre><code>cd pc
 npm install
 npm run tauri:dev</code></pre>
-<p>For a source preview, prefer the dev command above. Tauri bundling is disabled in the current config; a web export is not a Windows installer. Follow the <a href="https://v1.tauri.app/v1/guides/getting-started/prerequisites/">Tauri v1 prerequisites</a> for toolchain setup. Android’s CI runs JVM tests and assembles a debug APK; that is not a Windows hardware or distribution test.</p></section>
-<section id="architecture" class="chapter" data-search="Rust Tauri Next.js Kotlin MediaCodec TCP framing protocol project structure verification fixtures"><p class="eyebrow">Develop</p><h2>Architecture and testing</h2>
-<p>The intended path below separates functional pieces from broader product goals. Keep the status table aligned with verified behavior, not the aspirational spec.</p>
+  <p>For a source preview, prefer the dev command above. Tauri bundling is disabled in the current config; a web export is not a Windows installer. Follow the <a href="https://v1.tauri.app/v1/guides/getting-started/prerequisites/">Tauri v1 prerequisites</a> for toolchain setup. Android’s CI runs JVM tests and assembles a debug APK; that is not a Windows hardware or distribution test.</p>
+</section>
+
+<section id="architecture" class="chapter" data-search="Rust Tauri Next.js Kotlin MediaCodec TCP framing protocol project structure verification fixtures">
+  <p class="eyebrow">Develop</p>
+  <h2>Architecture and testing</h2>
+  <p>The intended path below separates functional pieces from broader product goals. Keep the status table aligned with verified behavior, not the aspirational spec.</p>
 <pre aria-label="Video pipeline"><code>Windows display → capture → encoder → experimental TCP
                                               ↓
                          Android surface ← MediaCodec decoder
 
 Android input → protocol packets → Windows permission checks
-                                    (OS injection unfinished)</code></pre>
-<ul><li><code>pc/app/</code>: Next.js host frontend. <code>pc/src-tauri/</code>: Rust/Tauri backend, state and transport.</li><li><code>android/app/</code>: Android viewer, decoder surface, settings and input capture.</li><li><code>libs/sonarpen-sdk/</code>: vendor SDK and examples. <code>magisk/</code>: optional root-module scaffold.</li><li><a href="https://github.com/supermarsx/uberdisplay/blob/main/spec.md">Product and protocol spec</a>: intended protocol, controls and architecture. Treat future sections as targets.</li></ul>
-<h3>Verification checklist</h3><p>Record exact SHA, OS/devices, real physical route (or synthetic fixture), codec and negotiated parameters, resolution, video correctness, frame pacing, reconnect, and whether input worked. Distinguish application frame acknowledgments from pixel visibility and from optical latency.</p>
-<h3>Working on these docs</h3><p>Serve the project’s static <code>docs/</code> directory locally, for example <code>python -m http.server 8000 --directory docs</code>. Search builds its index directly from the page’s headings and text. No build step or external search service is required.</p><p>Maintainers: choose <strong>GitHub Actions</strong> under the repository’s <strong>Settings → Pages</strong> publishing source. The Documentation workflow runs its browser smoke test before deploying the static folder from <code>main</code>.</p></section>
-<footer><p>UberDisplay documentation · <a href="https://github.com/supermarsx/uberdisplay/blob/main/license.md">Project license</a> · <a href="https://github.com/supermarsx/uberdisplay/issues">Report a docs issue</a></p></footer>
-</main></div>
-</body></html>
+                    (keys injected, experimental; pen and touch in progress)</code></pre>
+  <ul>
+    <li><code>pc/app/</code>: Next.js host frontend. <code>pc/src-tauri/</code>: Rust/Tauri backend, state and transport.</li>
+    <li><code>android/app/</code>: Android viewer, decoder surface, settings and input capture.</li>
+    <li><code>libs/sonarpen-sdk/</code>: vendor SDK and examples. <code>magisk/</code>: optional root-module scaffold.</li>
+    <li><a href="https://github.com/supermarsx/uberdisplay/blob/main/spec.md">Product and protocol spec</a>: intended protocol, controls and architecture. Treat future sections as targets.</li>
+  </ul>
+  <h3>Verification checklist</h3>
+  <p>Record exact SHA, OS/devices, real physical route (or synthetic fixture), codec and negotiated parameters, resolution, video correctness, frame pacing, reconnect, and whether input worked. Distinguish application frame acknowledgments from pixel visibility and from optical latency.</p>
+  <h3>Working on these docs</h3>
+  <p>Serve the project’s static <code>docs/</code> directory locally, for example <code>python -m http.server 8000 --directory docs</code>. Search builds its index directly from the page’s headings and text. No build step or external search service is required.</p>
+  <p>Maintainers: choose <strong>GitHub Actions</strong> under the repository’s <strong>Settings → Pages</strong> publishing source. The Documentation workflow runs its browser smoke test before deploying the static folder from <code>main</code>.</p>
+</section>
+
+<footer>
+  <ul>
+    <li>UberDisplay documentation</li>
+    <li><a href="https://github.com/supermarsx/uberdisplay">Source on GitHub</a></li>
+    <li><a href="https://github.com/supermarsx/uberdisplay/blob/main/license.md">Project license</a></li>
+    <li><a href="https://github.com/supermarsx/uberdisplay/issues">Report a docs issue</a></li>
+    <li><a href="art/CREDITS.md">Artwork: public-domain Renaissance paintings</a></li>
+    <li><a href="fonts/CREDITS.md">Fonts: Cormorant Garamond and Inter, SIL Open Font License</a></li>
+  </ul>
+</footer>
+
+</main>
+</div>
+</body>
+</html>

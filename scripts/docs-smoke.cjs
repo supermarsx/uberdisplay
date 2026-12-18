@@ -9,7 +9,7 @@ try {
  await page.goto(url);
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  assert.equal(await page.locator('h1').count(),1);
- assert.equal(await page.locator('nav a').count(),9);
+ assert.equal(await page.locator('nav a').count(),10);
  const links=await page.locator('a[href^="#"]').evaluateAll(xs=>xs.map(x=>x.hash.slice(1)));
  for(const id of links) assert.equal(await page.locator('#'+id).count(),1,id);
  await page.keyboard.press('/');assert.equal(await page.locator('#doc-search').evaluate(el=>el===document.activeElement),true);

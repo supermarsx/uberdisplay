@@ -1,15 +1,1109 @@
-:root{color-scheme:dark;--ink:#12110f;--surface:#1a1916;--raised:#2a2a25;--border:#4d4a3f;--sage:#b8bda6;--paper:#e6dec9;--text:#f4f1e9;--muted:#b9b2a6;--rose:#d4a396;--wash:rgba(143,145,118,.2);--warm:rgba(178,150,140,.13);--primary-text:#12110f;--ui:Inter,system-ui,sans-serif;--display:"Libre Baskerville",Georgia,serif;--script:Fraunces,Georgia,serif;--top:4.5rem}
-:root[data-theme=light]{color-scheme:light;--ink:#f2ebd8;--surface:#fffaf0;--raised:#ebe4d2;--border:#a59b86;--sage:#434e32;--paper:#2a2923;--text:#1a1916;--muted:#595246;--rose:#773a30;--wash:rgba(111,118,76,.14);--warm:rgba(178,150,140,.18);--primary-text:#fffaf0}
-*{box-sizing:border-box}[hidden]{display:none!important}html{scroll-padding-top:calc(var(--top) + 1rem)}body{margin:0;background:var(--ink);color:var(--text);font:1rem/1.65 var(--ui)}
-a{color:var(--sage);text-underline-offset:.2em}a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--sage);outline-offset:3px}a:hover{text-decoration-thickness:2px}button,input{font:inherit}button{cursor:pointer}button,.tools a{border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);padding:.38rem .75rem;text-decoration:none}
-.skip{position:fixed;top:.5rem;left:.5rem;background:var(--surface);border:1px solid var(--border);padding:.5rem 1rem;z-index:5;transform:translateY(-160%)}.skip:focus{transform:none}
-.topbar{height:var(--top);position:sticky;z-index:3;top:0;display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:0 clamp(.85rem,3vw,2rem);background:var(--ink);border-bottom:1px solid var(--border)}
-.brand{display:flex;align-items:center;gap:.65rem;color:var(--text);font:1.28rem var(--display);text-decoration:none}.brand small{display:block;color:var(--muted);font:600 .64rem var(--ui);text-transform:uppercase;letter-spacing:.13em;margin-top:.18rem}.tools{display:flex;align-items:center;gap:.4rem;font-size:.8rem}
-.shell{max-width:90rem;margin:auto;display:grid;grid-template-columns:16.5rem minmax(0,1fr);gap:clamp(1.3rem,4vw,4.2rem);padding:0 clamp(1rem,3.8vw,3.25rem)}
-.sidebar{position:sticky;top:var(--top);max-height:calc(100dvh - var(--top));align-self:start;overflow:auto;padding:1.75rem .45rem 1.3rem .1rem;scrollbar-width:thin}
-.sidebar summary{cursor:pointer;padding:.45rem .3rem;color:var(--paper);font-weight:650}.nav-group{margin:1.05rem 0}.nav-group p,.eyebrow{margin:0;color:var(--sage);font-size:.72rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase}.nav-group p{padding:0 .55rem}.nav-group a{display:block;text-decoration:none;color:var(--muted);padding:.32rem .56rem;border-radius:.45rem}.nav-group a:hover,.nav-group a[aria-current=location]{background:var(--raised);color:var(--text)}
-.search{margin-top:.65rem}.search label{display:flex;justify-content:space-between;align-items:center;font-size:.85rem;font-weight:620}.search input{padding:.49rem .55rem;margin-top:.3rem;width:100%;border:1px solid var(--border);border-radius:.5rem;background:var(--surface);color:var(--text);font-size:.85rem}.search input::placeholder{color:var(--muted)}kbd{font-size:.75rem;padding:0 .3em;border:1px solid var(--border);border-radius:.2em}#search-status{font-size:.8rem;color:var(--muted);margin:.35rem 0}#search-results{padding:0;margin:0;list-style:none}#search-results li{border-bottom:1px solid var(--border)}#search-results a{display:block;text-decoration:none;padding:.35rem .25rem;font-size:.86rem}#search-results small{display:block;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
-main{width:100%;max-width:61rem;padding:1.8rem 0;min-width:0}.hero{padding:clamp(1.25rem,4vw,3rem);background:radial-gradient(ellipse at 12% 0%,var(--wash),transparent 68%),radial-gradient(ellipse at 87% 90%,var(--warm),transparent 66%),var(--surface);border:1px solid var(--border);border-radius:1.5rem}.hero h1{font:500 clamp(2.4rem,5vw,4.5rem)/1.07 var(--display);letter-spacing:-.04em;margin:.45rem 0 .85rem}.hero h1 em{font-family:var(--script);color:var(--sage);font-size:.83em}.hero p:not(.eyebrow){max-width:57ch;color:var(--muted)}.actions{display:flex;gap:.65rem;flex-wrap:wrap;margin-top:1.25rem}.actions a{padding:.55rem .95rem;text-decoration:none;border:1px solid var(--border);border-radius:999px;font-weight:650}.actions .primary{color:var(--primary-text);background:var(--sage)}
-.chapter{padding:2rem 0 1.2rem;border-bottom:1px solid var(--border)}h2{font:500 clamp(1.75rem,4vw,2.4rem)/1.15 var(--display);margin:.35rem 0 .9rem}h3{font:600 1.17rem/1.35 var(--display);margin:1.25rem 0 .1rem}p,li{max-width:80ch}h3+p{margin-top:.4rem}.intro{font-size:1.08rem;color:var(--paper)}li+li{margin-top:.45rem}.steps{padding-left:1.4rem}.steps li{padding-left:.2rem}.notice{border-left:3px solid var(--rose);background:var(--surface);padding:.8rem 1.1rem;border-radius:.25rem .8rem .8rem .25rem;margin:1.2rem 0}code{color:var(--paper);font-size:.94em;overflow-wrap:anywhere}pre{padding:1rem 1.2rem;background:var(--surface);border:1px solid var(--border);border-radius:.7rem;overflow:auto;tab-size:2}pre code{overflow-wrap:normal}.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:.7rem}table{width:100%;min-width:35rem;border-collapse:collapse;text-align:left}th,td{padding:.65rem .75rem;vertical-align:top}thead{background:var(--raised)}tbody tr:nth-child(even){background:var(--surface)}tbody tr+tr{border-top:1px solid var(--border)}.tag{display:inline-block;white-space:nowrap;color:var(--sage);border:1px solid var(--border);border-radius:999px;padding:.05rem .45rem;font-size:.76rem}.tag.planned{color:var(--rose)}
-.chapter details{border:1px solid var(--border);border-radius:.65rem;padding:.5rem .85rem;margin:.5rem 0;background:var(--surface)}.chapter summary{cursor:pointer;font-weight:650}.chapter details p{margin:.4rem 0}footer{margin-top:1.6rem;color:var(--muted);font-size:.87rem}
-@media(max-width:760px){:root{--top:4rem}.shell{display:block;padding:0 .88rem}.sidebar{position:static;max-height:none;overflow:visible;padding:.65rem 0 0}.sidebar>details{background:var(--surface);border:1px solid var(--border);border-radius:.7rem;padding:.35rem .65rem}.sidebar summary{min-height:44px}.nav-group a{min-height:44px;padding:.55rem .5rem}main{padding-top:.85rem}.hero{border-radius:1rem}.brand{font-size:1.12rem}.brand img{width:28px;height:28px}.tools{gap:.3rem}.tools a,button{padding:.35rem .58rem}.chapter{padding-top:1.65rem}}
+/* UberDisplay docs
+   One dependency-free stylesheet. Dark-first, strict grid and hairlines,
+   Cormorant Garamond headings and button labels, Inter text, parchment on ink,
+   ultramarine accent, gold used sparingly. Fonts are self-hosted (fonts/CREDITS.md).
+   Each band of the page sits on a faded Renaissance painting (see art/CREDITS.md).
+   Sections: fonts, tokens, artwork, base, controls, top bar, layout, sidebar, search,
+   hero, content, table, disclosure, footer, small screens, motion and data, print. */
+
+/* ---------- 1. Fonts ---------- */
+
+/* Self-hosted, SIL OFL 1.1. The WOFF2 files are Latin subsets of the TTFs. */
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("fonts/CormorantGaramond-latin.woff2") format("woff2"),
+       url("fonts/CormorantGaramond.ttf") format("truetype");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-latin.woff2") format("woff2"),
+       url("fonts/Inter.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------- 2. Tokens ---------- */
+
+:root {
+  color-scheme: dark;
+
+  /* Colour */
+  --bg: #0B0B0C;
+  --surface: #141416;
+  --raised: #1D1D20;
+  --raised-high: #29292D;
+  --border: #3A3833;
+  --text: #F3EDE0;      /* parchment */
+  --text-2: #A9A397;
+  --accent: #3B6BF0;    /* ultramarine: link underline, focus ring, active nav */
+  --gold: #C9A45C;      /* gold leaf: thin rules, small labels, experimental tags only */
+  --ok: #3DB28B;        /* verdigris: ok / connected status only */
+  --danger: #E2553D;    /* vermilion */
+
+  /* Type */
+  --serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font: Inter, "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Spacing scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  /* Shape and layout */
+  --radius: 8px;
+  --radius-control: 4px;
+  --radius-card: 12px;
+  --top: 64px;
+  --page: 1200px;
+  --measure: 720px;
+  --sidebar: 260px;
+  --gutter: clamp(var(--s4), 4vw, var(--s6));
+  --gap: clamp(var(--s6), 5vw, var(--s8));
+
+  /* Distance from the viewport's left edge to the content column,
+     so painted bands can bleed to the full width. */
+  --bleed: calc(max(0px, (100vw - var(--page)) / 2) + var(--gutter) + var(--sidebar) + var(--gap));
+
+  /* Scrims: the page colour laid over each painting */
+  --scrim: rgba(11, 11, 12, 0.88);
+  --scrim-hero: rgba(11, 11, 12, 0.82);
+
+  /* Paintings, dark set: image and focal point per band */
+  --art-page: url("art/monalisa.jpg") 50% 30%;
+  --art-hero: url("art/babel.jpg") 50% 35%;
+  --art-quick-start: url("art/rocks.jpg") 50% 55%;
+  --art-compatibility: url("art/jerome.jpg") 50% 60%;
+  --art-connections: url("art/tempest.jpg") 50% 40%;
+  --art-video: url("art/monalisa.jpg") 50% 22%;
+  --art-input: url("art/ermine.jpg") 50% 28%;
+  --art-keyboard: url("art/ambassadors.jpg") 50% 30%;
+  --art-security: url("art/rocks.jpg") 50% 30%;
+  --art-troubleshooting: url("art/tempest.jpg") 50% 70%;
+  --art-build: url("art/jerome.jpg") 50% 45%;
+  --art-architecture: url("art/babel.jpg") 50% 45%;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F6F1E6;
+  --surface: #FBF8F1;
+  --raised: #EDE6D6;
+  --raised-high: #E2DAC7;
+  --border: #CFC6B2;
+  --text: #14130F;
+  --text-2: #5C574C;
+  --accent: #2B50C8;
+  --gold: #856520;
+  --ok: #1F7A5C;
+
+  --scrim: rgba(246, 241, 230, 0.9);
+  --scrim-hero: rgba(246, 241, 230, 0.86);
+
+  /* Paintings, light set */
+  --art-page: url("art/vitruvian.jpg") 50% 50%;
+  --art-hero: url("art/athens.jpg") 50% 40%;
+  --art-quick-start: url("art/venus.jpg") 50% 35%;
+  --art-compatibility: url("art/idealcity.jpg") 50% 50%;
+  --art-connections: url("art/hunters.jpg") 60% 50%;
+  --art-video: url("art/adam.jpg") 45% 40%;
+  --art-input: url("art/venus.jpg") 50% 60%;
+  --art-keyboard: url("art/vitruvian.jpg") 50% 40%;
+  --art-security: url("art/athens.jpg") 50% 55%;
+  --art-troubleshooting: url("art/hunters.jpg") 75% 45%;
+  --art-build: url("art/adam.jpg") 55% 40%;
+  --art-architecture: url("art/idealcity.jpg") 50% 50%;
+}
+
+/* ---------- 3. Artwork ---------- */
+
+/* One treatment everywhere: a painting, cover-fitted, under a flat scrim of the
+   page colour. The page carries one on a fixed layer; the hero and every
+   chapter paint their own full-width band over it. Each theme picks its own
+   images through the --art-* properties, so the theme toggle swaps them. */
+
+body::before,
+.hero::before,
+.chapter::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(var(--veil, var(--scrim)), var(--veil, var(--scrim))), var(--art) / cover no-repeat;
+  pointer-events: none;
+}
+
+/* A fixed element, not background-attachment: fixed, which is janky on phones.
+   The large-viewport height stops it rescaling when mobile toolbars collapse. */
+body::before {
+  --art: var(--art-page);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+}
+
+.hero,
+.chapter {
+  position: relative;
+}
+
+.hero::before,
+.chapter::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--bleed));
+  width: 100vw;
+}
+
+.chapter::before {
+  border-top: 1px solid var(--border);
+}
+
+.hero { --art: var(--art-hero); --veil: var(--scrim-hero); }
+#quick-start { --art: var(--art-quick-start); }
+#compatibility { --art: var(--art-compatibility); }
+#connections { --art: var(--art-connections); }
+#video { --art: var(--art-video); }
+#input { --art: var(--art-input); }
+#keyboard { --art: var(--art-keyboard); }
+#security { --art: var(--art-security); }
+#troubleshooting { --art: var(--art-troubleshooting); }
+#build { --art: var(--art-build); }
+#architecture { --art: var(--art-architecture); }
+
+/* ---------- 4. Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--bg);
+  /* Bands are 100vw wide, which includes the scrollbar */
+  overflow-x: hidden;
+  overflow-x: clip;
+  scroll-padding-top: calc(var(--top) + var(--s5));
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 400 1.0625rem/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+p,
+ul,
+ol {
+  margin: 0 0 var(--s4);
+}
+
+/* Links take the text colour and carry the accent in the underline:
+   ultramarine alone on the dark page falls short of AA for body text. */
+a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+strong {
+  font-weight: 600;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+}
+
+::selection {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+/* One focus style everywhere */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Targets focused by script (section headings, main) need no ring */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* ---------- 5. Controls ---------- */
+
+button,
+input {
+  font: inherit;
+}
+
+/* One family of engraved plates. Labels are Cormorant Garamond, slightly open;
+   every plate carries a gold hairline. No fills that depend on an image.
+   - .button            secondary: gold hairline only
+   - .button.primary    solid plate (ink in dark, parchment in light) with a
+                        second gold rule set inside the first
+   - .button.quiet      text button: label over a short gold underline */
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-height: 44px;
+  padding: 0 var(--s4);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.button:hover {
+  background: var(--raised);
+}
+
+.button:active {
+  background: var(--raised-high);
+}
+
+.button.primary {
+  --plate: var(--bg);
+  background: var(--plate);
+  /* Inset double rule: a gap of the plate colour, then a second gold hairline */
+  box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4px var(--gold);
+}
+
+.button.primary:hover {
+  --plate: var(--raised);
+}
+
+.button.primary:active {
+  --plate: var(--raised-high);
+}
+
+.button.quiet {
+  padding: 0 var(--s2);
+  border-color: transparent;
+}
+
+.button.quiet::after {
+  content: "";
+  position: absolute;
+  left: var(--s2);
+  bottom: 9px;
+  width: 24px;
+  height: 1px;
+  background: var(--gold);
+  transition: width 120ms ease;
+}
+
+.button.quiet:hover,
+.button.quiet:active {
+  background: transparent;
+}
+
+.button.quiet:hover::after {
+  width: calc(100% - 2 * var(--s2));
+}
+
+.button.quiet:active {
+  color: var(--text-2);
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+
+.skip {
+  position: fixed;
+  top: var(--s2);
+  left: var(--s2);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s4);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* ---------- 6. Top bar ---------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: var(--top);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  height: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.brand img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+}
+
+.brand small {
+  margin-left: var(--s2);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* ---------- 7. Layout ---------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  gap: var(--gap);
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+main {
+  width: 100%;
+  min-width: 0;
+  max-width: var(--measure);
+  padding-bottom: var(--s8);
+}
+
+/* ---------- 8. Sidebar and navigation ---------- */
+
+.sidebar {
+  position: sticky;
+  top: var(--top);
+  align-self: start;
+  max-height: calc(100vh - var(--top));
+  max-height: calc(100dvh - var(--top));
+  overflow-y: auto;
+  padding: var(--s5) 0;
+  scrollbar-width: thin;
+}
+
+/* The index is a solid card, so navigation never sits directly on a painting */
+.sidebar details {
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+/* The disclosure toggle is only needed on small screens */
+.sidebar summary {
+  display: none;
+}
+
+.nav-group {
+  margin-top: var(--s5);
+}
+
+.nav-group p,
+.eyebrow {
+  margin: 0 0 var(--s2);
+  color: var(--gold);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.nav-group p {
+  margin-bottom: var(--s3);
+}
+
+/* Section labels sit on a small solid plate so the gold keeps its contrast
+   whatever part of a painting is behind it. */
+.eyebrow {
+  width: fit-content;
+  margin-bottom: var(--s3);
+  padding: 2px var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.nav-group a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--s1) var(--s4);
+  border-left: 2px solid var(--border);
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.nav-group a:hover {
+  color: var(--text);
+}
+
+.nav-group a[aria-current="location"] {
+  border-left-color: var(--accent);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.nav-group a:focus-visible,
+#search-results a:focus-visible,
+.search input:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---------- 9. Search ---------- */
+
+.search label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 0 var(--s1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+}
+
+.search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9375rem;
+  transition: background-color 120ms ease;
+}
+
+.search input:hover {
+  background: var(--raised);
+}
+
+.search input::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.search input:focus-visible {
+  border-color: var(--accent);
+}
+
+#search-status {
+  margin: var(--s2) 0 0;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}
+
+#search-status:empty {
+  display: none;
+}
+
+#search-results {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+#search-results li {
+  border-bottom: 1px solid var(--border);
+}
+
+#search-results a {
+  display: block;
+  padding: var(--s3) var(--s2);
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+#search-results a:hover {
+  background: var(--raised);
+}
+
+#search-results small {
+  display: block;
+  margin-top: var(--s1);
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 10. Hero ---------- */
+
+.hero {
+  padding: clamp(var(--s7), 8vw, 96px) 0 var(--s8);
+}
+
+.hero h1 {
+  margin: var(--s4) 0 var(--s5);
+  font-size: clamp(2.625rem, 1.55rem + 5.2vw, 5.125rem);
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+}
+
+/* Short gold rule under the hero and section headings */
+.hero h1::after,
+h2::after {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 1px;
+  margin-top: var(--s5);
+  background: var(--gold);
+}
+
+h2::after {
+  margin-top: var(--s4);
+}
+
+.hero h1 span {
+  color: var(--text-2);
+}
+
+.hero .lede {
+  max-width: 36em;
+  color: var(--text-2);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-top: var(--s6);
+}
+
+.actions .button {
+  min-height: 52px;
+  padding: 0 var(--s6);
+  font-size: 1.25rem;
+}
+
+/* ---------- 11. Content ---------- */
+
+.chapter {
+  padding: clamp(var(--s7), 6vw, var(--s8)) 0;
+}
+
+h2 {
+  margin-bottom: var(--s5);
+  font-size: clamp(2rem, 1.6rem + 2vw, 2.875rem);
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+}
+
+h3 {
+  margin: var(--s6) 0 var(--s2);
+  font-size: 1.5625rem;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.chapter > :last-child {
+  margin-bottom: 0;
+}
+
+.intro {
+  color: var(--text-2);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
+  line-height: 1.5;
+}
+
+.chapter ul {
+  padding-left: var(--s5);
+}
+
+.chapter li + li {
+  margin-top: var(--s2);
+}
+
+/* Numbered steps */
+.steps {
+  margin: var(--s5) 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  border-bottom: 1px solid var(--border);
+}
+
+.steps li {
+  position: relative;
+  margin: 0;
+  padding: var(--s4) 0 var(--s4) var(--s7);
+  border-top: 1px solid var(--border);
+  counter-increment: step;
+}
+
+.chapter .steps li + li {
+  margin-top: 0;
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: var(--s4);
+  left: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 32px;
+  text-align: center;
+}
+
+/* Callout card */
+.notice {
+  margin: var(--s5) 0;
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.notice strong:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--s2);
+  border-radius: 50%;
+  background: var(--gold);
+  vertical-align: 0.08em;
+}
+
+/* Code */
+code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: var(--s4) 0 var(--s5);
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-x: auto;
+  tab-size: 2;
+}
+
+pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.chapter kbd {
+  font-size: 0.8125rem;
+}
+
+/* ---------- 12. Table ---------- */
+
+.table-wrap {
+  margin: var(--s5) 0 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  min-width: 40rem;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+th,
+td {
+  padding: var(--s3) var(--s4);
+  vertical-align: top;
+}
+
+thead th {
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+tbody th {
+  font-weight: 600;
+}
+
+tbody td:last-child {
+  color: var(--text-2);
+}
+
+/* Status label: a dot plus text, so colour is never the only signal */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--gold);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tag::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.tag.planned {
+  color: var(--text-2);
+}
+
+.tag.planned::before {
+  border: 1px solid var(--text-2);
+  background: transparent;
+}
+
+/* ---------- 13. Disclosure (troubleshooting) ---------- */
+
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Chevron shared by every summary */
+summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 var(--s1) var(--s1) var(--s4);
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 120ms ease;
+}
+
+details[open] > summary::after {
+  margin-bottom: -4px;
+  transform: rotate(-135deg);
+}
+
+.chapter details {
+  border-top: 1px solid var(--border);
+}
+
+.chapter details:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+
+.chapter details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: var(--s3) 0;
+  font-family: var(--serif);
+  font-size: 1.3125rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  transition: color 120ms ease;
+}
+
+.chapter details summary:hover {
+  color: var(--text-2);
+}
+
+.chapter details p {
+  margin: 0;
+  padding-bottom: var(--s5);
+  color: var(--text-2);
+}
+
+/* ---------- 14. Footer ---------- */
+
+footer {
+  padding-top: var(--s5);
+  position: relative;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+/* Full-width hairline closing the last band */
+footer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--bleed));
+  width: 100vw;
+  border-top: 1px solid var(--border);
+}
+
+footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+footer li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-2);
+  text-decoration-thickness: 1px;
+}
+
+footer a:hover {
+  color: var(--text);
+}
+
+/* ---------- 15. Small screens ---------- */
+
+/* Keep in step with the 760px query in site.js */
+@media (max-width: 760px) {
+  body {
+    font-size: 1rem;
+  }
+
+  :root {
+    --bleed: var(--gutter);
+  }
+
+  .shell {
+    display: block;
+  }
+
+  .sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: var(--s4) 0 0;
+  }
+
+  /* The menu toggle is a plate from the button family */
+  .sidebar details {
+    padding: 0 var(--s4);
+    border-color: var(--gold);
+    border-radius: var(--radius-control);
+  }
+
+  .sidebar details[open] {
+    padding-bottom: var(--s4);
+  }
+
+  .sidebar summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    font-family: var(--serif);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .sidebar details[open] > summary {
+    margin-bottom: var(--s2);
+  }
+
+  .brand small {
+    display: none;
+  }
+
+  .actions .button {
+    flex: 1 1 auto;
+  }
+}
+
+/* Very narrow phones: the source link stays reachable in the footer */
+@media (max-width: 359px) {
+  .tools .source {
+    display: none;
+  }
+}
+
+/* ---------- 16. Motion and data ---------- */
+
+/* Data saver: keep the flat scrim, skip the paintings */
+@media (prefers-reduced-data: reduce) {
+  body::before,
+  .hero::before,
+  .chapter::before {
+    background-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- 17. Print ---------- */
+
+@media print {
+  .topbar,
+  .sidebar,
+  .skip,
+  .actions,
+  body::before,
+  .hero::before,
+  .chapter::before {
+    display: none;
+  }
+
+  .shell {
+    display: block;
+  }
+}
