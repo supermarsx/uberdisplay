@@ -100,3 +100,10 @@ fn rejects_classical_only_peer_before_payload() {
     assert_eq!(a.unwrap_err().kind(), io::ErrorKind::InvalidData);
     assert!(b.is_err());
 }
+
+#[test]
+fn chacha20_poly1305_hybrid() {
+    let (a,b) = exercise(aes::TLS13_CHACHA20_POLY1305_SHA256, group::X25519MLKEM768, true);
+    assert_eq!(a.unwrap(), *b"UD frame");
+    b.unwrap();
+}
