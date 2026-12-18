@@ -41,11 +41,8 @@ Targeted by the spec:
 - Read `spec.md` for system goals, protocol details, and architecture targets.
 - The Android app lives in `android/app/src/main/`.
 
-## Android Build
-From the repo root:
-- `cd android; gradle assembleDebug` builds a debug APK.
-- `cd android; gradle installDebug` installs the debug APK to a connected device.
-- `cd android; gradle test` runs unit tests.
+## Quick build
+From `android/`, run `./gradlew testDebugUnitTest assembleDebug` (PowerShell: `.\gradlew.bat testDebugUnitTest assembleDebug`). This produces a **debug APK**, not a release installer. See the [build guide](docs/index.html#build) for the Windows host and prerequisites.
 
 ## Android Layout
 - `android/app/src/main/java/com/supermarsx/uberdisplay/` contains app code.
