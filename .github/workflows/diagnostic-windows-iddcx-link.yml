@@ -1,0 +1,36 @@
+name: Windows inert IddCx link diagnostic
+on:
+  push:
+    branches: [diagnostics/windows-iddcx-link]
+permissions:
+  contents: read
+jobs:
+  link:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore official WDK and build only through link
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path 'C:\Program Files (x86)' 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not found' }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $out = Join-Path $env:RUNNER_TEMP uberdisplay-inert-link
+          $out += '\'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $project = 'pc/windows-vdd/UberDisplayVddInert.vcxproj'
+          & msbuild.exe $project /restore '-t:ClCompile;Link' /nologo /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$out" "/p:RestoreSources=https://api.nuget.org/v3/index.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $driver = Join-Path $out UberDisplayVddInert.dll
+          $map = Join-Path $out UberDisplayVddInert.map
+          if (!(Test-Path $driver) -or !(Test-Path $map)) { throw 'No linked DLL and map' }
+          $headers = & dumpbin.exe /headers $driver
+          if ($LASTEXITCODE -ne 0 -or -not ($headers -match '8664 machine \(x64\)') -or -not ($headers -match '^\s+DLL\s*$')) { throw 'Expected an x64 PE DLL' }
+          if (-not (Select-String -Quiet -LiteralPath $map -Pattern '\bDriverEntry\b')) { throw 'DriverEntry missing from link map' }
+          if (Get-ChildItem -LiteralPath $out -Recurse -File | Where-Object Extension -in '.cat','.inf','.sys','.cer') { throw 'No installable package/signing artifacts expected' }
+          Write-Host 'Verified an inert x64 linked DLL; no driver installation, signing, or package.'
