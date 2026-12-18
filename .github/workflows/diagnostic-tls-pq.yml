@@ -1,0 +1,41 @@
+name: Diagnostic TLS hybrid
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'diagnostics/tls-pq/**'
+      - '.github/workflows/diagnostic-tls-pq.yml'
+permissions:
+  contents: read
+jobs:
+  loopback:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - run: cargo +1.100.1 test --manifest-path diagnostics/tls-pq/Cargo.toml -- --nocapture
+  p384-external-psk:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify fixed P-384 plus ML-KEM-1024 and external PSK
+        run: |
+          set -euo pipefail
+          prefix="$(brew --prefix openssl@3)"
+          "$prefix/bin/openssl" version
+          cc -Wall -Wextra -Werror -I"$prefix/include" -L"$prefix/lib" \
+            -Wl,-rpath,"$prefix/lib" diagnostics/tls-pq/openssl-psk.c -lssl -lcrypto -o "$RUNNER_TEMP/psk"
+          "$RUNNER_TEMP/psk"
