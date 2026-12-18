@@ -43,7 +43,9 @@ jobs:
           $includeDirs = @($includeDirs | Select-Object -Unique)
           $includeArgs = @($includeDirs | ForEach-Object { "/I$_" })
           $object = Join-Path $env:RUNNER_TEMP uberdisplay-iddcx-abi.obj
-          & cl.exe /nologo /c /std:c++17 /EHsc /DUNICODE /D_UNICODE @includeArgs "/Fo$object" pc/windows-vdd/monitor_profile.cpp
+          & cl.exe /nologo /c /std:c++17 /EHsc /DUNICODE /D_UNICODE /DUMDF_DRIVER /D_AMD64_ /DAMD64 /DIDDCX_VERSION_MAJOR=1 /DIDDCX_VERSION_MINOR=10 /DIDDCX_MINIMUM_VERSION_REQUIRED=10 @includeArgs "/Fo$object" pc/windows-vdd/monitor_profile.cpp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & dumpbin.exe /headers $object | Select-String 'machine'
+          $output = & dumpbin.exe /headers $object
+          if ($LASTEXITCODE -ne 0 -or -not ($output -match '8664 machine \(x64\)')) { throw 'Expected an x64 COFF object' }
+          $output | Select-String 'machine'
           if (-not (Test-Path -LiteralPath $object)) { throw 'No ABI object produced' }
