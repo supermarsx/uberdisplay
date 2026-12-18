@@ -1,0 +1,41 @@
+name: Offline stream color contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pc/src-tauri/src/protocol/color_contract.rs'
+      - '.github/workflows/diagnostic-stream-color-contract.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            shell: bash
+          - runner: windows-2025
+            shell: pwsh
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
+      - name: Run stream color decision tests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rustc +1.100.1 --edition 2021 --test pc/src-tauri/src/protocol/color_contract.rs -o "$RUNNER_TEMP/color_contract"
+          "$RUNNER_TEMP/color_contract"
+      - name: Run stream color decision tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          rustc +1.100.1 --edition 2021 --test pc/src-tauri/src/protocol/color_contract.rs -o "$env:RUNNER_TEMP/color_contract.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/color_contract.exe"
