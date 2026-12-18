@@ -148,7 +148,7 @@ class SonarPenCalibrationActivity : AppCompatActivity() {
             }
             pen.addSonarPenToView(pad)
             pen.reloadOnResume()
-            if (pen.start() != SonarPenUtilities.NO_ERROR) failTest()
+            if (pen.start() != pen.NO_ERROR) failTest()
         } catch (_: RuntimeException) {
             failTest()
         } catch (_: LinkageError) {
