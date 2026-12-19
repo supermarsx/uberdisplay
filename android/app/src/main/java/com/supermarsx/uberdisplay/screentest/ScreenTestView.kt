@@ -40,6 +40,19 @@ class ScreenTestView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
+    /** Whether the text drawn inside the picture is shown. Hidden so nothing covers the pixels being checked. */
+    var showLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private fun drawLabel(canvas: Canvas, label: String, x: Float, y: Float, paint: Paint) {
+        if (showLabels) canvas.drawText(label, x, y, paint)
+    }
+
     var pattern: ScreenTestPattern = ScreenTestPattern.BLACK
         set(value) {
             if (field == value) return
@@ -331,7 +344,7 @@ class ScreenTestView @JvmOverloads constructor(
             canvas.drawRect(
                 patch.left.toFloat(), patch.top.toFloat(), patch.right.toFloat(), patch.bottom.toFloat(), shaderPaint
             )
-            canvas.drawText(
+            drawLabel(canvas, 
                 context.getString(R.string.screen_test_line_width, PatternGeometry.LINE_WIDTHS[column]),
                 patch.left.toFloat(), patch.bottom + text.textSize * 1.4f, text
             )
@@ -404,7 +417,7 @@ class ScreenTestView @JvmOverloads constructor(
             for ((index, patch) in patches.withIndex()) {
                 val level = levels.getOrNull(index) ?: continue
                 rect(canvas, patch, grey(level))
-                canvas.drawText(level.toString(), patch.left.toFloat(), patch.bottom + text.textSize * 1.3f, text)
+                drawLabel(canvas, level.toString(), patch.left.toFloat(), patch.bottom + text.textSize * 1.3f, text)
             }
         }
     }
@@ -424,7 +437,7 @@ class ScreenTestView @JvmOverloads constructor(
             fill.setColor(Color.pack(times, times, times, 1f, space))
             canvas.drawRect(patch.left.toFloat(), patch.top.toFloat(), patch.right.toFloat(), patch.bottom.toFloat(), fill)
             text.color = Color.WHITE
-            canvas.drawText(
+            drawLabel(canvas, 
                 context.getString(R.string.screen_test_hdr_patch, formatTimes(times)),
                 patch.left.toFloat(), patch.bottom + text.textSize * 1.4f, text
             )
@@ -448,7 +461,7 @@ class ScreenTestView @JvmOverloads constructor(
         text.color = Color.WHITE
         text.textSize = 40f * density
         val counterBase = barBottom + text.textSize * 1.3f
-        canvas.drawText(context.getString(R.string.screen_test_frame, frameCount), area.left + 16 * density, counterBase, text)
+        drawLabel(canvas, context.getString(R.string.screen_test_frame, frameCount), area.left + 16 * density, counterBase, text)
 
         // The graph: one column per frame, as tall as the frame took.
         val graphTop = (counterBase + 24 * density).toInt()
@@ -494,7 +507,7 @@ class ScreenTestView @JvmOverloads constructor(
             stroke.color = colour
             canvas.drawCircle(x, y, radius, stroke)
             text.color = colour
-            canvas.drawText(
+            drawLabel(canvas, 
                 context.getString(R.string.screen_test_contact, pointerIds[index]),
                 x + radius, y - radius, text
             )
@@ -540,10 +553,10 @@ class ScreenTestView @JvmOverloads constructor(
             )
             val labelWidth = text.measureText(label)
             when (edge) {
-                EdgeZones.Edge.LEFT -> canvas.drawText(label, inset, h / 2f, text)
-                EdgeZones.Edge.RIGHT -> canvas.drawText(label, w - inset - labelWidth, h / 2f + text.textSize * 2, text)
-                EdgeZones.Edge.TOP -> canvas.drawText(label, (w - labelWidth) / 2f, inset + text.textSize, text)
-                EdgeZones.Edge.BOTTOM -> canvas.drawText(label, (w - labelWidth) / 2f, h - inset, text)
+                EdgeZones.Edge.LEFT -> drawLabel(canvas, label, inset, h / 2f, text)
+                EdgeZones.Edge.RIGHT -> drawLabel(canvas, label, w - inset - labelWidth, h / 2f + text.textSize * 2, text)
+                EdgeZones.Edge.TOP -> drawLabel(canvas, label, (w - labelWidth) / 2f, inset + text.textSize, text)
+                EdgeZones.Edge.BOTTOM -> drawLabel(canvas, label, (w - labelWidth) / 2f, h - inset, text)
             }
         }
         stroke.color = Color.WHITE

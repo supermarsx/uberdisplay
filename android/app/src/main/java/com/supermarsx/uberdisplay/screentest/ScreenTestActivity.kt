@@ -68,7 +68,8 @@ class ScreenTestActivity : AppCompatActivity() {
     private var swallowTap = false
     private var resumed = false
 
-    private val hideControls = Runnable { setControlsShown(false) }
+    private var fingersDown = false
+    private val hideControls = Runnable { if (!fingersDown) setControlsShown(false) }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -121,10 +122,20 @@ class ScreenTestActivity : AppCompatActivity() {
         }
 
         picture.onTouched = { event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                // A tap on a picture whose controls are hidden only brings them back.
-                swallowTap = !controlsShown
-                wakeControls()
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    fingersDown = true
+                    // A tap on a picture whose controls are hidden only brings them back.
+                    swallowTap = !controlsShown
+                    wakeControls()
+                }
+                // The wait before the labels hide starts again when the last finger lifts.
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    fingersDown = false
+                    wakeControls()
+                }
+                // While a finger stays down the labels stay.
+                else -> if (!controlsShown) wakeControls()
             }
         }
         picture.onTap = {
@@ -524,13 +535,17 @@ class ScreenTestActivity : AppCompatActivity() {
     private fun wakeControls() {
         main.removeCallbacks(hideControls)
         setControlsShown(true)
-        val hides = current.group == ScreenTestGroup.DISPLAY && panel.visibility != View.VISIBLE
+        // Every test hides its labels after a while without a touch, so the whole screen can be checked.
+        val hides = panel.visibility != View.VISIBLE
         if (hides && resumed) main.postDelayed(hideControls, HIDE_MS)
     }
 
     private fun setControlsShown(shown: Boolean) {
         if (controlsShown == shown) return
         controlsShown = shown
+        picture.showLabels = shown
+        readout.animate().cancel()
+        readout.animate().alpha(if (shown) 1f else 0f).setDuration(if (shown) 120 else 200).start()
         for (view in listOf(info, menuButton)) {
             view.animate().cancel()
             if (shown) {
@@ -656,7 +671,7 @@ class ScreenTestActivity : AppCompatActivity() {
         private const val KEY_PATTERN = "pattern"
         private const val KEY_CORNER = "corner"
         private const val READOUT_MS = 250L
-        private const val HIDE_MS = 3_000L
+        private const val HIDE_MS = 5_000L
 
         /** A measurement shorter than this says too little to be kept. */
         private const val MIN_FRAMES = 60L
