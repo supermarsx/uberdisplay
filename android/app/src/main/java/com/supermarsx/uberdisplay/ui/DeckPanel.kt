@@ -67,7 +67,7 @@ class DeckPanel(
     private val main = FrameLayout(context)
     val keyboard = PcKeyboardView(context).apply {
         // The keyboard language can be kept apart for each screen the keyboard is on.
-        localeMode = if (overlay) {
+        localeMode = if (this@DeckPanel.overlay) {
             com.supermarsx.uberdisplay.input.KeyboardSwitcher.MODE_OVERLAY
         } else {
             com.supermarsx.uberdisplay.input.KeyboardSwitcher.MODE_DECK
