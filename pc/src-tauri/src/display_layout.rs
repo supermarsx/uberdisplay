@@ -12,6 +12,15 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+/// The id a device's display is set to when it shows the test pattern instead of a display.
+/// Its touch and pen then land where they would without a display of its own.
+pub const TEST_PATTERN_ID: &str = "test-pattern";
+
+/// Whether a saved display id names the test pattern.
+pub fn is_test_pattern(id: Option<&str>) -> bool {
+    id.is_some_and(|id| id.trim().eq_ignore_ascii_case(TEST_PATTERN_ID))
+}
+
 /// How long a look at the displays is reused. Short, so a display that was moved, resized,
 /// rotated or unplugged is followed within a moment without asking Windows on every packet.
 const LAYOUT_TTL: Duration = Duration::from_millis(250);
@@ -67,7 +76,8 @@ pub struct ResolvedTarget {
 /// that order, and `missing` says so.
 pub fn resolve_in(displays: &[DisplayLayout], device_target: Option<&str>, session_target: Option<&str>) -> ResolvedTarget {
     fn named(target: Option<&str>) -> Option<&str> {
-        target.map(str::trim).filter(|id| !id.is_empty())
+        // The test pattern is not a display: pointer input follows the session's display.
+        target.map(str::trim).filter(|id| !id.is_empty() && !id.eq_ignore_ascii_case(TEST_PATTERN_ID))
     }
     let find = |id: &str| displays.iter().find(|display| display.usable() && display.id.eq_ignore_ascii_case(id));
     let mut missing = None;

@@ -153,6 +153,8 @@ export type EffectiveStream = {
   sourceHeight?: number | null;
   /** The display saved for the device is not attached; this is its id. */
   sourceMissing?: string | null;
+  /** The device is sent the test pattern instead of a display. */
+  sourceTestPattern?: boolean;
   viewWidth?: number;
   viewHeight?: number;
   /** What the device ends up showing, in words. */

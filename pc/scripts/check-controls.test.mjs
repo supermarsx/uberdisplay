@@ -76,3 +76,82 @@ test("the check itself notices a native control", () => {
   assert.deepEqual(rawRadios('<div>\n<input type="radio" />\n</div>'), [2]);
   assert.deepEqual(rawRadios('<div className="segmented">\n<label>\n<input type="radio" />'), []);
 });
+
+// ---- Tabs: one shared component -----------------------------------------------------------
+
+test("tabs are only drawn by the shared Tabs component", () => {
+  const problems = [];
+  for (const path of sources(APP)) {
+    const name = relative(APP, path).split(sep).join("/");
+    if (name === "components/Tabs.tsx") {
+      continue;
+    }
+    readFileSync(path, "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (/role=["'](tab|tablist|tabpanel)["']/.test(line)) {
+          problems.push(`${name}:${index + 1} draws its own tab`);
+        }
+      });
+  }
+  assert.deepEqual(problems, [], `Use Tabs from components/Tabs.tsx instead:\n${problems.join("\n")}`);
+});
+
+// ---- Links: every internal address has a page --------------------------------------------
+
+import { existsSync } from "node:fs";
+
+const PUBLIC = join(APP, "..", "public");
+
+/** Internal addresses a source file links or navigates to. */
+function internalTargets(text) {
+  const found = [];
+  const patterns = [
+    /href=["'](\/[^"']*)["']/g,
+    /href=\{`(\/[^`$]*)/g,
+    /href:\s*["'](\/[^"']*)["']/g,
+    /\.(?:push|replace|prefetch)\(\s*["'`](\/[^"'`$]*)/g,
+    /=>\s*`(\/[a-z][^`$]*)/g,
+  ];
+  text.split("\n").forEach((line, index) => {
+    for (const pattern of patterns) {
+      pattern.lastIndex = 0;
+      let match;
+      while ((match = pattern.exec(line)) !== null) {
+        found.push({ target: match[1], line: index + 1 });
+      }
+    }
+  });
+  return found;
+}
+
+/** Whether an internal address is a page of the app or a file it ships. */
+function resolves(target) {
+  const path = target.split(/[?#]/)[0].replace(/\/+$/, "");
+  if (path === "") {
+    return existsSync(join(APP, "page.tsx"));
+  }
+  return existsSync(join(APP, ...path.split("/").filter(Boolean), "page.tsx")) || existsSync(join(PUBLIC, ...path.split("/").filter(Boolean)));
+}
+
+test("every internal link leads to a page that exists", () => {
+  const problems = [];
+  for (const path of sources(APP)) {
+    const name = relative(APP, path).split(sep).join("/");
+    for (const { target, line } of internalTargets(readFileSync(path, "utf8"))) {
+      if (!resolves(target)) {
+        problems.push(`${name}:${line} links to ${target}, which has no page`);
+      }
+    }
+  }
+  assert.deepEqual(problems, [], `Create the page before linking to it:\n${problems.join("\n")}`);
+});
+
+test("the link check finds links and notices a missing page", () => {
+  assert.deepEqual(internalTargets('<Link href="/session">').map((found) => found.target), ["/session"]);
+  assert.deepEqual(internalTargets("router.push(`/device?id=${id}`)").map((found) => found.target), ["/device?id="]);
+  assert.deepEqual(internalTargets("const deviceHref = (id) => `/device?id=${id}`").map((found) => found.target), ["/device?id="]);
+  assert.ok(resolves("/"));
+  assert.ok(resolves("/device?id=abc#stream"));
+  assert.ok(!resolves("/no-such-view"));
+});

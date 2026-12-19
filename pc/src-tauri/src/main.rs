@@ -8,6 +8,8 @@ mod driver_ipc;
 mod linux_vdd;
 mod service_manager;
 use uberdisplay_pc::errors::CommandError;
+use uberdisplay_pc::driver_errors::{self, Target};
+use uberdisplay_pc::elevation;
 use uberdisplay_pc::{device_store, devices, net_discovery, pairing, profile_sync, usb_discovery};
 mod driver_probe;
 mod host_log;
@@ -734,33 +736,100 @@ fn virtual_display_count() -> u32 {
     }
 }
 
-#[tauri::command]
-fn virtual_driver_status(app_handle: tauri::AppHandle) -> Result<crate::vdd_protocol::DriverManagerStatus, String> {
-    driver_manager::status().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver manager status failed: {err}"));
-        err
-    })
+/// What went wrong reaching the driver's own pipe, explained, and written to the host log.
+fn driver_pipe_failure(app_handle: &tauri::AppHandle, what: &str, consequence: &str, text: String) -> CommandError {
+    let _ = host_log::append_log(app_handle, format!("{what} failed: {text}"));
+    let error = driver_errors::explain_text(Target::DriverPipe, &text, consequence);
+    event_log::warning(None, "driver.pipe.failed", format!("{what}: {} [{}]", error.message, error.detail.as_deref().unwrap_or("")));
+    error
 }
 
+/// The same for the driver service's pipe.
+fn driver_service_failure(app_handle: &tauri::AppHandle, what: &str, consequence: &str, text: String) -> CommandError {
+    let _ = host_log::append_log(app_handle, format!("{what} failed: {text}"));
+    let error = driver_errors::explain_text(Target::ServicePipe, &text, consequence);
+    event_log::warning(None, "driver.service.failed", format!("{what}: {} [{}]", error.message, error.detail.as_deref().unwrap_or("")));
+    error
+}
+
+/// Whether the driver and its helper service can be used now, asked from Windows without
+/// changing anything. The views show it and gate their buttons on it.
+#[tauri::command(async)]
+fn driver_readiness() -> uberdisplay_pc::driver_state::DriverReadiness {
+    uberdisplay_pc::driver_state::current()
+}
+
+/// Whether the app has administrator rights and whether this account can be given them.
 #[tauri::command]
-fn virtual_driver_action(app_handle: tauri::AppHandle, action: String) -> Result<(), String> {
-    driver_manager::action(&action).map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver manager action failed: {err}"));
-        err
-    })?;
+fn elevation_status() -> elevation::ElevationStatus {
+    elevation::status()
+}
+
+/// "Start with administrator rights": the app starts itself again with them at launch (one
+/// Windows prompt per start). Off unless the owner turns it on.
+#[tauri::command]
+fn set_start_elevated(enabled: bool) -> Result<elevation::ElevationStatus, CommandError> {
+    let status = elevation::set_start_elevated(enabled)?;
+    event_log::info(None, "elevation.start.setting", format!("Start with administrator rights: {}", if enabled { "on" } else { "off" }));
+    Ok(status)
+}
+
+/// Starts the app again with administrator rights after the Windows prompt, then closes this
+/// copy. A declined prompt changes nothing.
+#[tauri::command(async)]
+fn restart_as_administrator(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
+    elevation::restart_elevated()?;
+    event_log::info(None, "elevation.restart", "Restarting with administrator rights");
+    app_handle.exit(0);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn virtual_driver_status(app_handle: tauri::AppHandle) -> Result<crate::vdd_protocol::DriverManagerStatus, CommandError> {
+    driver_manager::status()
+        .map_err(|err| driver_service_failure(&app_handle, "Driver manager status", "so the driver's state cannot be read", err))
+}
+
+/// Installs, removes, turns on or turns off the virtual display driver. The driver service
+/// does it when it is running; when it is not, the same step runs with administrator
+/// permission after the Windows prompt.
+#[tauri::command(async)]
+fn virtual_driver_action(app_handle: tauri::AppHandle, action: String) -> Result<(), CommandError> {
+    let (task, consequence) = match action.as_str() {
+        "install" => (Some(elevation::Task::DriverInstall), "so the virtual display driver was not installed"),
+        "uninstall" => (Some(elevation::Task::DriverUninstall), "so the virtual display driver was not removed"),
+        "enable" => (Some(elevation::Task::DriverEnable), "so the virtual display driver was not turned on"),
+        "disable" => (Some(elevation::Task::DriverDisable), "so the virtual display driver was not turned off"),
+        "toggle" => (None, "so the virtual display driver was not changed"),
+        other => {
+            return Err(CommandError::new(uberdisplay_pc::errors::codes::INVALID_VALUE, format!("\"{other}\" is not a driver action."))
+                .with_hint("This is a fault in the app. Copy the details and report it."))
+        }
+    };
+    match driver_manager::action(&action) {
+        Ok(()) => {}
+        Err(text) => {
+            let error = driver_service_failure(&app_handle, "Driver manager action", consequence, text);
+            match task {
+                // The service is not there to do it: do the same step with administrator permission.
+                Some(task) if error.code == driver_errors::codes::SERVICE_NOT_RUNNING => elevation::run(task)?,
+                _ => return Err(error),
+            }
+        }
+    }
     let _ = host_log::append_log(&app_handle, format!("Driver manager action: {action}"));
     Ok(())
 }
 
-#[tauri::command]
-fn set_virtual_display_count(app_handle: tauri::AppHandle, count: u32) -> Result<(), String> {
+#[tauri::command(async)]
+fn set_virtual_display_count(app_handle: tauri::AppHandle, count: u32) -> Result<(), CommandError> {
     #[cfg(windows)]
     {
         driver_ipc::set_display_count(count).map_err(|err| {
-            let _ = host_log::append_log(&app_handle, format!("Driver IPC set display count failed: {err}"));
-            err
+            driver_pipe_failure(&app_handle, "Driver IPC set display count", "so the number of virtual displays was not changed", err)
         })?;
         let _ = host_log::append_log(&app_handle, format!("Requested {count} virtual displays"));
+        uberdisplay_pc::display_layout::invalidate();
         return Ok(());
     }
     #[cfg(target_os = "linux")]
@@ -773,7 +842,7 @@ fn set_virtual_display_count(app_handle: tauri::AppHandle, count: u32) -> Result
         return Ok(());
     }
     #[allow(unreachable_code)]
-    Err("Virtual display management not supported on this platform.".to_string())
+    Err("Virtual display management not supported on this platform.".into())
 }
 
 #[tauri::command]
@@ -795,28 +864,23 @@ fn set_linux_vdd_config(
     Ok(())
 }
 
-#[tauri::command]
-fn driver_pipe_ping(app_handle: tauri::AppHandle) -> Result<bool, String> {
-    driver_ipc::ping().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver pipe ping failed: {err}"));
-        err
-    })
+#[tauri::command(async)]
+fn driver_pipe_ping(app_handle: tauri::AppHandle) -> Result<bool, CommandError> {
+    driver_ipc::ping().map_err(|err| driver_pipe_failure(&app_handle, "Driver pipe ping", "so it cannot be asked whether it is running", err))
 }
 
-#[tauri::command]
-fn driver_pipe_get_settings(app_handle: tauri::AppHandle) -> Result<Option<String>, String> {
-    driver_ipc::get_settings_raw().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver pipe get settings failed: {err}"));
-        err
-    })
+#[tauri::command(async)]
+fn driver_pipe_get_settings(app_handle: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    driver_ipc::get_settings_raw()
+        .map_err(|err| driver_pipe_failure(&app_handle, "Driver pipe get settings", "so its options cannot be read", err))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn driver_pipe_set_toggle(
     app_handle: tauri::AppHandle,
     option: String,
     enabled: bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     let result = match option.as_str() {
         "logging" => driver_ipc::set_logging(enabled),
         "debug" => driver_ipc::set_debug_logging(enabled),
@@ -826,70 +890,67 @@ fn driver_pipe_set_toggle(
         "prevent_spoof" => driver_ipc::set_prevent_spoof(enabled),
         "cea_override" => driver_ipc::set_cea_override(enabled),
         "hardware_cursor" => driver_ipc::set_hardware_cursor(enabled),
-        _ => Err("Unknown driver toggle option".to_string()),
+        other => {
+            return Err(CommandError::new(uberdisplay_pc::errors::codes::INVALID_VALUE, format!("\"{other}\" is not a driver option."))
+                .with_hint("This is a fault in the app. Copy the details and report it."))
+        }
     };
-    result.map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver pipe toggle failed: {err}"));
-        err
-    })?;
+    result.map_err(|err| driver_pipe_failure(&app_handle, "Driver pipe toggle", "so the driver option was not changed", err))?;
     let _ = host_log::append_log(&app_handle, format!("Driver toggle {option} set to {enabled}"));
     Ok(())
 }
 
-#[tauri::command]
-fn driver_pipe_set_gpu(app_handle: tauri::AppHandle, name: String) -> Result<(), String> {
-    driver_ipc::set_gpu(&name).map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Driver pipe set GPU failed: {err}"));
-        err
-    })?;
+#[tauri::command(async)]
+fn driver_pipe_set_gpu(app_handle: tauri::AppHandle, name: String) -> Result<(), CommandError> {
+    driver_ipc::set_gpu(&name)
+        .map_err(|err| driver_pipe_failure(&app_handle, "Driver pipe set GPU", "so the graphics adapter of the driver was not changed", err))?;
     let _ = host_log::append_log(&app_handle, format!("Driver GPU set: {name}"));
     Ok(())
 }
 
-#[tauri::command]
-fn install_vdd_service(app_handle: tauri::AppHandle) -> Result<(), String> {
-    service_manager::install_service().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Service install failed: {err}"));
-        err
-    })?;
-    let _ = host_log::append_log(&app_handle, "VDD service install requested");
+/// Installs the driver service. Needs administrator permission: Windows asks first.
+#[tauri::command(async)]
+fn install_vdd_service(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
+    elevation::run(elevation::Task::ServiceInstall)?;
+    let _ = host_log::append_log(&app_handle, "VDD service installed");
     Ok(())
 }
 
-#[tauri::command]
-fn start_vdd_service(app_handle: tauri::AppHandle) -> Result<(), String> {
-    service_manager::start_service().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Service start failed: {err}"));
-        err
-    })?;
-    let _ = host_log::append_log(&app_handle, "VDD service start requested");
+/// Starts the driver service. Needs administrator permission: Windows asks first.
+#[tauri::command(async)]
+fn start_vdd_service(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
+    elevation::run(elevation::Task::ServiceStart)?;
+    let _ = host_log::append_log(&app_handle, "VDD service started");
     Ok(())
 }
 
-#[tauri::command]
-fn stop_vdd_service(app_handle: tauri::AppHandle) -> Result<(), String> {
-    service_manager::stop_service().map_err(|err| {
-        let _ = host_log::append_log(&app_handle, format!("Service stop failed: {err}"));
-        err
-    })?;
-    let _ = host_log::append_log(&app_handle, "VDD service stop requested");
+/// Stops the driver service. Needs administrator permission: Windows asks first.
+#[tauri::command(async)]
+fn stop_vdd_service(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
+    elevation::run(elevation::Task::ServiceStop)?;
+    let _ = host_log::append_log(&app_handle, "VDD service stopped");
     Ok(())
 }
 
-#[tauri::command]
-fn query_vdd_service(app_handle: tauri::AppHandle) -> Result<String, String> {
+/// What Windows' own `sc query` prints for the service. Read-only.
+#[tauri::command(async)]
+fn query_vdd_service(app_handle: tauri::AppHandle) -> Result<String, CommandError> {
     service_manager::query_service().map_err(|err| {
         let _ = host_log::append_log(&app_handle, format!("Service query failed: {err}"));
-        err
+        // 1060: the service is not installed.
+        driver_errors::explain_text(Target::ServiceControl, &err, "so its state cannot be shown")
     })
 }
+
 #[tauri::command]
 fn list_display_modes(_app_handle: tauri::AppHandle, display_id: String) -> Vec<app_state::DisplayMode> {
     display_probe::list_display_modes(&display_id)
 }
 
-#[tauri::command]
-fn create_virtual_display(app_handle: tauri::AppHandle, label: String) -> Result<(), String> {
+/// Asks the driver for one more virtual display. Fails with the explained reason when the
+/// driver is not installed or not running (its pipe is absent).
+#[tauri::command(async)]
+fn create_virtual_display(app_handle: tauri::AppHandle, label: String) -> Result<(), CommandError> {
     #[cfg(windows)]
     {
         let virtual_count = display_probe::list_displays()
@@ -897,11 +958,13 @@ fn create_virtual_display(app_handle: tauri::AppHandle, label: String) -> Result
             .filter(|display| display.is_virtual)
             .count() as u32;
         let next_count = virtual_count.saturating_add(1);
-        driver_ipc::set_display_count(next_count).map_err(|err| {
-            let _ = host_log::append_log(&app_handle, format!("Driver IPC set display count failed: {err}"));
+        create_virtual_display_with(next_count, driver_ipc::set_display_count).map_err(|err| {
+            let _ = host_log::append_log(&app_handle, format!("Driver IPC set display count failed: {}", err.detail.as_deref().unwrap_or(&err.message)));
+            event_log::warning(None, "display.virtual.createFailed", format!("{} [{}]", err.message, err.detail.as_deref().unwrap_or("")));
             err
         })?;
         let _ = host_log::append_log(&app_handle, format!("Requested {next_count} virtual displays ({label})"));
+        uberdisplay_pc::display_layout::invalidate();
         return Ok(());
     }
     #[cfg(target_os = "linux")]
@@ -915,23 +978,38 @@ fn create_virtual_display(app_handle: tauri::AppHandle, label: String) -> Result
         return Ok(());
     }
     #[allow(unreachable_code)]
-    Err("Virtual display management not supported on this platform.".to_string())
+    Err("Virtual display management not supported on this platform.".into())
 }
 
-#[tauri::command]
-fn remove_virtual_display(app_handle: tauri::AppHandle, display_id: String) -> Result<(), String> {
+/// The create step with the driver call passed in, so the failure wording can be tested
+/// without a driver.
+fn create_virtual_display_with(count: u32, set_count: impl Fn(u32) -> Result<(), String>) -> Result<(), CommandError> {
+    set_count(count).map_err(|text| driver_errors::explain_text(Target::DriverPipe, &text, "so a virtual display cannot be created"))
+}
+
+#[tauri::command(async)]
+fn remove_virtual_display(app_handle: tauri::AppHandle, display_id: String) -> Result<(), CommandError> {
     #[cfg(windows)]
     {
-        let virtual_count = display_probe::list_displays()
-            .into_iter()
-            .filter(|display| display.is_virtual)
-            .count() as u32;
+        let displays = display_probe::list_displays();
+        let short = display_id.trim_start_matches(r"\\.\").to_string();
+        if !displays.iter().any(|display| display.id.eq_ignore_ascii_case(&display_id)) {
+            return Err(driver_errors::display_vanished(&short));
+        }
+        // A display that a device is being sent right now is left alone.
+        if let Some(user) = devices::list_views().into_iter().find(|device| {
+            device.active.display
+                && device.stream_effective.source_display_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(&display_id))
+        }) {
+            return Err(driver_errors::display_in_use(&short, &user.name));
+        }
+        let virtual_count = displays.iter().filter(|display| display.is_virtual).count() as u32;
         let next_count = virtual_count.saturating_sub(1);
         driver_ipc::set_display_count(next_count).map_err(|err| {
-            let _ = host_log::append_log(&app_handle, format!("Driver IPC set display count failed: {err}"));
-            err
+            driver_pipe_failure(&app_handle, "Driver IPC set display count", "so the virtual display was not removed", err)
         })?;
         let _ = host_log::append_log(&app_handle, format!("Requested {next_count} virtual displays (remove {display_id})"));
+        uberdisplay_pc::display_layout::invalidate();
         return Ok(());
     }
     #[cfg(target_os = "linux")]
@@ -945,7 +1023,7 @@ fn remove_virtual_display(app_handle: tauri::AppHandle, display_id: String) -> R
         return Ok(());
     }
     #[allow(unreachable_code)]
-    Err("Virtual display management not supported on this platform.".to_string())
+    Err("Virtual display management not supported on this platform.".into())
 }
 
 #[tauri::command]
@@ -1037,8 +1115,19 @@ fn record_event(severity: String, code: String, message: String, device_id: Opti
         _ => event_log::Severity::Info,
     };
     let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).take(64).collect();
-    let message: String = message.chars().filter(|c| !c.is_control() || *c == '\n').take(2000).collect();
+    let message: String = message.chars().filter(|c| !c.is_control() || *c == '\n').take(6000).collect();
+    // What the interface sends may hold addresses and folders; the log is kept without them.
+    let message = uberdisplay_pc::redact::redact_shapes(&message);
     event_log::record(severity, device_id.as_deref(), &format!("ui.{code}"), message);
+}
+
+/// Text with private values taken out the way the diagnostics report does it: the serials,
+/// addresses, ids and names of the saved devices, then anything shaped like an address, an
+/// id or a user folder. Used for "Copy details" of a failure.
+#[tauri::command]
+fn redact_text(text: String) -> String {
+    let text: String = text.chars().take(20_000).collect();
+    diagnostics::redactor_for(&device_values()).apply(&text)
 }
 
 /// The diagnostics report as plain text. `redact` (default true) replaces serials,
@@ -1155,6 +1244,22 @@ fn display_layout() -> Vec<uberdisplay_pc::display_layout::DisplayLayout> {
     uberdisplay_pc::display_layout::displays()
 }
 
+/// A small picture of one display for the screen picker. Taken when asked and only then: the
+/// picker asks once or twice a second while it is open. The picture stays on this PC.
+#[tauri::command(async)]
+fn display_thumbnail(display_id: String, width: Option<u32>) -> Result<uberdisplay_pc::display_preview::Thumbnail, CommandError> {
+    uberdisplay_pc::display_preview::thumbnail(&display_id, width)
+}
+
+/// Shows a label on every attached display for a moment, so the owner can tell them apart.
+/// The labels take no focus and no input is injected. Answers with how many were labelled.
+#[tauri::command]
+fn identify_displays() -> Result<usize, CommandError> {
+    let count = uberdisplay_pc::display_preview::identify(2500)?;
+    event_log::info(None, "display.identify", format!("Labelled {count} display(s)."));
+    Ok(count)
+}
+
 #[tauri::command]
 fn start_session(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
     let state = session_state::snapshot();
@@ -1213,6 +1318,10 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
         .and_then(|stream| uberdisplay_pc::mf_encoder::EncoderPreference::from_name(&stream.encoder))
     {
         params.encoder_preference = preference;
+    }
+    // A device set to the test pattern is sent that instead of a display.
+    if uberdisplay_pc::display_layout::is_test_pattern(active.as_ref().and_then(|record| record.target_display_id.as_deref())) {
+        params.source = stream_loop::FrameSource::LabelledTestPattern;
     }
     let info = stream_loop::start_streaming(params).map_err(|err| {
         uberdisplay_pc::pointer_map::unbind_stream();
@@ -1677,6 +1786,11 @@ fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    // A copy started to do one task with administrator rights does that task and exits.
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = elevation::run_helper(&arguments) {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle();
@@ -1684,6 +1798,12 @@ fn main() {
                 .path_resolver()
                 .app_data_dir()
                 .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()));
+            // "Start with administrator rights": hand over to an elevated copy before anything
+            // else is started. A declined prompt leaves this copy running as it is.
+            elevation::init(&data_dir);
+            if elevation::restart_at_launch(&std::env::args().skip(1).collect::<Vec<_>>()) {
+                std::process::exit(0);
+            }
             device_store::init(&data_dir);
             profile_sync::init(&data_dir);
             // Nothing is injected until the saved settings say so.
@@ -1756,6 +1876,13 @@ fn main() {
             stream_to_device,
             device_pointer_mapping,
             display_layout,
+            display_thumbnail,
+            driver_readiness,
+            redact_text,
+            elevation_status,
+            set_start_elevated,
+            restart_as_administrator,
+            identify_displays,
             store_notices,
             dismiss_store_notices,
             get_usb_settings,
@@ -1832,4 +1959,35 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod driver_command_tests {
+    use super::*;
+
+    #[test]
+    fn creating_a_virtual_display_without_the_driver_says_it_is_not_installed() {
+        // What the driver call reports when its pipe does not exist.
+        let error = create_virtual_display_with(1, |_| Err("Driver IPC pipe unavailable: 0x80070002".to_string())).unwrap_err();
+        assert_eq!(error.code, driver_errors::codes::DRIVER_NOT_RUNNING);
+        assert_eq!(
+            error.message,
+            "The virtual display driver is not installed or not running on this PC, so a virtual display cannot be created."
+        );
+        assert!(error.hint.as_deref().unwrap().contains("Driver view"));
+        assert!(error.detail.as_deref().unwrap().contains("0x80070002"));
+        assert!(create_virtual_display_with(1, |_| Ok(())).is_ok());
+    }
+
+    /// The real driver call on a PC without the driver: the pipe is absent, and the command
+    /// must say so. Skipped when a driver is present, so nothing is ever created by a test.
+    #[cfg(windows)]
+    #[test]
+    fn the_real_pipe_being_absent_gives_the_not_installed_error() {
+        if uberdisplay_pc::driver_state::current().driver_pipe {
+            return;
+        }
+        let error = create_virtual_display_with(1, driver_ipc::set_display_count).unwrap_err();
+        assert_eq!(error.code, driver_errors::codes::DRIVER_NOT_RUNNING);
+    }
 }

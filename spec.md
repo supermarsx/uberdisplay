@@ -772,6 +772,7 @@ The client recognizes these `data_type` IDs:
 | `DisplayCaps` | 25 | Client -> Host | What the device's screen and video decoders can do: current and maximum mode, mode list, density, HDR, per-codec decoder limits. |
 | `HostInfo` | 26 | Host -> Client | Who the PC is: stable id, computer name, app version. Sent on every link so the device can show and remember the PC by name. |
 | `MouseEvent` | 27 | Client -> Host | Relative mouse / touchpad input from the device's Touchpad mode: button state, motion, vertical and horizontal wheel. |
+| `TextInput` | 30 | Client -> Host | Characters to type as they are, whatever keyboard layout the PC uses (the on-screen keyboard's "Type the characters shown"). 28 and 29 are host actions. |
 
 Unknown data types are ignored by both sides. That is what makes 18–26 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
 
@@ -936,6 +937,22 @@ Sent by the action menu to represent a key/action press originating from a speci
 - Host maps the keycode to a Windows scan code and injects it with `SendInput`, subject to the keyboard input permission; unmapped keycodes are ignored.
 - Host releases any keys still held when the client disconnects or the permission is revoked.
 - The keyboard permission is off by default on the host (see Remote input permissions).
+- **A keycode names a physical key position, not a character.** The Android on-screen keyboard shows the legends of a keyboard language chosen on the device (setting `kbd_locale`, about 75 layouts generated from Unicode CLDR and xkeyboard-config data) and sends, for each key, the keycode of the key at that position on a US board: the key right of Tab is always `KEYCODE_Q` (45), whether its legend is Q, A (AZERTY) or Й. The layout active on the PC decides the character, so the legends are right only when the device shows the layout the PC uses. AltGr is the right Alt key (`KEYCODE_ALT_RIGHT`, 58) and dead keys are sent as their key; the PC combines them.
+- For that to hold, the host must inject **a fixed scan code per keycode** (the set-1 scan code of that position: `KEYCODE_Q` → `0x10`, `KEYCODE_A` → `0x1E`, `KEYCODE_GRAVE` → `0x29`, `KEYCODE_BACKSLASH` → `0x2B`, and so on), not the scan code the active layout assigns to a virtual key. **Open on the host:** the Windows host currently maps keycode → virtual key → scan code with `MapVirtualKeyW`, which follows the layout of the host process; on a PC whose layout is not US this sends the key that carries the US character instead of the key at the position (on AZERTY, `KEYCODE_Q` types `q`, the key right of Caps Lock), so localized legends are wrong there until the host uses a fixed table.
+- Keycodes for keys a US board does not have. The device sends them from ISO, ABNT, JIS and Korean boards; **the host does not map them yet** and ignores them:
+
+| `keyIndex` | Key | Set-1 scan code |
+|---:|---|---:|
+| `0x1056` (4182) | The extra ISO key between the left Shift and Z (`VK_OEM_102`). Android has no keycode for it, so it is sent as a scan code: values `0x1000`–`0x10FF` mean `0x1000 \| scan code`. | `0x56` |
+| 217 `KEYCODE_RO` | The extra key left of the right Shift on ABNT (`/ ?`) and JIS (`\ _`) boards | `0x73` |
+| 216 `KEYCODE_YEN` | The JIS key left of Backspace (`¥ \|`) | `0x7D` |
+| 214 `KEYCODE_HENKAN` | JIS 変換, right of Space | `0x79` |
+| 213 `KEYCODE_MUHENKAN` | JIS 無変換, left of Space | `0x7B` |
+| 215 `KEYCODE_KATAKANA_HIRAGANA` | JIS かな | `0x70` |
+| 218 `KEYCODE_KANA` | Korean Han/Eng (`VK_HANGUL`), right of Space | `0x72` (make code `0xF2` on some boards) |
+| 212 `KEYCODE_EISU` | Korean Hanja (`VK_HANJA`), left of Space | `0x71` (make code `0xF1` on some boards) |
+
+  The JIS key left of 1 (半角/全角) and the ISO key left of Enter are at the positions of `KEYCODE_GRAVE` (`0x29`) and `KEYCODE_BACKSLASH` (`0x2B`) and are sent as those.
 
 #### `Command` (Client -> Host)
 - `commandId` (`i32`) — host-defined command index.
@@ -956,6 +973,7 @@ Payload (Little Endian):
   - bit 1 (`0x2`): the sender understands profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
   - bit 2 (`0x4`): the two directions give this bit different meanings, because each side's flags describe that side. **In the host's flags** it means the host wants `DisplayCaps`; the client sends `DisplayCaps` only to a host that set it. **In the client's flags** it means the client wants `HostInfo`; the host sends `HostInfo` only to a client that set it. The client sets it.
   - bit 3 (`0x8`): as with bit 2, the two directions are separate sets of flags and give this bit different meanings. **In the host's flags** the host accepts `MouseEvent`; the client sends `MouseEvent` only to a host that set it. **In the client's flags** (`CAP_FLAG_PICTURE_RECT`) the `x`/`y` of the client's `Touch` and `Pen` packets are relative to the picture rectangle as the client displays it (after its Fit, Fill, Zoom and Stretch placement and any pan), not to the client's whole screen: `0` and `32767` are the picture's own edges, whatever bars or cropping the client applies. A host that sees the bit maps the positions straight onto the target display and must not compensate for the device's letterboxing itself; a client that does not set it (older builds) normalises against its whole screen, so its positions are only right when the picture fills that screen exactly. The client sets it (its flags are `0xF`).
+  - bit 5 (`0x20`), **in the host's flags** (`CAP_FLAG_TEXT_INPUT`): the host accepts `TextInput`; the client sends `TextInput` only to a host that set it. The client's flags do not use the bit. (Bit 4, `0x10`, in the host's flags is host actions.)
   - The host sets both of the first two. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
 - `refreshHz` (`u16`, optional, Client -> Host only) — the device's display refresh rate, appended after `flags`. The host reads it when the payload is at least 10 bytes and the value is not 0, and shows it in the device list.
 - Optional fields may be appended in future versions; a receiver reads the first eight bytes and ignores the rest.
@@ -1035,6 +1053,86 @@ Which copy is newer (host): the higher `schemaVersion` wins, so a tablet with an
 
 Opt-out is per device and exists on both sides: the host has a sync switch per device (off: offers are answered `SYNC_DISABLED`, nothing is pushed or requested); a device with sync off sends no offer and answers pushes and requests with `SYNC_DISABLED`.
 
+#### Touch gesture settings in the profile (device side implemented; host editor not yet)
+Touch gestures on the Second screen are ordinary settings of the profile document: every key below is in `settings`, is part of the synced set (all keys that start with `gesture_`), and is applied live when a `ProfilePush` arrives, also while a session screen is open. The host edits a device's gestures by changing these keys in that device's profile (the shared one, or `device_profiles/<record id>.json` when its `syncMode` is `separate`) and pushing it. Types are those of the profile document: list and text settings are JSON strings, sliders are whole numbers, switches are `true`/`false`. A key that is missing keeps its current value; the device writes every key with the value in effect, defaults included. Unknown keys and values of the wrong type are skipped.
+
+Mode and behaviour:
+
+| Key | Type | Default | Values |
+|---|---|---|---|
+| `gesture_mode` | string | `direct` | `direct` (contacts go out as `Touch`), `pointer` (nothing goes out as `Touch`; one finger moves the pointer with relative `MouseEvent` motion and gestures become `MouseEvent` and `Keyboard` packets), `auto` (see below; behaves as `direct` today) |
+| `gesture_direct_override` | bool | `false` | In `direct`: `true` lets the device act on long press, long press then drag, two-finger drag, pinch and rotate instead of leaving them to Windows |
+| `gesture_drag_lock` | bool | `false` | After a long-press drag the left button stays held until the next tap |
+| `gesture_haptics` | bool | `true` | Tick on the device when a long press is ready and when a gesture runs |
+| `gesture_scroll_natural` | bool | `true` | `true`: content follows the fingers |
+| `gesture_scroll_speed` | int | `100` | Percent, 10 to 300, step 5 |
+| `gesture_scroll_inertia` | string | `normal` | `off`, `short`, `normal`, `long` (glide after the fingers lift) |
+
+Gesture actions. Each is one string. Gestures that happen once take a value of the *action* list; the two drags take the *motion* list; pinch and rotate take the *scalar* list.
+
+| Key | Gesture | List | Default |
+|---|---|---|---|
+| `gesture_tap` | Tap | action | `left_click` |
+| `gesture_double_tap` | Double-tap | action | `double_click` |
+| `gesture_long_press` | Long press | action | `right_click` |
+| `gesture_long_press_drag` | Long press, then drag | motion | `drag` |
+| `gesture_two_tap` | Two-finger tap | action | `right_click` |
+| `gesture_two_drag` | Two-finger drag | motion | `scroll` |
+| `gesture_pinch` | Pinch | scalar | `zoom` |
+| `gesture_rotate` | Two-finger rotate | scalar | `none` |
+| `gesture_three_tap` | Three-finger tap | action | `middle_click` |
+| `gesture_three_hold` | Three-finger hold | action | `none` |
+| `gesture_swipe3_up` / `_down` / `_left` / `_right` | Three-finger swipes | action | `task_view` / `show_desktop` / `switch_app` / `switch_app` |
+| `gesture_swipe4_up` / `_down` / `_left` / `_right` | Four-finger swipes | action | `task_view` / `show_desktop` / `desktop_next` / `desktop_prev` |
+| `gesture_edge_left` / `_right` / `_top` / `_bottom` | Swipe in from that edge of the device's screen | action | `none` (all four) |
+
+Action values:
+
+| Value | What the device sends or does | Lists |
+|---|---|---|
+| `none` | Nothing | action, motion, scalar |
+| `left_click`, `right_click`, `middle_click` | `MouseEvent`: the button pressed, released 16 ms later | action |
+| `double_click` | Two left clicks 60 ms apart | action |
+| `drag` | motion: left button held while the fingers move the pointer. action: the left button is latched, released by the same gesture again or by a tap | action, motion |
+| `scroll` | `MouseEvent` wheel, precise flag set, 120 per 40 dp at 100 %, both axes for a drag; a pinch or rotate scrolls vertically | motion, scalar |
+| `zoom` | `Ctrl` held with `Keyboard` packets, `wheelV` ±120 per 36 dp of pinch or 15 degrees of turn | scalar |
+| `back`, `forward` | `MouseEvent` buttons bit 3 / bit 4; to a host without mouse input `Alt+Left` / `Alt+Right` as keys | action |
+| `task_view`, `show_desktop`, `switch_app`, `desktop_next`, `desktop_prev` | Keys: `Win+Tab`, `Win+D`, `Alt+Tab`, `Ctrl+Win+Right`, `Ctrl+Win+Left` | action |
+| `keyboard`, `menu` | On the device: shows or hides the on-screen keyboard overlay / the session menu | action |
+| `toggle_touch`, `toggle_pen` | On the device: flips its `input_touch` / `input_pen` setting (these two are not synced). While touch is off, only gestures set to `toggle_touch` are still recognised | action |
+| `keys:<combination>` | Plays the combination, in the macro syntax (`Ctrl+Shift+Z`, steps separated by commas). An empty combination is `none` | action |
+| `macro:<label>` | Plays the macro pad button with that label (the profile's `macros`); nothing if no button has it | action |
+
+The settings screen shows the bare values `keys` and `macro` as list entries that ask for the rest; they are never stored. A value that is not on a gesture's list does nothing.
+
+Thresholds (all whole numbers):
+
+| Key | Default | Range | Meaning |
+|---|---:|---|---|
+| `gesture_tap_ms` | 300 | 100 to 600 | Longest touch that is still a tap, any number of fingers |
+| `gesture_tap_slop` | 24 | 8 to 64 dp | Movement that is still tapping or holding |
+| `gesture_double_tap_ms` | 300 | 150 to 600 | Longest pause inside a double-tap (`pointer` only) |
+| `gesture_long_press_ms` | 500 | 250 to 1500 | Rest before a long press or a three-finger hold |
+| `gesture_scroll_slop` | 8 | 2 to 40 dp | Travel of two fingers before they drag |
+| `gesture_pinch_slop` | 16 | 4 to 60 dp | Change of finger distance before a pinch |
+| `gesture_rotate_slop` | 15 | 5 to 45 degrees | Turn before a rotate |
+| `gesture_swipe_dp` | 48 | 24 to 160 dp | Travel of a three- or four-finger swipe and of an edge swipe |
+| `gesture_edge_dp` | 24 | 8 to 64 dp | Width of the edge zone an edge swipe starts in |
+| `gesture_palm` | `false` | bool | Ignore contacts larger than `gesture_palm_dp` |
+| `gesture_palm_dp` | 100 | 40 to 200 dp | Largest contact that is still a finger |
+
+Pointer speed and acceleration in `pointer` mode are the Touchpad's `touchpad_speed` and `touchpad_accel`. The two earlier settings `gesture_two_finger_tap` and `gesture_three_finger_tap` (a key combination each) are no longer shown: a device that still has one stored, and no action for that gesture, writes it once as `keys:<combination>` into `gesture_two_tap` / `gesture_three_tap`.
+
+Behaviour the host should know:
+- **`direct`**: one-finger taps and drags always go out as `Touch`. Long press, long press then drag, two-finger drag, pinch and rotate are left to Windows unless `gesture_direct_override` is `true`. Two- and three-finger taps, three- and four-finger swipes, edge swipes and the three-finger hold are the device's whenever they have an action. So that the PC never sees both, the device holds contacts back while a gesture of its own is still possible: at most 80 ms for a first finger that waits for more fingers (movement past `gesture_tap_slop` or a lift ends the wait at once), until `gesture_tap_ms` for two fingers that may be a tap, and for as long as the fingers rest when a hold or an overridden gesture is possible. Held-back contacts are then sent as `Touch` downs at their current position and forwarded as before; a held-back tap arrives as a down and, 20 ms later, an up. With no gesture assigned that `direct` can use (and `gesture_palm` off) nothing is held back.
+- **`pointer`**: needs a host whose `Capabilities` have bit 3 (`MouseEvent`). Without it the device sends no pointer motion, clicks or wheel (keys, macros and the actions on the device still work) and says so on screen.
+- Mouse actions act where the PC's pointer is. `MouseEvent` is relative, so the device cannot put the pointer under the finger; in `direct` with the override, a `right_click` from a long press lands at the pointer, not at the touch.
+
+Not in the protocol yet (the device is ready for each):
+1. **Whether touch injection is on, for `auto`.** The device cannot know whether the host injects its touch, so `auto` behaves as `direct`. Needed: a Host -> Client packet, for example `InputStatus`, sent after the host's `Capabilities` and again on every change, only to a client that asks for it with a new bit in its `Capabilities` flags. Payload: `version` (`u8`) = 1, `flags` (`u8`): bit 0 keyboard, bit 1 touch, bit 2 pen, bit 3 mouse — each set when the host's effective setting for this device injects that kind. With it, `auto` is `direct` while bit 1 is set and `pointer` otherwise.
+2. **Absolute pointer position**, so a click can be placed under the finger: for example `MouseEvent` flag bit 1 = `dx`/`dy` are an absolute position `0..=32767` on the session's target display.
+3. **Touch cancel**, so contacts already forwarded could be withdrawn without Windows reading them as a tap: for example `Touch` `down` = `2` for "cancelled". Until then the device holds contacts back instead, as described above.
+
 #### `HostInfo` (Host -> Client)
 Sent by the host right after its `Capabilities`, on every link (network, USB debugging bridge, direct USB accessory, USB tethering), and again whenever the PC's name changes, only when the client's `Capabilities` flags have bit 2 (`0x4`).
 
@@ -1043,6 +1141,7 @@ Payload (Little Endian):
 - `hostId` (16 bytes) — random, created once per host install, the same on every link and address. All zero is not a valid id.
 - `nameLen` (`u8`) + `name` (UTF-8, at most 96 bytes) — the PC's name.
 - `verLen` (`u8`) + `appVersion` (UTF-8) — the host app's version.
+- `layoutLen` (`u8`) + `keyboardLayout` (ASCII), optional, after `appVersion` — the keyboard layout active on the PC as a Windows keyboard layout id (KLID): eight hex digits such as `00000407` (German) or `00020409` (US International), the string `GetKeyboardLayoutNameW` returns. **The device reads it; no host sends it yet.** A host that adds it sends `HostInfo` again when the active layout changes. The device uses it for the keyboard language setting "Match the PC": a KLID it knows selects that layout's legends; without the field, or with a KLID it does not know, it falls back to the usual layout of the device's own language, then to US. A value that is not 1 to 16 hex digits is ignored.
 
 Client behaviour:
 - The name is cleaned before it is shown or stored: control, format and line-break characters become spaces, runs of spaces collapse, and it is cut to 96 UTF-8 bytes without splitting a character.
@@ -1095,6 +1194,24 @@ Device side (implemented, Android Touchpad mode):
 - A change of `buttons` is sent at once, in a packet that also carries the motion collected so far; the host applies the motion of a packet before its button state. A tap is two packets (press, release) at least 12 ms apart.
 - Two-finger scrolling, the scroll strip and the glide after a scroll set the precise flag and send fractional notches. Pinch to zoom holds `Ctrl` with `Keyboard` packets and sends whole notches (`wheelV` ±120) without the precise flag; the last wheel packet goes out before `Ctrl` is released.
 - The device sends no release when the link ends; the host's release on disconnect covers held buttons and keys.
+
+#### `TextInput` (Client -> Host)
+Characters for the host to type exactly as given, independent of the keyboard layout active on the PC. Sent only to a host whose `Capabilities` flags have bit 5 (`0x20`). Data type 30.
+
+Payload (Little Endian), 4 bytes and the text:
+- `version` (`u8`) = 1. A receiver accepts higher versions and bytes after the text.
+- `flags` (`u8`): reserved, 0.
+- `byteLen` (`u16`): length of `text` in bytes, at most 1024.
+- `text` (`byteLen` bytes, UTF-8): one or more characters. A packet shorter than `byteLen` says is dropped.
+
+Host side (**not implemented yet; this is what the host has to add**): set flag bit 5 in its `Capabilities`; on `TextInput`, subject to the keyboard input permission, inject each UTF-16 code unit of the text as a Unicode keystroke (`SendInput` with `KEYEVENTF_UNICODE`, key down then key up, surrogate pairs as two units in order). Characters below U+0020 and U+007F are dropped: Enter, Tab and Backspace always arrive as `Keyboard` packets. Nothing stays held, so there is nothing to release.
+
+Device side (implemented, Android on-screen keyboard, setting `kbd_type_chars` "Type the characters shown", off by default):
+- Used only while the connected host's flags have bit 5. With a connected host that lacks it the setting is shown disabled with the reason, and keys go out by position as `Keyboard` packets.
+- A key press sends the character the key shows at the current Shift / AltGr level of the keyboard language chosen on the device. Shift and AltGr (the right Alt key) only choose the character: if they are down on the host, the device releases them with `Keyboard` packets before the `TextInput` and presses them again after it.
+- Dead keys are composed on the device: the dead key sends nothing, the next key sends the composed character (the layout's own combinations first, then Unicode canonical composition); a space or the same dead key again sends the mark itself; with no composed form both characters are sent.
+- A key press goes out as a `Keyboard` packet as before when Ctrl, the left Alt or Win is down (shortcuts), when the key has no character (Enter, Backspace, arrows, function keys, the number pad, a plain Space), when the level has no character, or when the layout has no third level and the right Alt is down.
+- Key repeat sends the same `TextInput` again at the repeat rate. The device does not track Caps Lock.
 
 #### `Unlock` (Reserved)
 UberDisplay does not implement the `Unlock` flow.

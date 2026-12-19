@@ -434,7 +434,7 @@ fn device_section(out: &mut String, device: &Value) {
 
 /// The private values the host knows about: every saved and attached device's serial, ids,
 /// address and names, and the user's name.
-fn redactor_for(devices: &[Value]) -> Redactor {
+pub fn redactor_for(devices: &[Value]) -> Redactor {
     let mut redactor = Redactor::new();
     for device in devices {
         for (kind, key) in [

@@ -106,6 +106,7 @@ pub enum ClientPacket {
     ProfileAck(super::device::ProfileAckPacket),
     DisplayCaps(super::device::DisplayCapsPacket),
     Mouse(crate::mouse_inject::MouseEventPacket),
+    HostAction(super::host_action::HostActionPacket),
     Command(CommandPacket),
 }
 
@@ -172,6 +173,7 @@ pub fn parse_client_packet(bytes: &[u8]) -> Result<ClientPacket, PacketError> {
         23 => super::device::parse_profile_ack(payload).map(ClientPacket::ProfileAck),
         25 => super::device::parse_display_caps(payload).map(ClientPacket::DisplayCaps),
         27 => crate::mouse_inject::parse_mouse_event(payload).map(ClientPacket::Mouse),
+        28 => super::host_action::parse_host_action(payload).map(ClientPacket::HostAction),
         16 => parse_command_packet(payload).map(ClientPacket::Command),
         other => Err(PacketError::UnsupportedDataType(*other)),
     }

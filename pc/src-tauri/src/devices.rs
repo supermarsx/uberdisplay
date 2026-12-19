@@ -357,6 +357,8 @@ pub struct EffectiveStream {
     pub source_height: Option<u32>,
     /// The display saved for the device is not attached; another one is used. Its id.
     pub source_missing: Option<String>,
+    /// The device shows the test pattern instead of a display.
+    pub source_test_pattern: bool,
     /// The device's screen size the picture is fitted to.
     pub view_width: u16,
     pub view_height: u16,
@@ -380,7 +382,9 @@ pub const DEFAULT_STREAM_SIZE: (u16, u16) = (2560, 1600);
 /// device drives right now.
 pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> EffectiveStream {
     // Unit tests resolve without looking at the machine's displays.
-    let target = if cfg!(test) { None } else { Some(crate::display_layout::resolve_target(record.target_display_id.as_deref())) };
+    // The test pattern has no display behind it: the frame is the size named for the device.
+    let pattern = crate::display_layout::is_test_pattern(record.target_display_id.as_deref());
+    let target = if cfg!(test) || pattern { None } else { Some(crate::display_layout::resolve_target(record.target_display_id.as_deref())) };
     effective_stream_on(record, defaults, target.as_ref())
 }
 
@@ -519,6 +523,7 @@ pub fn effective_stream_on(
         source_width: source.map(|source| source.0),
         source_height: source.map(|source| source.1),
         source_missing: target.and_then(|target| target.missing.clone()),
+        source_test_pattern: crate::display_layout::is_test_pattern(record.target_display_id.as_deref()),
         view_width: view.0,
         view_height: view.1,
         shown: plan.as_ref().map(stream_geometry::describe),

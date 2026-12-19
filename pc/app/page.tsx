@@ -1,258 +1,50 @@
 "use client";
 
-// Devices: every saved device, its connection, and what it is doing right now.
+// Devices: every saved device and every detected one, each on its own tab.
 //
 // The data is the host's own device list (`list_devices` and the `devices-changed` event;
 // shapes in pc/src-tauri/src/devices.rs). Nothing is kept or invented here. Several devices
 // can be connected at once and all of them can send keyboard, touch and pen input, but the
-// display streams to one device at a time: the active one.
+// display streams to one device at a time: the active one. A device's settings are on its
+// own page (app/device/page.tsx); the cards here stay short.
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ConnectionFields, { useUsbDevices } from "./components/ConnectionFields";
 import {
-  DeviceSpecifics,
-  DisplayCapsDetails,
-  DisplaySection,
-  FrameRateSetting,
-  InputSettingsEditor,
-  StreamSizeSettings,
-  SyncModeSetting,
-} from "./components/DeviceSettings";
+  deviceHref,
+  endpointOf,
+  OpenAppButton,
+  overrideCount,
+  reasonOf,
+  routeOf,
+  STATE,
+  USB_MODE_SHORT,
+  usbDialable,
+  usbModeOptions,
+  usbStateOf,
+  useDeviceActions,
+} from "./components/DeviceCommon";
+import { DisabledReason, InlineError, StaleMark } from "./components/Failure";
+import { Tabs } from "./components/Tabs";
 import { useToast } from "./components/Toast";
 import { NetworkDeviceCard, offeredNetworkDevices, useNetworkStatus } from "./components/NetworkDevices";
 import { openPairDialog } from "./lib/discovery";
-import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Select, type SelectOption, Status, type Tone } from "./components/ui";
+import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, NumberField, PageHeader, Select, Status } from "./components/ui";
 import { useHost, useLingering } from "./lib/host";
 import { describeError, invoke } from "./lib/tauri";
 import {
   defaultConnectParams,
   fallbackUsbModes,
-  USB_MODE_LABELS,
-  usbModeText,
   type ConnectParams,
   type DeviceView,
-  type DisplayInfo,
-  type HostSettings,
-  fallbackInputSettings,
-  type InputOverrides,
   type InputPermissions,
   type ProfileSummary,
-  type StreamOverrides,
-  type UsbModeInfo,
   type UsbPresence,
   type UsbStatus,
 } from "./lib/types";
 
-const STATE: Record<DeviceView["state"], { tone: Tone; label: string }> = {
-  connected: { tone: "ok", label: "Connected" },
-  connecting: { tone: "busy", label: "Connecting" },
-  waiting: { tone: "warn", label: "Waiting for device" },
-  offline: { tone: "idle", label: "Offline" },
-  error: { tone: "danger", label: "Error" },
-};
-
-/** Why a device is waiting or in error, in plain words. */
-const reasonOf = (device: DeviceView): string | null => {
-  if (device.state !== "waiting" && device.state !== "error") {
-    return null;
-  }
-  switch (device.stateReasonCode) {
-    case "rejected":
-      return "The device refused this PC. Approve this PC on the device.";
-    case "notListening":
-      return "Open a session screen on the device.";
-    case "usbModeUnavailable":
-      return device.stateReason ?? "No USB mode is available for this device.";
-    default:
-      return device.stateReason ?? null;
-  }
-};
-
-const USB_MODE_SHORT = USB_MODE_LABELS;
-
-/** The route in use or the one a connect would take; older hosts only say `transport`. */
-const routeOf = (device: DeviceView): "usb" | "wifi" | null =>
-  device.route !== undefined ? device.route ?? null : device.transport === "usb" ? "usb" : device.address ? "wifi" : null;
-
-const endpointOf = (device: DeviceView): string => {
-  const route = routeOf(device);
-  if (route === "usb") {
-    return `USB (${usbModeText(device.usbMode, device.usbModeResolved)}), ${device.adbSerial || "the only attached device"}, port ${device.port}`;
-  }
-  if (route === "wifi") {
-    return `Wi-Fi or Ethernet, ${device.address}:${device.port}`;
-  }
-  return device.preferredRoute === "usb" ? "USB only, no USB connection known" : "Wi-Fi or Ethernet, no address saved";
-};
-
-/** What USB detection says about a cable, as a tone and a few words. */
-const USB_STATE: Record<string, { tone: Tone; label: string }> = {
-  ready: { tone: "ok", label: "Ready" },
-  checking: { tone: "busy", label: "Checking the device" },
-  unauthorized: { tone: "warn", label: "USB debugging not allowed yet" },
-  offline: { tone: "warn", label: "Not answering" },
-  noPermissions: { tone: "danger", label: "No USB permission" },
-  notReady: { tone: "warn", label: "Not ready" },
-  appNotInstalled: { tone: "warn", label: "App not installed" },
-  appNotRunning: { tone: "warn", label: "App not running" },
-  notListening: { tone: "warn", label: "Not listening" },
-};
-
-const usbStateOf = (usb: UsbPresence) => USB_STATE[usb.status] ?? { tone: "idle" as Tone, label: usb.status };
-
-/** adb can reach the device, so a connect can at least be tried. */
-const usbDialable = (usb: UsbPresence) => usb.adbState === "device";
-
-/** Opens the app on the device over adb. Shown only when the app is installed and not running. */
-function OpenAppButton({ usb }: { usb: UsbPresence }) {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  if (usb.status !== "appNotRunning") {
-    return null;
-  }
-  return (
-    <button
-      className="button small"
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await invoke("open_device_app", { serial: usb.serial });
-          toast("Asked the device to open UberDisplay.", "success");
-        } catch (err) {
-          toast(describeError(err, "Unable to open the app on the device."), "error");
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy && <Hourglass size={16} gold={false} />}{" "}
-      {busy ? "Opening" : "Open the app on the device"}
-    </button>
-  );
-}
-
-/** The USB modes as choices. A mode that cannot be used right now stays a choice: it may become usable later. */
-function usbModeOptions(modes: UsbModeInfo[]): SelectOption[] {
-  return modes.map((mode) => ({
-    value: mode.mode,
-    label: `${mode.label}${mode.available ? "" : " (not available now)"}`,
-    description: mode.note || undefined,
-  }));
-}
-
-// ---- A device's own stream settings -----------------------------------------------------
-
-const STREAM_CODECS = ["H.264 High", "H.265 HEVC", "H.266", "AV1"];
-
-type StreamNumberKey = "quality" | "refreshCapHz" | "keyframeInterval";
-
-const STREAM_NUMBERS: Array<{ key: StreamNumberKey; label: string; min: number; max: number }> = [
-  { key: "quality", label: "Quality (10 to 100)", min: 10, max: 100 },
-  { key: "keyframeInterval", label: "Keyframe interval (frames)", min: 0, max: 65535 },
-];
-
-/**
- * Codec, quality, frame rate cap and keyframe interval for one device. Each shows the host
- * default until it is overridden here, and can be reset to it.
- */
-function StreamSettings({
-  device,
-  defaults,
-  busy,
-  save,
-}: {
-  device: DeviceView;
-  defaults: HostSettings;
-  busy: boolean;
-  save: (next: StreamOverrides, done: string) => void;
-}) {
-  const overrides = device.streamOverrides ?? {};
-  const [drafts, setDrafts] = useState<Partial<Record<StreamNumberKey, string>>>({});
-
-  const commit = (key: StreamNumberKey, min: number, max: number) => {
-    const draft = drafts[key];
-    if (draft === undefined) {
-      return;
-    }
-    setDrafts((current) => ({ ...current, [key]: undefined }));
-    const value = draft.trim() === "" ? null : Math.min(max, Math.max(min, Math.round(Number(draft))));
-    if (value !== null && Number.isNaN(value)) {
-      return;
-    }
-    if (value !== (overrides[key] ?? null)) {
-      save({ ...overrides, [key]: value }, value === null ? "Back to the default." : "Saved for this device.");
-    }
-  };
-
-  return (
-    <div className="stack">
-      <div className="form-grid">
-        <Field
-          label="Video encoder (codec)"
-          hint={overrides.codec ? "Set for this device." : "Follows the default under Display & codec."}
-        >
-          <Select
-            value={overrides.codec ?? ""}
-            disabled={busy}
-            onChange={(next) => save({ ...overrides, codec: next || null }, next ? "Saved for this device." : "Back to the default.")}
-            options={[
-              { value: "", label: `Default (${defaults.codec})` },
-              ...STREAM_CODECS.map((codec) => ({ value: codec as string, label: codec as string })),
-            ]}
-          />
-        </Field>
-        {STREAM_NUMBERS.map(({ key, label, min, max }) => {
-          const overridden = overrides[key] != null;
-          return (
-            <Field
-              key={key}
-              label={label}
-              hint={
-                overridden ? (
-                  <button
-                    className="button small quiet"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => save({ ...overrides, [key]: null }, "Back to the default.")}
-                  >
-                    Reset to default ({defaults[key]})
-                  </button>
-                ) : (
-                  "Follows the default."
-                )
-              }
-            >
-              <input
-                className="input"
-                type="number"
-                min={min}
-                max={max}
-                disabled={busy}
-                placeholder={`Default (${defaults[key]})`}
-                value={drafts[key] ?? (overridden ? String(overrides[key]) : "")}
-                onChange={(event) => setDrafts((current) => ({ ...current, [key]: event.target.value }))}
-                onBlur={() => commit(key, min, max)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commit(key, min, max);
-                  }
-                }}
-              />
-            </Field>
-          );
-        })}
-      </div>
-      <p className="note">
-        Empty fields follow the defaults for all devices under <Link href="/display">Display &amp; codec</Link>. These
-        apply the next time a stream to this device is started.
-      </p>
-    </div>
-  );
-}
+// ---- One detected device that is not added yet ------------------------------------------
 
 // ---- One detected device that is not added yet ------------------------------------------
 
@@ -274,12 +66,13 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
   const portValid = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
 
   /** The host checks "is the app listening" on this port, so tell it when the port changes. */
-  const commitPort = async () => {
-    if (!portValid || portNumber === usb.devicePort) {
+  const commitPort = async (next: number) => {
+    setPort(String(next));
+    if (next === usb.devicePort) {
       return;
     }
     try {
-      await invoke("set_usb_device_port", { serial: usb.serial, port: portNumber });
+      await invoke("set_usb_device_port", { serial: usb.serial, port: next });
       host.refreshDevices();
     } catch (err) {
       toast(describeError(err, "Unable to set the device port."), "error");
@@ -357,15 +150,17 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
           <div className="inline-fields">
             <label className="field narrow">
               <span className="field-label">Device port</span>
-              <input
-                className="input"
-                type="number"
+              <NumberField
+                aria-label="Device port"
+                value={portValid ? portNumber : null}
                 min={1}
                 max={65535}
-                value={port}
-                aria-invalid={!portValid}
-                onChange={(event) => setPort(event.target.value)}
-                onBlur={commitPort}
+                invalid={!portValid}
+                onCommit={(next) => {
+                  if (next !== null) {
+                    void commitPort(next);
+                  }
+                }}
               />
               <span className="field-hint">1445 unless changed on the device.</span>
             </label>
@@ -390,228 +185,55 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
   );
 }
 
-const inputNames = (permissions: InputPermissions): string[] =>
-  permissions.enableInput
-    ? ([
-        permissions.keyboard ? "keyboard" : null,
-        permissions.touch ? "touch" : null,
-        permissions.pen ? "pen" : null,
-      ].filter(Boolean) as string[])
-    : [];
-
-const PROFILE_STATUS: Record<string, string> = {
-  unsupported: "Not supported by this device's app",
-  idle: "Not synced yet",
-  disabled: "Sync is off for this device",
-  deviceDisabled: "Sync is switched off on the device",
-  receiving: "Receiving the device's profile",
-  sending: "Sending the profile to the device",
-  requested: "Asked the device for its profile",
-  inSync: "In sync",
-  rejected: "The device rejected the profile",
-};
-
-const toParams = (device: DeviceView): ConnectParams => ({
-  ...defaultConnectParams,
-  transport: device.transport === "usb" ? "usb" : "wifi",
-  host: device.address ?? "",
-  port: device.port || 1445,
-  usbSerial: device.adbSerial ?? "",
-});
-
-// ---- One device -------------------------------------------------------------------------
+// ---- One saved device -------------------------------------------------------------------
 
 function DeviceCard({
   device,
-  displays,
   streamingTo,
   leaving,
   paired,
+  highlighted,
 }: {
   device: DeviceView;
-  displays: DisplayInfo[];
   streamingTo: DeviceView | null;
   leaving?: boolean;
   /** Paired with this PC by QR code. */
   paired?: boolean;
+  /** Just added: drawn with a gold outline for a moment. */
+  highlighted?: boolean;
 }) {
-  const host = useHost();
-  const usbModes = host.available?.usb.modes ?? fallbackUsbModes;
-  const hostDefaultMode = host.available?.usb.settings.defaultMode ?? "auto";
-  const { setDevices, inputStatus, status } = host;
-  const toast = useToast();
-  const usb = useUsbDevices();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(device.name);
-  const [endpoint, setEndpoint] = useState<ConnectParams>(() => toParams(device));
-  const [endpointDirty, setEndpointDirty] = useState(false);
+  const { status } = useHost();
+  const actions = useDeviceActions(device);
+  const { busy } = actions;
+  const element = useRef<HTMLLIElement>(null);
 
-  // Follow the saved endpoint until the user starts editing it.
+  // A card that was just added is brought into view.
   useEffect(() => {
-    if (!endpointDirty) {
-      setEndpoint(toParams(device));
+    if (highlighted) {
+      element.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [device.transport, device.address, device.port, device.adbSerial, endpointDirty]);
-
-  /** Runs a device command that resolves to the fresh list. Returns whether it worked. */
-  const run = async (
-    action: string,
-    command: string,
-    args: Record<string, unknown>,
-    done: string | null,
-    failed: string
-  ): Promise<boolean> => {
-    setBusy(action);
-    try {
-      const list = await invoke<DeviceView[]>(command, { deviceId: device.id, ...args });
-      setDevices(list ?? []);
-      if (done) {
-        toast(done, "success");
-      }
-      return true;
-    } catch (err) {
-      toast(describeError(err, failed), "error");
-      console.error(err);
-      host.refreshDevices();
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  };
+  }, [highlighted]);
 
   const connected = device.state === "connected";
   const trying = device.state === "connecting" || device.state === "waiting";
   const streamingHere = connected && device.active.display;
   const state = STATE[device.state] ?? STATE.offline;
   const reason = reasonOf(device);
-  const effective = inputNames(device.effectivePermissions);
-  const hostSwitches = inputStatus?.settings;
-  const syncSupported = device.capabilities.profileSync;
   const canDial = routeOf(device) !== null;
   const cable = device.usb ?? null;
-
-  const handleRename = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) {
-      toast("Device name is required.", "error");
-      return;
-    }
-    if (await run("rename", "rename_device", { name: name.trim() }, "Device renamed.", "Unable to rename the device.")) {
-      setRenaming(false);
-    }
-  };
-
-  const saveInput = (overrides: InputOverrides) =>
-    run("permissions", "set_device_input_overrides", { overrides }, null, "Unable to save this device's input settings.");
-  const inputSettings = device.inputSettings ?? fallbackInputSettings;
-  const inputDefaults = hostSwitches ?? fallbackInputSettings;
-
-  const handleEndpointSave = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const overUsb = endpoint.transport === "usb";
-    const saved = await run(
-      "endpoint",
-      "set_device_endpoint",
-      {
-        transport: overUsb ? "usb" : "tcp",
-        address: overUsb ? null : endpoint.host.trim(),
-        port: endpoint.port,
-        adbSerial: overUsb ? endpoint.usbSerial : null,
-      },
-      connected ? "Connection details saved. They apply the next time this device connects." : "Connection details saved.",
-      "Unable to save the connection details."
-    );
-    if (saved) {
-      setEndpointDirty(false);
-    }
-  };
-
-  /** Makes this the active device, sends it a video session, and starts the stream. */
-  const handleStreamHere = async () => {
-    setBusy("stream");
-    try {
-      // The host works out the size: this device's stream size, else its saved display mode,
-      // else the size the device reports.
-      const started = await invoke<{ codecName: string; width: number; height: number }>("stream_to_device", {
-        deviceId: device.id,
-      });
-      host.refreshDevices();
-      toast(`Streaming to ${device.name} at ${started.width} × ${started.height}, ${started.codecName}.`, "success");
-    } catch (err) {
-      toast(describeError(err, `Unable to start the stream to ${device.name}.`), "error");
-      console.error(err);
-      host.refreshDevices();
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleStopStream = async () => {
-    setBusy("stream");
-    try {
-      await host.stopSession();
-      toast("Stream stopped. The device stays connected.", "success");
-    } catch (err) {
-      toast(describeError(err, "Unable to stop the stream."), "error");
-      console.error(err);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const own = overrideCount(device);
 
   return (
-    <li className={`device${connected ? " live" : ""}${leaving ? " leaving" : ""}`}>
+    <li ref={element} className={`device${connected ? " live" : ""}${leaving ? " leaving" : ""}${highlighted ? " fresh" : ""}`}>
       <div className="device-head">
         <div className="device-name">
-          {renaming ? (
-            <form className="rename" onSubmit={handleRename}>
-              <input
-                className="input"
-                aria-label={`New name for ${device.name}`}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                autoFocus
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setRenaming(false);
-                    setName(device.name);
-                  }
-                }}
-              />
-              <button className="button small" type="submit" disabled={busy === "rename"}>
-                Save
-              </button>
-              <button
-                className="button small quiet"
-                type="button"
-                onClick={() => {
-                  setRenaming(false);
-                  setName(device.name);
-                }}
-              >
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <>
-              <h3>{device.name}</h3>
-              <button
-                className="button small quiet"
-                type="button"
-                aria-label={`Rename ${device.name}`}
-                onClick={() => {
-                  setName(device.name);
-                  setRenaming(true);
-                }}
-              >
-                Rename
-              </button>
-            </>
-          )}
+          <h3>
+            <Link className="device-link" href={deviceHref(device.id)}>
+              {device.name}
+            </Link>
+          </h3>
           <span key={state.label} className="status changes">
-            <span className={`dot ${state.tone}`} aria-hidden="true" />
+            {state.tone === "busy" ? <Hourglass size={16} /> : <span className={`dot ${state.tone}`} aria-hidden="true" />}
             <span>{state.label}</span>
           </span>
           {connected && routeOf(device) === "usb" && <span className="tag on">USB</span>}
@@ -631,14 +253,7 @@ function DeviceCard({
           {reason && <p className={`note device-reason${device.state === "error" ? " error" : ""}`}>{reason}</p>}
           {!connected && !reason && cable?.message && <p className="note device-reason">{cable.message}</p>}
           {!connected && cable && <OpenAppButton usb={cable} />}
-          {device.namePendingPush && (
-            <p className="note device-reason">The new name has not reached the device yet.</p>
-          )}
-          {connected && device.reportsIdentity && !device.capabilities.setName && (
-            <p className="note device-reason">
-              Names set here stay on this PC. Update the device app to rename the device from here.
-            </p>
-          )}
+          {device.namePendingPush && <p className="note device-reason">The new name has not reached the device yet.</p>}
         </div>
         <div className="actions">
           {connected && !streamingHere && (
@@ -646,98 +261,40 @@ function DeviceCard({
               className="button small primary"
               type="button"
               disabled={busy !== null}
-              title={
-                streamingTo
-                  ? `The display streams to one device at a time. This moves it from ${streamingTo.name}.`
-                  : undefined
-              }
-              onClick={handleStreamHere}
+              title={streamingTo ? `The display streams to one device at a time. This moves it from ${streamingTo.name}.` : undefined}
+              onClick={actions.streamHere}
             >
-              {busy === "stream" && <Hourglass size={16} gold={false} />}{" "}
-              {busy === "stream" ? "Starting" : "Stream here"}
+              {busy === "stream" && <Hourglass size={16} gold={false} />} {busy === "stream" ? "Starting" : "Stream here"}
             </button>
           )}
           {streamingHere && (
-            <button className="button small" type="button" disabled={busy !== null} onClick={handleStopStream}>
+            <button className="button small" type="button" disabled={busy !== null} onClick={actions.stopStream}>
               Stop stream
             </button>
           )}
-          {connected && !device.isActive && (
-            <button
-              className="button small"
-              type="button"
-              disabled={busy !== null}
-              onClick={() =>
-                run("active", "set_active_device", {}, `${device.name} is now the active device.`, "Unable to make this the active device.")
-              }
-            >
-              Make active
-            </button>
-          )}
           {connected || trying ? (
-            <button
-              className="button small"
-              type="button"
-              disabled={busy === "connect"}
-              onClick={() =>
-                run("connect", "disconnect_device", {}, `Disconnected ${device.name}.`, "Unable to disconnect the device.")
-              }
-            >
+            <button className="button small" type="button" disabled={busy !== null} onClick={actions.disconnect}>
               {trying ? "Stop trying" : "Disconnect"}
             </button>
           ) : (
-            <button
-              className="button small primary"
-              type="button"
-              disabled={busy === "connect" || !canDial}
-              onClick={() =>
-                run("connect", "connect_device", {}, `Connected to ${device.name}.`, `Unable to connect to ${device.name}.`)
-              }
-            >
-              {busy === "connect" && <Hourglass size={16} gold={false} />}{" "}
-              {busy === "connect" ? "Connecting" : "Connect"}
-            </button>
+            <DisabledReason reason={canDial ? null : "No address or USB connection is saved."}>
+              <button className="button small primary" type="button" disabled={busy !== null || !canDial} onClick={actions.connect}>
+                {busy === "connect" && <Hourglass size={16} gold={false} />} {busy === "connect" ? "Connecting" : "Connect"}
+              </button>
+            </DisabledReason>
           )}
-          <button
-            className="button small quiet danger"
-            type="button"
-            disabled={busy !== null}
-            onClick={() => run("forget", "forget_device", {}, `Forgot ${device.name}.`, "Unable to forget the device.")}
-          >
-            Forget
-          </button>
+          <Link className="button small" href={deviceHref(device.id)} aria-label={`Settings for ${device.name}`}>
+            Settings
+          </Link>
         </div>
       </div>
 
       <dl className="device-facts">
-        <Metric
-          label="Connection"
-          hint={
-            device.usbForward
-              ? `127.0.0.1:${device.usbForward.localPort} forwarded to ${device.usbForward.serial} port ${device.usbForward.devicePort}`
-              : !canDial
-                ? "Add the address under Settings to connect"
-                : undefined
-          }
-        >
+        <Metric label="Connection" hint={!canDial ? "Add the address in this device's settings to connect" : undefined}>
           {endpointOf(device)}
         </Metric>
-        <Metric
-          label="Device"
-          hint={
-            device.reportsIdentity
-              ? `${device.appVersion ? `App ${device.appVersion}` : "App version not reported"}${
-                  device.reportedName && device.reportedName !== device.name ? `, calls itself ${device.reportedName}` : ""
-                }`
-              : connected
-                ? "Older app: reports no details"
-                : "Known once it connects"
-          }
-        >
+        <Metric label="Device" hint={device.screen ? `${device.screen.width} × ${device.screen.height}${device.refreshHz ? `, ${device.refreshHz} Hz` : ""}` : undefined}>
           {device.model ?? "—"}
-        </Metric>
-        <Metric label="Screen" hint={device.refreshHz ? `${device.refreshHz} Hz` : device.screen ? "Refresh rate not reported" : undefined}>
-          {device.screen ? `${device.screen.width} × ${device.screen.height}` : "—"}
         </Metric>
         <Metric label="Doing now">
           {connected ? (
@@ -764,276 +321,10 @@ function DeviceCard({
             {device.video.codec ? `, ${device.video.codec}` : ""}
           </Metric>
         )}
-        {device.stats && (
-          <Metric
-            label="Link"
-            hint={`${device.stats.keyEvents} key, ${device.stats.touchPackets} touch, ${device.stats.penPackets} pen packets`}
-          >
-            {device.stats.framesAcked} frames acked
-            {device.stats.reconnects > 0 ? `, ${device.stats.reconnects} reconnects` : ""}
-          </Metric>
-        )}
-        <Metric label="Last seen">{connected ? "Now" : device.lastSeen ?? "Never connected"}</Metric>
+        <Metric label="Settings" hint={connected ? undefined : `Last seen: ${device.lastSeen ?? "never connected"}`}>
+          {own === 0 ? "Follows the defaults" : `${own} of its own`}
+        </Metric>
       </dl>
-
-      <details className="disclosure">
-        <summary>Settings for {device.name}</summary>
-        <div className="disclosure-body">
-          <DeviceSpecifics device={device} stateLabel={state.label} />
-
-          <section className="settings-section">
-            <h4 className="subhead">Connection</h4>
-            <div className="form-grid">
-            <Field
-              label="Preferred route"
-              hint={
-                device.routes?.usb && device.routes?.wifi
-                  ? "Known by cable and by address. Automatic uses USB while the cable is attached and Wi-Fi when it is not."
-                  : device.routes?.usb
-                    ? "Known by cable only. Save an address below to add a Wi-Fi route."
-                    : "Known by address only. Plug the device in and connect once to add a USB route."
-              }
-            >
-              <Select
-                value={(device.preferredRoute ?? "auto") as string}
-                disabled={busy === "route"}
-                onChange={(next) =>
-                  run(
-                    "route",
-                    "set_device_usb_options",
-                    { preferredRoute: next },
-                    connected ? "Preferred route saved. It applies the next time this device connects." : "Preferred route saved.",
-                    "Unable to set the preferred route."
-                  )
-                }
-                options={[
-                  { value: "auto", label: "Automatic (USB when attached, else Wi-Fi)" },
-                  { value: "usb", label: "USB only" },
-                  { value: "wifi", label: "Wi-Fi only" },
-                ]}
-              />
-            </Field>
-
-            <Field
-              label="USB mode"
-              hint={
-                device.usbModeAvailable === false
-                  ? `${USB_MODE_SHORT[device.usbModeResolved ?? "accessory"]} is not available now. ${device.usbModeNote ?? ""}`
-                  : device.usbMode === "auto" || !device.usbMode
-                    ? `${usbModeText("auto", device.usbModeResolved)}. The best mode that is available is chosen when the device connects.`
-                    : device.usbModeNote ?? usbModes.find((mode) => mode.mode === device.usbMode)?.note
-              }
-            >
-              <Select
-                value={(device.usbModeSetting ?? "") as string}
-                disabled={busy === "usbmode"}
-                onChange={(next) =>
-                  run("usbmode", "set_device_usb_options", { usbMode: next || "default" }, "USB mode saved.", "Unable to set the USB mode.")
-                }
-                options={[
-                  {
-                    value: "",
-                    label: `Host default (${hostDefaultMode === "auto" ? usbModeText("auto", device.usbModeResolved) : USB_MODE_SHORT[hostDefaultMode]})`,
-                  },
-                  { value: "auto", label: device.usbModeSetting === "auto" ? usbModeText("auto", device.usbModeResolved) : "Automatic" },
-                  ...usbModeOptions(usbModes),
-                ]}
-              />
-            </Field>
-
-            <FieldGroup label="Connecting" hint="Connects when the host starts or the device is plugged in, and reconnects when the link drops.">
-              <Check
-                label="Connect automatically"
-                checked={device.autoConnect}
-                disabled={busy === "auto"}
-                onChange={(checked) =>
-                  run(
-                    "auto",
-                    "set_device_auto_connect",
-                    { autoConnect: checked },
-                    checked ? "This device now connects automatically." : "Automatic connection is off.",
-                    "Unable to change automatic connection."
-                  )
-                }
-              />
-            </FieldGroup>
-
-            </div>
-          <form className="stack" onSubmit={handleEndpointSave}>
-            <h5 className="subhead">Address and port</h5>
-            <div className="form-grid">
-              <ConnectionFields
-                part="endpoint"
-                usbPort
-                value={endpoint}
-                usbDevices={usb.usbDevices}
-                onChange={(next) => {
-                  setEndpoint(next);
-                  setEndpointDirty(true);
-                }}
-                onTransportChange={(transport) => {
-                  if (transport === "usb") {
-                    usb.refreshUsbDevices();
-                  }
-                }}
-              />
-            </div>
-            {usb.usbError && <p className="note error">{usb.usbError}</p>}
-            <div className="actions">
-              <button className="button small" type="submit" disabled={!endpointDirty || busy === "endpoint"}>
-                Save connection
-              </button>
-              {endpoint.transport === "usb" && (
-                <button className="button small quiet" type="button" disabled={usb.usbLoading} onClick={usb.refreshUsbDevices}>
-                  Refresh USB devices
-                </button>
-              )}
-            </div>
-          </form>
-          </section>
-
-          <section className="settings-section">
-            <h4 className="subhead">Display and virtual display</h4>
-            <DisplaySection
-              device={device}
-              displays={displays}
-              busy={busy === "display"}
-              save={(displayId, mode, done) =>
-                run("display", "set_device_display", { displayId, mode }, done, "Unable to save the display for this device.")
-              }
-            />
-            {device.displayCaps ? (
-              <DisplayCapsDetails caps={device.displayCaps} />
-            ) : (
-              <p className="note">
-                This device has not reported its display modes and decoder limits. App versions that support it send
-                them when the device connects.
-              </p>
-            )}
-          </section>
-
-          <section className="settings-section">
-            <h4 className="subhead">Stream</h4>
-          <StreamSettings
-            device={device}
-            defaults={status.settings}
-            busy={busy === "stream-settings"}
-            save={(next, done) =>
-              run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
-            }
-          />
-            <FrameRateSetting
-              device={device}
-              defaultHz={status.settings.refreshCapHz}
-              busy={busy === "stream-settings"}
-              save={(next, done) =>
-                run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
-              }
-            />
-            <StreamSizeSettings
-              device={device}
-              busy={busy === "stream-settings"}
-              save={(next, done) =>
-                run("stream-settings", "set_device_stream_overrides", { overrides: next }, done, "Unable to save the stream settings.")
-              }
-            />
-          </section>
-
-          <section className="settings-section">
-            <h4 className="subhead">Remote input (keyboard, touch, mouse)</h4>
-            <InputSettingsEditor
-              part="input"
-              values={inputSettings}
-              defaults={inputDefaults}
-              overrides={device.inputOverrides ?? {}}
-              busy={busy === "permissions"}
-              onChange={saveInput}
-            />
-            <p className="note">
-              Injected from this device now: {effective.length > 0 ? effective.join(", ") : "nothing"}. The defaults for
-              all devices are on the <Link href="/input">Input</Link> view.
-            </p>
-          </section>
-
-          <section className="settings-section">
-            <h4 className="subhead">Pen</h4>
-            <InputSettingsEditor
-              part="pen"
-              values={inputSettings}
-              defaults={inputDefaults}
-              overrides={device.inputOverrides ?? {}}
-              busy={busy === "permissions"}
-              onChange={saveInput}
-            />
-            {connected && (
-              <p className="note">The pen of this device is {device.penInRange ? "in range" : "not in range"}.</p>
-            )}
-          </section>
-
-          <section className="settings-section">
-            <h4 className="subhead">Sync</h4>
-            <div className="form-grid">
-            <FieldGroup
-              label="Settings sync"
-              hint={
-                !device.reportsIdentity
-                  ? "Whether this device can sync is known once it connects with an up-to-date app."
-                  : !syncSupported
-                    ? "Update the device app to sync profiles from here."
-                    : `${PROFILE_STATUS[device.profile.status] ?? device.profile.status}${
-                        device.profile.error ? `: ${device.profile.error}` : ""
-                      }.`
-              }
-            >
-              <Check
-                label="Sync settings with this device"
-                checked={device.syncEnabled}
-                disabled={!syncSupported || busy === "sync"}
-                onChange={(checked) =>
-                  run(
-                    "sync",
-                    "set_device_sync_enabled",
-                    { enabled: checked },
-                    checked ? "Profile sync is on for this device." : "Profile sync is off for this device.",
-                    "Unable to change profile sync."
-                  )
-                }
-              />
-              <button
-                className="button small"
-                type="button"
-                disabled={!syncSupported || !connected || !device.syncEnabled || busy === "sync"}
-                title={
-                  !syncSupported
-                    ? "This device's app does not support profile sync."
-                    : !connected
-                      ? "Connect the device to sync."
-                      : !device.syncEnabled
-                        ? "Turn sync on first."
-                        : undefined
-                }
-                onClick={() => run("sync", "sync_profile_now", {}, "Profile sync started.", "Unable to sync the profile.")}
-              >
-                Sync now
-              </button>
-            </FieldGroup>
-            </div>
-            <SyncModeSetting
-              device={device}
-              busy={busy === "sync"}
-              onChange={(mode) =>
-                run(
-                  "sync",
-                  "set_device_sync_mode",
-                  { mode },
-                  mode === "shared" ? "This device shares its settings with the other devices." : "This device's settings are kept separate.",
-                  "Unable to change how this device's settings are synced."
-                )
-              }
-            />
-          </section>
-        </div>
-      </details>
     </li>
   );
 }
@@ -1054,6 +345,19 @@ const initialForm: NewDeviceForm = {
   inputPermissions: { enableInput: true, touch: true, pen: true, keyboard: true },
 };
 
+type DevicesTab = "saved" | "available";
+const TAB_KEY = "uberdisplay.devices.tab";
+
+/** The tab chosen earlier in this session, if any. */
+const rememberedTab = (): DevicesTab | null => {
+  try {
+    const value = window.sessionStorage.getItem(TAB_KEY);
+    return value === "saved" || value === "available" ? value : null;
+  } catch (_error) {
+    return null;
+  }
+};
+
 export default function DevicesPage() {
   const host = useHost();
   const { backend, status, devices, setDevices, connectedDevices, activeDevice, lifecycle, inputStatus } = host;
@@ -1064,10 +368,8 @@ export default function DevicesPage() {
   const networkOffered = offeredNetworkDevices(networkStatus);
   // A device that is on USB and on the network is one entry: its network row carries both routes.
   const mergedSerials = new Set(networkOffered.map((device) => device.usbSerial).filter(Boolean));
-  const availableRows = useLingering(
-    availableDevices.filter((device) => !device.usb || !mergedSerials.has(device.usb.serial)),
-    (device) => device.id
-  );
+  const usbOffered = availableDevices.filter((device) => !device.usb || !mergedSerials.has(device.usb.serial));
+  const availableRows = useLingering(usbOffered, (device) => device.id);
   const networkRows = useLingering(networkOffered, (device) => device.id);
   const [pairedIds, setPairedIds] = useState<string[]>([]);
   useEffect(() => {
@@ -1081,9 +383,82 @@ export default function DevicesPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<NewDeviceForm>(initialForm);
   const [busy, setBusy] = useState(false);
-  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // "loading" until the first read of the list answers; "failed" when it did not.
+  const [firstRead, setFirstRead] = useState<"loading" | "done" | "failed">("loading");
+  const [working, setWorking] = useState<string | null>(null);
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
+  const loaded = firstRead === "done";
+
+  // ---- Tabs ----
+  // Until a tab is chosen (now or earlier in this session) the view opens on Saved when there
+  // is a saved device and on Available when there is none.
+  const [chosenTab, setChosenTab] = useState<DevicesTab | null>(null);
+  useEffect(() => {
+    setChosenTab(rememberedTab());
+  }, []);
+  const tab: DevicesTab = chosenTab ?? (devices.length > 0 || !loaded ? "saved" : "available");
+  const chooseTab = useCallback((next: DevicesTab) => {
+    setChosenTab(next);
+    try {
+      window.sessionStorage.setItem(TAB_KEY, next);
+    } catch (_error) {
+      // The choice then lasts until the view is left.
+    }
+  }, []);
+
+  // A saved device that appears after the first read was just added: show it. The last one
+  // being removed leaves nothing to show on Saved, so the view moves to Available.
+  const [freshId, setFreshId] = useState<string | null>(null);
+  const knownSaved = useRef<Set<string> | null>(null);
+  const savedIds = devices.map((device) => device.id).join("|");
+  useEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    const now = new Set(devices.map((device) => device.id));
+    const before = knownSaved.current;
+    knownSaved.current = now;
+    if (!before) {
+      return;
+    }
+    const added = devices.find((device) => !before.has(device.id));
+    if (added) {
+      chooseTab("saved");
+      setFreshId(added.id);
+    } else if (now.size === 0 && before.size > 0) {
+      chooseTab("available");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedIds, loaded]);
+  useEffect(() => {
+    if (!freshId) {
+      return;
+    }
+    const timer = setTimeout(() => setFreshId(null), 2600);
+    return () => clearTimeout(timer);
+  }, [freshId]);
+
+  // The dot on Available: a device that was detected while the other tab was showing.
+  const offeredIds = [...usbOffered.map((device) => device.id), ...networkOffered.map((device) => device.id)];
+  const offeredKey = offeredIds.join("|");
+  const seenOffered = useRef<Set<string> | null>(null);
+  const [unseen, setUnseen] = useState(false);
+  useEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    if (tab === "available" || seenOffered.current === null) {
+      // Everything listed while Available is showing (or at the first read) counts as seen.
+      seenOffered.current = new Set(offeredIds);
+      setUnseen(false);
+      return;
+    }
+    const seen = seenOffered.current;
+    setUnseen(offeredIds.some((id) => !seen.has(id)));
+    // Ids that are gone are forgotten, so a device that comes back counts as new again.
+    seenOffered.current = new Set(Array.from(seen).filter((id) => offeredIds.includes(id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeredKey, tab, loaded]);
 
   // The stored profile changes when a device syncs; the sync states arrive with the list.
   const syncSignature = devices.map((device) => `${device.id}:${device.profile.status}:${device.profile.hostTimestampMs}`).join("|");
@@ -1097,27 +472,22 @@ export default function DevicesPage() {
     };
   }, [syncSignature]);
 
-  const loadDisplays = useCallback(async () => {
-    try {
-      setDisplays((await invoke<DisplayInfo[]>("list_displays")) ?? []);
-    } catch (_error) {
-      setDisplays([]);
-    }
-  }, []);
-
   const { refreshDevices } = host;
+  const readList = useCallback(async () => {
+    setFirstRead((current) => (current === "done" ? current : "loading"));
+    const list = await refreshDevices();
+    setFirstRead((current) => (list ? "done" : current === "done" ? current : "failed"));
+    return list;
+  }, [refreshDevices]);
   useEffect(() => {
-    let cancelled = false;
-    loadDisplays();
-    refreshDevices().finally(() => {
-      if (!cancelled) {
-        setLoaded(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadDisplays, refreshDevices]);
+    void readList();
+  }, [readList]);
+  // The shared timer keeps reading; when it gets through, a failed first read is over.
+  useEffect(() => {
+    if (firstRead === "failed" && !host.stale.has("devices") && backend === "online") {
+      setFirstRead("done");
+    }
+  }, [firstRead, host.stale, backend]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -1131,26 +501,50 @@ export default function DevicesPage() {
     }
   }, [adding]);
 
-  const handleRefresh = async () => {
-    const list = await host.refreshDevices();
-    loadDisplays();
-    if (list) {
-      toast("Device list refreshed.", "success");
-    } else {
-      toast("Unable to refresh devices.", "error");
+  /** One page action at a time: a second click while one runs does nothing. */
+  const once = async (name: string, action: () => Promise<void>) => {
+    if (working) {
+      return;
+    }
+    setWorking(name);
+    try {
+      await action();
+    } finally {
+      setWorking(null);
     }
   };
 
-  const handleConnectAll = async () => {
-    try {
-      const list = await invoke<DeviceView[]>("connect_all_devices");
-      setDevices(list ?? []);
-      toast("Connecting every saved device.", "info");
-    } catch (err) {
-      toast(describeError(err, "Unable to connect the devices."), "error");
-      console.error(err);
-    }
-  };
+  const handleRefresh = () =>
+    once("refresh", async () => {
+      const list = await readList();
+      host.refreshAvailable();
+      if (list) {
+        toast("Device list refreshed.", "success");
+      } else {
+        toast("Unable to refresh devices. The list shown is the last one that was read.", "error");
+      }
+    });
+
+  const handleConnectAll = () =>
+    once("connect-all", async () => {
+      try {
+        const list = await invoke<DeviceView[]>("connect_all_devices");
+        setDevices(list ?? []);
+        toast("Connecting every saved device.", "info");
+      } catch (err) {
+        toast(describeError(err, "Unable to connect the devices."), "error");
+      }
+    });
+
+  const lookAgain = () =>
+    once("look", async () => {
+      try {
+        await invoke("refresh_usb_devices");
+      } catch (_error) {
+        // The plain refresh below still runs.
+      }
+      await Promise.all([host.refreshAvailable(), host.refreshDevices()]);
+    });
 
   const closeDialog = () => {
     setAdding(false);
@@ -1162,6 +556,9 @@ export default function DevicesPage() {
     const andConnect = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-intent") === "connect";
     const overUsb = form.params.transport === "usb";
     const known = new Set(devices.map((device) => device.id));
+    if (busy) {
+      return;
+    }
     setBusy(true);
     try {
       const list = await invoke<DeviceView[]>("add_device", {
@@ -1187,6 +584,10 @@ export default function DevicesPage() {
         );
       toast(saved ? `Saved ${saved.name}.` : "Device saved.", "success");
       closeDialog();
+      if (saved) {
+        chooseTab("saved");
+        setFreshId(saved.id);
+      }
       if (andConnect && saved) {
         try {
           const connected = await invoke<DeviceView[]>("connect_device", { deviceId: saved.id });
@@ -1199,7 +600,6 @@ export default function DevicesPage() {
       }
     } catch (err) {
       toast(describeError(err, "Unable to save the device."), "error");
-      console.error(err);
     } finally {
       setBusy(false);
     }
@@ -1211,6 +611,10 @@ export default function DevicesPage() {
   const offlineCount = devices.filter((device) => device.state === "offline" || device.state === "error").length;
   const hostInputOff = inputStatus ? !inputStatus.settings.enableInput : false;
 
+  const availableCount = usbOffered.length + networkOffered.length;
+  const listStale = host.stale.has("devices") && firstRead === "done";
+  const availableStale = host.stale.has("available");
+
   return (
     <>
       <PageHeader
@@ -1218,12 +622,14 @@ export default function DevicesPage() {
         title="Devices"
         lede="Every device this host knows, how it is reached, and what it is doing right now."
       >
-        <button className="button quiet" type="button" onClick={handleRefresh}>
-          Refresh
+        <button className="button quiet" type="button" disabled={working !== null} onClick={handleRefresh}>
+          {working === "refresh" && <Hourglass size={16} gold={false} />} Refresh
         </button>
-        <button className="button" type="button" disabled={offlineCount === 0} onClick={handleConnectAll}>
-          Connect all
-        </button>
+        <DisabledReason reason={devices.length === 0 ? "No saved devices." : offlineCount === 0 ? "Every saved device is connected or connecting." : null}>
+          <button className="button" type="button" disabled={offlineCount === 0 || working !== null} onClick={handleConnectAll}>
+            Connect all
+          </button>
+        </DisabledReason>
         <button className="button" type="button" onClick={openPairDialog}>
           Pair a device
         </button>
@@ -1256,124 +662,174 @@ export default function DevicesPage() {
         </div>
       )}
 
-      <Card
-        title="Available devices"
-        subtitle={
-          backend !== "online"
-            ? undefined
-            : availableRows.length + networkRows.length > 0
-              ? `${availableRows.length + networkRows.length} detected and not added yet`
-              : "Detected devices that are not added yet appear here by themselves"
-        }
-        actions={
-          <button
-            className="button small quiet"
-            type="button"
-            onClick={async () => {
-              try {
-                await invoke("refresh_usb_devices");
-              } catch (_error) {
-                // The plain refresh below still runs.
-              }
-              host.refreshAvailable();
-              host.refreshDevices();
-            }}
-          >
-            Look again
-          </button>
-        }
+      <Tabs<DevicesTab>
+        label="Devices"
+        value={tab}
+        onChange={chooseTab}
+        tabs={[
+          { value: "saved", label: "Saved devices", count: devices.length },
+          {
+            value: "available",
+            label: "Available devices",
+            count: availableCount,
+            dot: unseen && tab !== "available",
+            dotLabel: "A new device was detected",
+          },
+        ]}
       >
-        {usbStatus && (usbStatus.adb.state === "missing" || usbStatus.adb.state === "error") && (
-          <p className="note error" role="status">
-            {usbStatus.adb.state === "missing" ? "USB detection is off: " : "USB detection is failing: "}
-            {usbStatus.adb.message}
-          </p>
-        )}
+        {tab === "saved" ? (
+          <section className="card" aria-busy={firstRead === "loading" || undefined}>
+            <div className="card-header">
+              <div>
+                <h2>
+                  Saved devices {listStale && <StaleMark />}
+                </h2>
+                {backend === "online" && loaded && (
+                  <p>
+                    {devices.length} saved, {connectedDevices.length} connected
+                  </p>
+                )}
+              </div>
+            </div>
 
-        {availableRows.length + networkRows.length > 0 ? (
-          <ul className="device-list">
-            {availableRows.map(({ item, leaving }) =>
-              item.usb ? <AvailableCard key={item.id} device={item} usbStatus={usbStatus} leaving={leaving} /> : null
-            )}
-            {networkRows.map(({ item, leaving }) => (
-              <NetworkDeviceCard key={item.id} device={item} leaving={leaving} />
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            title={usbStatus?.adb.state === "starting" ? "Looking for devices on USB" : "Nothing new detected"}
-            actions={
-              <>
-                <button className="button" type="button" onClick={openPairDialog}>
-                  Pair a device
-                </button>
-                <button className="button" type="button" onClick={() => setAdding(true)}>
-                  Add by address
-                </button>
-              </>
-            }
-          >
-            Plug a device in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here within a
-            few seconds, with Add and Add and connect. To find devices on the network, turn discovery on at both ends:
-            &quot;Find devices on the network automatically&quot; in Settings here and &quot;Announce this device on the
-            network&quot; on the device. Or pair a device by QR code. Devices already added are listed under Saved
-            devices, not here.
-          </EmptyState>
-        )}
+            {firstRead === "loading" && <Loading>Reading the device list</Loading>}
 
-        <p className="note">
-          {usbStatus
-            ? usbStatus.adb.state === "ok"
-              ? `USB: watching for devices (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
-              : ""
-            : "USB detection needs the host backend. "}
-          {available?.network.message ?? "Network discovery needs the host backend."}
-        </p>
-      </Card>
-
-      <Card
-        title="Saved devices"
-        subtitle={
-          backend === "online" ? `${devices.length} saved, ${connectedDevices.length} connected` : undefined
-        }
-        busy={!loaded}
-      >
-        {!loaded && <Loading>Reading the device list</Loading>}
-
-        {loaded && devices.length === 0 && (
-          <EmptyState
-            title="No devices yet"
-            actions={
-              <>
-                <button className="button primary" type="button" onClick={() => setAdding(true)}>
-                  Add device
-                </button>
-                <Link className="button quiet" href="/session">
-                  Connect once from Session
-                </Link>
-              </>
-            }
-          >
-            Open UberDisplay on the device, then plug it in and add it from Available devices above, or add it here
-            with the address it shows. Saved devices keep their own name, input permissions and display.
-          </EmptyState>
-        )}
-
-        {savedRows.length > 0 && (
-          <ul className="device-list">
-            {savedRows.map(({ item, leaving }) => (
-              <DeviceCard
-                key={item.id}
-                device={item}
-                displays={displays}
-                streamingTo={streamingTo}
-                leaving={leaving}
-                paired={!!item.deviceUid && pairedIds.includes(item.deviceUid.toLowerCase())}
+            {firstRead === "failed" && (
+              <InlineError
+                what="The device list could not be read."
+                error={host.backendError ?? "The host did not answer."}
+                onRetry={() => void readList()}
               />
-            ))}
-          </ul>
+            )}
+
+            {listStale && (
+              <InlineError
+                severity="warning"
+                what="The device list could not be refreshed."
+                error={host.backendError ?? "The host did not answer the last read."}
+                stale
+                onRetry={() => void readList()}
+              />
+            )}
+
+            {loaded && devices.length === 0 && (
+              <EmptyState
+                title="No devices yet"
+                actions={
+                  <>
+                    <button className="button primary" type="button" onClick={() => chooseTab("available")}>
+                      Show available devices
+                    </button>
+                    <button className="button" type="button" onClick={() => setAdding(true)}>
+                      Add by address
+                    </button>
+                    <Link className="button quiet" href="/session">
+                      Connect once from Session
+                    </Link>
+                  </>
+                }
+              >
+                Open UberDisplay on the device, then plug it in and add it from Available devices, or add it here with
+                the address it shows. Saved devices keep their own name, input permissions and display.
+              </EmptyState>
+            )}
+
+            {savedRows.length > 0 && (
+              <ul className="device-list">
+                {savedRows.map(({ item, leaving }) => (
+                  <DeviceCard
+                    key={item.id}
+                    device={item}
+                    streamingTo={streamingTo}
+                    leaving={leaving}
+                    highlighted={item.id === freshId}
+                    paired={!!item.deviceUid && pairedIds.includes(item.deviceUid.toLowerCase())}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2>
+                  Available devices {availableStale && <StaleMark />}
+                </h2>
+                {backend === "online" && (
+                  <p>
+                    {availableCount > 0
+                      ? `${availableCount} detected and not added yet`
+                      : "Detected devices that are not added yet appear here by themselves"}
+                  </p>
+                )}
+              </div>
+              <div className="actions">
+                <button className="button small quiet" type="button" disabled={working !== null} onClick={lookAgain}>
+                  {working === "look" && <Hourglass size={16} gold={false} />} Look again
+                </button>
+              </div>
+            </div>
+
+            {availableStale && (
+              <InlineError
+                severity="warning"
+                what="What is detected could not be refreshed."
+                error={host.backendError ?? "The host did not answer the last read."}
+                stale={available !== null}
+                onRetry={() => void lookAgain()}
+              />
+            )}
+
+            {usbStatus && (usbStatus.adb.state === "missing" || usbStatus.adb.state === "error") && (
+              <p className="note error" role="status">
+                {usbStatus.adb.state === "missing" ? "USB detection through adb is off: " : "USB detection through adb is failing: "}
+                {usbStatus.adb.message} Devices on the network are still listed.
+              </p>
+            )}
+
+            {availableRows.length + networkRows.length > 0 ? (
+              <ul className="device-list">
+                {availableRows.map(({ item, leaving }) =>
+                  item.usb ? <AvailableCard key={item.id} device={item} usbStatus={usbStatus} leaving={leaving} /> : null
+                )}
+                {networkRows.map(({ item, leaving }) => (
+                  <NetworkDeviceCard key={item.id} device={item} leaving={leaving} />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                title={usbStatus?.adb.state === "starting" ? "Looking for devices on USB" : "Nothing new detected"}
+                actions={
+                  <>
+                    <button className="button" type="button" onClick={openPairDialog}>
+                      Pair a device
+                    </button>
+                    <button className="button" type="button" onClick={() => setAdding(true)}>
+                      Add by address
+                    </button>
+                  </>
+                }
+              >
+                Plug a device in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here
+                within a few seconds, with Add and Add and connect. To find devices on the network, turn discovery on at
+                both ends: &quot;Find devices on the network automatically&quot; in Settings here and &quot;Announce this
+                device on the network&quot; on the device. Or pair a device by QR code. Devices already added are on the
+                Saved devices tab, not here.
+              </EmptyState>
+            )}
+
+            <p className="note">
+              {usbStatus
+                ? usbStatus.adb.state === "ok"
+                  ? `USB: watching for devices (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
+                  : ""
+                : "USB detection needs the host backend. "}
+              {available?.network.message ?? "Network discovery needs the host backend."}
+            </p>
+          </section>
         )}
-      </Card>
+      </Tabs>
 
       <Card title="Host" subtitle="What this PC has ready for a device">
         <div className="status-row">

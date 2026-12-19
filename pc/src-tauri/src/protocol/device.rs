@@ -35,8 +35,12 @@ pub const DEVICE_FLAG_HOST_INFO: u32 = 1 << 2;
 /// picture as it shows it, not to its whole screen. The host must not compensate for the
 /// device's bars itself.
 pub const DEVICE_FLAG_PICTURE_RECT: u32 = 1 << 3;
+/// Host flag: the host takes `HostAction` (type 28) and answers with `HostActionResult`
+/// (type 29): buttons the owner defined on the PC. A device sends `HostAction` only to a host
+/// that set this flag.
+pub const CAP_FLAG_HOST_ACTIONS: u32 = 1 << 4;
 pub const HOST_CAP_FLAGS: u32 =
-    CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS | CAP_FLAG_MOUSE_EVENT;
+    CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS | CAP_FLAG_MOUSE_EVENT | CAP_FLAG_HOST_ACTIONS;
 
 pub const TYPE_HOST_INFO: u8 = 26;
 pub const HOST_INFO_VERSION: u8 = 1;

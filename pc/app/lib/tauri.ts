@@ -17,20 +17,159 @@ export type IpcErrorCode =
   | "unknown"
   | (string & {});
 
+/** Where a failure came from on the host (`ErrorTrace` in pc/src-tauri/src/errors.rs). */
+export type HostTrace = {
+  /** The failure and each cause behind it, outermost first. */
+  chain: string[];
+  /** The host's own call stack frames. */
+  frames: string[];
+  thread: string;
+};
+
 export class IpcError extends Error {
   code: IpcErrorCode;
   hint?: string;
   detail?: string;
   command?: string;
+  /** The arguments of the command, with secrets and private values taken out. */
+  args?: string;
+  /** When it failed (ISO time). */
+  at: string;
+  /** The device the command was about, when it named one. */
+  deviceId?: string;
+  /** The interface's call stack at the place that made the call. */
+  callStack?: string;
+  /** The host's cause chain and call stack. */
+  trace?: HostTrace;
 
-  constructor(code: IpcErrorCode, message: string, options: { hint?: string; detail?: string; command?: string } = {}) {
+  constructor(
+    code: IpcErrorCode,
+    message: string,
+    options: { hint?: string; detail?: string; command?: string; trace?: HostTrace } = {}
+  ) {
     super(message);
     this.name = "IpcError";
     this.code = code;
     this.hint = options.hint;
     this.detail = options.detail;
     this.command = options.command;
+    this.trace = options.trace;
+    this.at = new Date().toISOString();
   }
+}
+
+/** Argument names whose values are never shown or copied. */
+const SECRET_NAME = /pass|secret|token|key|pin|code|credential|auth/i;
+/** Argument names whose values identify a person, a device or a place on the network. */
+const PRIVATE_NAME = /serial|address|host|ip$|^ip|name|label|path|folder|ssid/i;
+
+/**
+ * Takes private-looking shapes out of text, the way the diagnostics report does
+ * (`redact_shapes` in pc/src-tauri/src/redact.rs): IPv4 addresses other than loopback,
+ * 32-digit hexadecimal ids, and the name in a user folder path.
+ */
+export function redactShapes(text: string): string {
+  return text
+    .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"']+/gi, "$1<user>")
+    .replace(/(\/(?:home|Users)\/)[^\/\s"']+/g, "$1<user>")
+    .replace(/(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w.]*\d)/g, (found) =>
+      found.startsWith("127.") || found === "0.0.0.0" ? found : "<address>"
+    )
+    .replace(/(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-zA-Z])/g, "<id>");
+}
+
+/** A command's arguments as text for a report: secrets and private values replaced. */
+export function redactArgs(args: Record<string, unknown> | undefined): string {
+  if (!args || Object.keys(args).length === 0) {
+    return "none";
+  }
+  const clean = (name: string, value: unknown, depth: number): unknown => {
+    if (value === null || value === undefined || typeof value === "boolean" || typeof value === "number") {
+      return value;
+    }
+    if (SECRET_NAME.test(name)) {
+      return "<redacted>";
+    }
+    if (typeof value === "string") {
+      if (PRIVATE_NAME.test(name) || /id$/i.test(name)) {
+        return value === "" ? "" : `<${name}>`;
+      }
+      return redactShapes(value.length > 200 ? `${value.slice(0, 200)}...` : value);
+    }
+    if (Array.isArray(value)) {
+      return depth > 3 ? "[...]" : value.slice(0, 20).map((item) => clean(name, item, depth + 1));
+    }
+    if (typeof value === "object") {
+      if (depth > 3) {
+        return "{...}";
+      }
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, inner]) => [key, clean(key, inner, depth + 1)]));
+    }
+    return String(value);
+  };
+  try {
+    return JSON.stringify(Object.fromEntries(Object.entries(args).map(([key, value]) => [key, clean(key, value, 0)])));
+  } catch (_error) {
+    return "not shown";
+  }
+}
+
+/** The interface's own frames of a call stack, without the wrapper's. */
+function callerFrames(stack: string | undefined): string | undefined {
+  if (!stack) {
+    return undefined;
+  }
+  const lines = stack
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("at ") || line.includes("@"))
+    .filter((line) => !/lib[\\/]tauri\.ts|node_modules|webpack-internal:\/\/\/\(app-pages-browser\)\/\.\/node_modules/.test(line));
+  return lines.length > 0 ? lines.slice(0, 16).join("\n") : undefined;
+}
+
+/**
+ * Everything known about a failure as text, for "Copy details" and the event log: what was
+ * attempted, code, message, hint, the command and its arguments (redacted), time, device,
+ * the host's causes and stack, and the interface's stack. Private-looking shapes are taken
+ * out of the whole text.
+ */
+export function failureDetails(err: unknown, what?: string, componentStack?: string | null): string {
+  const error = toIpcError(err);
+  const lines: string[] = [];
+  if (what) {
+    lines.push(`Attempted: ${what}`);
+  }
+  lines.push(`Code: ${error.code}`);
+  lines.push(`Message: ${error.message}`);
+  if (error.hint) lines.push(`What to do: ${error.hint}`);
+  if (error.detail) lines.push(`Detail: ${error.detail}`);
+  if (error.command) lines.push(`Command: ${error.command}`);
+  if (error.args) lines.push(`Arguments: ${error.args}`);
+  lines.push(`Time: ${error.at}`);
+  if (error.deviceId) lines.push("Device: <deviceId>");
+  if (error.trace) {
+    error.trace.chain.slice(1).forEach((cause, index) => lines.push(`Caused by (${index + 1}): ${cause}`));
+    lines.push(`Host thread: ${error.trace.thread}`);
+    if (error.trace.frames.length > 0) {
+      lines.push("Host stack:");
+      error.trace.frames.forEach((frame) => lines.push(`  at ${frame}`));
+    }
+  }
+  const stack = error.callStack ?? callerFrames(error.stack);
+  if (stack) {
+    lines.push("Interface stack:");
+    stack.split("\n").forEach((frame) => lines.push(`  ${frame}`));
+  }
+  if (componentStack) {
+    lines.push("Component stack:");
+    componentStack
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 20)
+      .forEach((frame) => lines.push(`  ${frame}`));
+  }
+  return redactShapes(lines.join("\n"));
 }
 
 /** Text fragments (lower case, all must be present), the code and what to do about it. */
@@ -72,11 +211,20 @@ export function toIpcError(err: unknown, command?: string): IpcError {
   }
   // A structured error from the host: { code, message, hint?, detail? }.
   if (err && typeof err === "object" && "code" in err && "message" in err) {
-    const structured = err as { code: unknown; message: unknown; hint?: unknown; detail?: unknown };
+    const structured = err as { code: unknown; message: unknown; hint?: unknown; detail?: unknown; trace?: unknown };
+    const trace = structured.trace as Partial<HostTrace> | null | undefined;
     return new IpcError(String(structured.code), String(structured.message), {
       hint: typeof structured.hint === "string" ? structured.hint : undefined,
       detail: typeof structured.detail === "string" ? structured.detail : undefined,
       command,
+      trace:
+        trace && typeof trace === "object"
+          ? {
+              chain: Array.isArray(trace.chain) ? trace.chain.map(String) : [],
+              frames: Array.isArray(trace.frames) ? trace.frames.map(String) : [],
+              thread: typeof trace.thread === "string" ? trace.thread : "",
+            }
+          : undefined,
     });
   }
   const text = typeof err === "string" ? err.trim() : err instanceof Error ? err.message : "";
@@ -103,6 +251,12 @@ const SLOW_COMMANDS: Record<string, number> = {
   export_logs: 60_000,
   launch_device_app: 30_000,
   add_usb_device: 45_000,
+  // These wait for the Windows permission prompt, which the owner may take a while to answer.
+  install_vdd_service: 180_000,
+  start_vdd_service: 180_000,
+  stop_vdd_service: 180_000,
+  virtual_driver_action: 180_000,
+  restart_as_administrator: 180_000,
 };
 
 /** Commands whose failures are not worth a log line each: they run on a timer. */
@@ -115,6 +269,8 @@ const QUIET_COMMANDS = new Set([
   "input_status",
   "device_pointer_mapping",
   "display_thumbnail",
+  "driver_readiness",
+  "elevation_status",
   "list_events",
 ]);
 
@@ -132,20 +288,27 @@ function logFailure(error: IpcError) {
     return;
   }
   lastLogged.set(key, now);
-  void reportEvent("warning", `command.failed.${error.code}`, `${command} failed: ${error.message}`);
+  // The whole failure, redacted, so the saved report has the causes and both stacks.
+  void reportEvent("warning", `command.failed.${error.code}`, `${command} failed: ${error.message}\n${failureDetails(error)}`, undefined, 6000);
 }
 
 /**
  * Writes a line to the diagnostics event log (the host prefixes the code with `ui.`).
  * Never throws: logging a failure must not cause another one.
  */
-export async function reportEvent(severity: "info" | "warning" | "error", code: string, message: string, deviceId?: string): Promise<void> {
+export async function reportEvent(
+  severity: "info" | "warning" | "error",
+  code: string,
+  message: string,
+  deviceId?: string,
+  limit = 600
+): Promise<void> {
   if (!isTauri()) {
     return;
   }
   try {
     const api = await import("@tauri-apps/api/tauri");
-    await api.invoke("record_event", { severity, code, message: message.slice(0, 600), deviceId: deviceId ?? null });
+    await api.invoke("record_event", { severity, code, message: message.slice(0, limit), deviceId: deviceId ?? null });
   } catch (_error) {
     // The host is not answering; there is nowhere to write this.
   }
@@ -157,8 +320,19 @@ export type InvokeOptions = {
 };
 
 export async function invoke<T = void>(command: string, args?: Record<string, unknown>, options: InvokeOptions = {}): Promise<T> {
+  // Made here, before anything is awaited, so the stack points at the caller.
+  const origin = new Error(command);
+  const describe = (error: IpcError): IpcError => {
+    error.args = redactArgs(args);
+    error.callStack = callerFrames(origin.stack);
+    const device = args?.deviceId;
+    if (typeof device === "string" && device) {
+      error.deviceId = device;
+    }
+    return error;
+  };
   if (!isTauri()) {
-    throw new IpcError("ipc.unavailable", "The host backend is not available in this window.", { command });
+    throw describe(new IpcError("ipc.unavailable", "The host backend is not available in this window.", { command }));
   }
   const api = await import("@tauri-apps/api/tauri");
   const timeoutMs = options.timeoutMs ?? SLOW_COMMANDS[command] ?? DEFAULT_TIMEOUT_MS;
@@ -178,7 +352,7 @@ export async function invoke<T = void>(command: string, args?: Record<string, un
   try {
     return await Promise.race([api.invoke<T>(command, args), timeout]);
   } catch (err) {
-    const error = toIpcError(err, command);
+    const error = describe(toIpcError(err, command));
     logFailure(error);
     throw error;
   } finally {

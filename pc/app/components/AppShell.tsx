@@ -151,7 +151,7 @@ function Frame({ children }: { children: React.ReactNode }) {
               )}
               <StoreNotices />
               {/* Keyed by view, so each one fades and settles in (globals.css: view-in). */}
-              <div className="view-transition" key={current.href}>
+              <div className="view-transition" key={pathname}>
                 {/* A view that throws is replaced by its failure; the shell and the other views keep working. */}
                 <ErrorBoundary what={`The ${current.label} view`} resetKey={pathname}>
                   {children}
