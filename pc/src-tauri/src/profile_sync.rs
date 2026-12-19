@@ -172,6 +172,17 @@ impl ProfileStore {
         self.last_revision = profile.revision;
         Ok(self.profile.insert(profile))
     }
+
+    /// Stores a profile document the host itself changed (its macro pads merged in). The
+    /// timestamp is newer than the stored one, so devices adopt it. Returns the timestamp.
+    pub fn store_host_edit(&mut self, blob: String, now_ms: u64) -> Result<u64, String> {
+        if blob.len() > MAX_PROFILE_BYTES {
+            return Err(format!("The profile would be {} bytes; the limit is {MAX_PROFILE_BYTES}.", blob.len()));
+        }
+        let (schema_version, newer_than) = self.profile.as_ref().map_or((1, 0), |profile| (profile.schema_version, profile.timestamp_ms));
+        let timestamp_ms = now_ms.max(newer_than + 1);
+        self.store(schema_version, timestamp_ms, blob, None, now_ms).map(|profile| profile.timestamp_ms)
+    }
 }
 
 /// Where a connection stands with profile sync.

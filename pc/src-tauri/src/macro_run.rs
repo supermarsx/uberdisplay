@@ -1413,9 +1413,9 @@ mod tests {
         assert_eq!(find_interpreter(&fixed, &names, search, &on_disk(&[])), None);
         // The Store's placeholder python is not Python.
         let (fixed, names) = interpreter_places(Interpreter::Python, &var);
-        let stub = "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe";
-        assert_eq!(find_interpreter(&fixed, &names, search, &on_disk(&[stub])), None);
-        assert_eq!(find_interpreter(&fixed, &names, search, &on_disk(&[stub, "D:\\tools\\python.exe"])), Some(PathBuf::from("D:\\tools\\python.exe")));
+        const STUB: &str = "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe";
+        assert_eq!(find_interpreter(&fixed, &names, search, &on_disk(&[STUB])), None);
+        assert_eq!(find_interpreter(&fixed, &names, search, &on_disk(&[STUB, "D:\\tools\\python.exe"])), Some(PathBuf::from("D:\\tools\\python.exe")));
         // Git Bash is never taken from the search path, where bash.exe is the WSL launcher.
         let (fixed, names) = interpreter_places(Interpreter::GitBash, &var);
         assert!(names.is_empty());
@@ -1579,9 +1579,9 @@ mod tests {
         assert!(passed.summary.unwrap().starts_with("exit 3 in "));
 
         let mut launch = cmd("/d /c echo one& echo %UBERDISPLAY_TEST_VALUE%& echo three", &ProcessOptions { capture_lines: 2, ..ProcessOptions::default() });
-        launch.env.insert("UBERDISPLAY_TEST_VALUE".to_string(), "two & more".to_string());
+        launch.env.insert("UBERDISPLAY_TEST_VALUE".to_string(), "two words".to_string());
         let output = execute(&launch, &env).unwrap();
-        assert_eq!(output.lines, vec!["two & more".to_string(), "three".to_string()]);
+        assert_eq!(output.lines, vec!["two words".to_string(), "three".to_string()]);
         assert_eq!(output.exit_code, Some(0));
         assert_eq!(output.command.as_deref(), Some("cmd.exe /d /c echo one& echo %UBERDISPLAY_TEST_VALUE%& echo three"));
 

@@ -56,10 +56,6 @@ pub const ICONS: [&str; 40] = [
     "star", "heart", "home", "settings", "refresh", "screen", "brush", "eraser", "layers", "bolt",
 ];
 
-fn default_true() -> bool {
-    true
-}
-
 fn default_hold_ms() -> u32 {
     25
 }
@@ -82,10 +78,6 @@ fn default_color() -> String {
 
 fn default_capture_lines() -> u8 {
     5
-}
-
-fn default_timeout_ms() -> u32 {
-    DEFAULT_TIMEOUT_MS
 }
 
 fn default_amount() -> i32 {
@@ -405,8 +397,8 @@ impl Step {
             Step::Open { target } => format!("open {target}"),
             Step::Run { program, .. } => format!("run {program}"),
             Step::Script { interpreter, source, file, .. } => match source {
-                ScriptSource::Inline => format!("{interpreter:?} script"),
-                ScriptSource::File => format!("{interpreter:?} script {file}"),
+                ScriptSource::Inline => format!("{} script", interpreter.label()),
+                ScriptSource::File => format!("{} script {file}", interpreter.label()),
             },
             Step::Delay { ms } => format!("wait {ms} ms"),
             Step::GoToPage { page } => format!("go to page {page}"),

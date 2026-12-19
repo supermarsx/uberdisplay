@@ -30,6 +30,8 @@ pub enum SimPacket {
         codec_mask: u32,
         flags: u32,
     },
+    /// The host's answer to a `HostAction`, or a page switch it asks for.
+    HostActionResult(super::host_action::HostActionResultPacket),
     /// A packet type the tablet reads but this stand-in does not interpret.
     Other(u8),
 }
@@ -105,6 +107,7 @@ fn parse_packet(bytes: &[u8]) -> Option<SimPacket> {
                 flags: i32_at(bytes, 5) as u32,
             })
         }
+        29 => super::host_action::parse_host_action_result(&bytes[1..]).map(SimPacket::HostActionResult),
         0 | 14 | 4 => Some(SimPacket::Other(data_type)),
         _ => None,
     }
@@ -254,6 +257,11 @@ pub fn capabilities_wire_bytes(codec_mask: u32) -> Vec<u8> {
     packet.extend_from_slice(&codec_mask.to_le_bytes());
     packet.extend_from_slice(&0u32.to_le_bytes());
     client_wire_bytes(&packet)
+}
+
+/// The `HostAction` the device sends when a host-defined button is pressed.
+pub fn host_action_wire_bytes(phase: u8, id: &str) -> Vec<u8> {
+    client_wire_bytes(&super::host_action::build_host_action_packet(phase, id))
 }
 
 #[cfg(test)]

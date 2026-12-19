@@ -39,6 +39,9 @@ pub const STATUS_UNKNOWN_ID: u8 = 1;
 pub const STATUS_NOT_ALLOWED: u8 = 2;
 pub const STATUS_FAILED: u8 = 3;
 pub const STATUS_BUSY: u8 = 4;
+/// Not an outcome: the press was accepted and runs or waits (for its turn, or for the owner's
+/// answer on the PC). A result with another status follows.
+pub const STATUS_RUNNING: u8 = 5;
 
 /// `HostActionResult.state`: the button is not a toggle, or its state did not change.
 pub const STATE_NONE: u8 = 0;
@@ -62,6 +65,7 @@ pub fn status_name(status: u8) -> &'static str {
         STATUS_NOT_ALLOWED => "not allowed",
         STATUS_FAILED => "failed",
         STATUS_BUSY => "busy",
+        STATUS_RUNNING => "running",
         _ => "unknown status",
     }
 }
