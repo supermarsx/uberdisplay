@@ -218,4 +218,16 @@ class HostActionTest {
         assertNull(tracker.nextDue())
         assertFalse(tracker.isPending("c"))
     }
+
+    @Test
+    fun aButtonMayBringItsOwnRepeatInterval() {
+        val tracker = HostActionTracker(timeoutMs = 60_000, repeatDelayMs = 400, repeatIntervalMs = 100)
+        tracker.press("slow", true, 0, Gate.READY, intervalMs = 1000)
+        tracker.press("usual", true, 0, Gate.READY)
+        assertEquals(2, tracker.poll(400).size)
+        // The pad's interval for one, the button's own for the other.
+        assertEquals(listOf("usual"), tracker.poll(500).map { (it as Due.Repeat).packet.id })
+        assertEquals(listOf("usual"), tracker.poll(1000).map { (it as Due.Repeat).packet.id })
+        assertEquals(setOf("slow", "usual"), tracker.poll(1400).map { (it as Due.Repeat).packet.id }.toSet())
+    }
 }

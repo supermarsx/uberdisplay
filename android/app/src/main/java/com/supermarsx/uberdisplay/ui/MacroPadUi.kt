@@ -341,7 +341,7 @@ object MacroPadUi {
                 TextViewCompat.setTextAppearance(this, R.style.TextAppearance_UD_Title)
                 gravity = Gravity.CENTER
                 minWidth = dp(40)
-                text = get().toString()
+                this.text = get().toString()
             }
             fun step(textRes: Int, by: Int) = MaterialButton(
                 context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle

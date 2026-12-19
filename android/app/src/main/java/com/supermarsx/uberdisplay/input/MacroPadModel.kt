@@ -31,6 +31,12 @@ import com.supermarsx.uberdisplay.help.HelpJson
  *                                 empty picks it from what the button does
  *   managed     boolean, false    defined on the PC: read-only on the device
  *
+ * Fields the PC adds to its buttons, kept as they came and read but never set by the device:
+ *   repeatMs    number            repeat this often while held (20 to 60000)
+ *   altLabel, altIcon, altColor   strings: what a toggle shows in its second state
+ *   devices     array of strings  device ids the button is for; absent means every device
+ *   columns     number            the grid the pad was designed on (not used by the device)
+ *
  * What a button does is the first of hostAction, local, text, keys that is not empty. A
  * button with a hostAction is always managed. Fields this app does not know are kept and
  * written back unchanged; a known field with a value of the wrong type counts as absent.
@@ -83,6 +89,28 @@ data class MacroButton(
             MacroKind.LOCAL -> "device"
             MacroKind.KEYS -> "key"
         }
+
+    // What the PC adds to its buttons. This app keeps these fields as they came (they are in
+    // [extras]) and reads them here.
+
+    /** `repeatMs`: the PC asks for a repeat this often while the button is held; 0 when absent. */
+    val repeatMs: Long
+        get() = (extras["repeatMs"] as? Double)?.takeIf { it >= 1.0 }?.coerceIn(20.0, 60_000.0)?.toLong() ?: 0L
+
+    /** `altLabel`, `altIcon`, `altColor`: what a toggle shows in its second state. */
+    val altLabel: String get() = extras["altLabel"] as? String ?: ""
+    val altIcon: String get() = extras["altIcon"] as? String ?: ""
+    val altColor: String get() = extras["altColor"] as? String ?: ""
+
+    /**
+     * `devices`: the device ids (32 hex digits) the button is meant for. A button without the
+     * list is for every device; so is every button while this device's id is not known.
+     */
+    fun shownOn(deviceId: String): Boolean {
+        val only = extras["devices"] as? List<*> ?: return true
+        if (deviceId.isEmpty()) return true
+        return only.any { (it as? String).equals(deviceId, ignoreCase = true) }
+    }
 }
 
 /** The things a button can make the device itself do (`local`). */

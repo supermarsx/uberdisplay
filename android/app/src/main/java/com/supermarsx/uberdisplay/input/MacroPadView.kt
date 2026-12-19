@@ -222,13 +222,25 @@ class MacroPadView @JvmOverloads constructor(
     private fun keyOf(index: Int, button: MacroButton): String =
         if (button.kind == MacroKind.HOST) "h:${button.hostAction}" else "i:$index"
 
+    /** This device's id as the PC writes it in a button's `devices` list. */
+    private val deviceId: String by lazy {
+        try {
+            DeviceProtocol.hex(com.supermarsx.uberdisplay.sync.DeviceSync.deviceId())
+        } catch (_: RuntimeException) {
+            ""
+        }
+    }
+
     private val contentPad: Float get() = (if (panel) 8f else 6f) * density
     private var dotsHeight = 0f
 
     private fun relayout() {
         lines.clear()
         if (width <= 0 || height <= 0) return
-        val items = buttons.mapIndexed { index, b -> MacroGrid.Item(index, b.w, b.h, b.page, b.group) }
+        // A button the PC meant for other devices is not laid out here; it stays in the pad.
+        val items = buttons.mapIndexedNotNull { index, b ->
+            if (b.shownOn(deviceId)) MacroGrid.Item(index, b.w, b.h, b.page, b.group) else null
+        }
         fun layout(reserve: Float) = MacroGrid.layout(
             items,
             MacroGrid.Config(
@@ -420,6 +432,7 @@ class MacroPadView @JvmOverloads constructor(
         button.kind != MacroKind.HOST -> null
         !DeviceProtocol.isActionId(button.hostAction) -> MacroResult.INVALID
         gate == HostActionTracker.Gate.READY -> null
+        gate == HostActionTracker.Gate.NOT_CONNECTED -> MacroResult.NOT_CONNECTED
         else -> MacroResult.NEEDS_HOST
     }
 
@@ -597,8 +610,9 @@ class MacroPadView @JvmOverloads constructor(
         if (item.kind == MacroKind.HOST) {
             val why = blocked(item)
             if (why != null) return
-            val repeat = item.repeat || settings.longPress == MacroPadSettings.LONG_REPEAT
-            val packet = tracker.press(item.hostAction, repeat, now, gate) ?: return
+            // Only a button made to repeat does: what it runs on the PC is not known here.
+            val repeat = item.repeat || item.repeatMs > 0
+            val packet = tracker.press(item.hostAction, repeat, now, gate, item.repeatMs) ?: return
             HostActions.send(packet)
             touch.hostPressed = true
             feedback.sent(key, now, awaiting = true)
@@ -1015,12 +1029,22 @@ class MacroPadView @JvmOverloads constructor(
     private fun drawTile(
         canvas: Canvas,
         r: MacroGrid.Rect,
-        item: MacroButton,
+        source: MacroButton,
         index: Int,
         now: Long,
         ghost: Boolean = false
     ) {
-        val look = feedback.look(keyOf(index, item), now)
+        val look = feedback.look(keyOf(index, source), now)
+        // A toggle in its second state shows what the PC gave for it.
+        val item = if (look.toggle == true && (source.altLabel.isNotEmpty() || source.altIcon.isNotEmpty() || source.altColor.isNotEmpty())) {
+            source.copy(
+                label = source.altLabel.ifEmpty { source.label },
+                icon = source.altIcon.ifEmpty { source.icon },
+                color = source.altColor.ifEmpty { source.color }
+            )
+        } else {
+            source
+        }
         val disabled = !editing && blocked(item) != null
         val dim = when {
             ghost -> 0.25f

@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Macro pad: tiles -->
+    <string name="macro_badge_pc">PC</string>
+    <string name="macro_the_pc">the PC</string>
+    <string name="macro_managed_by">Managed by %1$s</string>
+    <string name="macro_managed_notice">Managed by %1$s. Change this button on the PC.</string>
+    <string name="macro_needs_host">Needs UberDisplay Host on the PC</string>
+    <string name="macro_sub_text">Types text</string>
+    <string name="macro_sub_host">Runs on the PC</string>
+    <string name="macro_elapsed">%1$d s</string>
+    <string name="macro_banner">%1$s: %2$s</string>
+    <string name="macro_empty">No buttons. Add them on the Macro pad screen.</string>
+    <string name="macro_empty_edit">No buttons. Choose Edit, then Add button.</string>
+    <string name="macro_local_unavailable">Not available on this screen</string>
+    <string name="macro_text_untyped">Not typed, the PC\'s host app is too old for these characters: %1$s</string>
+    <string name="macro_full">The pad is full</string>
+
+    <!-- Macro pad: how a press went -->
+    <string name="macro_result_sent">Sent</string>
+    <string name="macro_result_waiting">Running on the PC</string>
+    <string name="macro_result_ok">Done</string>
+    <string name="macro_result_failed">Failed on the PC</string>
+    <string name="macro_result_not_allowed">Not allowed on the PC</string>
+    <string name="macro_result_unknown">The PC no longer has this button</string>
+    <string name="macro_result_busy">The PC is busy. Try again in a moment.</string>
+    <string name="macro_result_no_answer">No answer from the PC</string>
+    <string name="macro_result_not_connected">Not connected to a PC</string>
+    <string name="macro_result_invalid">Nothing this app can send</string>
+    <string name="macro_history_title">Macro pad results</string>
+    <string name="macro_history_empty">Nothing pressed yet.</string>
+    <string name="macro_history_line">%1$s  %2$s</string>
+    <string name="macro_history_outcome">%1$s: %2$s</string>
+    <string name="macro_history_clear">Clear</string>
+
+    <!-- Macro pad screen -->
+    <string name="macro_more">More</string>
+    <string name="macro_settings">Macro pad settings</string>
+    <string name="macro_locked">The pad is locked</string>
+    <string name="macro_locked_body">Editing is switched off in Settings, Input, Macro pad.</string>
+    <string name="macro_unlock">Unlock</string>
+    <string name="macro_import">Import a pad</string>
+    <string name="macro_export">Export this pad</string>
+    <string name="macro_export_name">macro-pad.json</string>
+    <string name="macro_export_done">Pad saved</string>
+    <string name="macro_export_failed">The file could not be written</string>
+    <string name="macro_import_unreadable">The file could not be read</string>
+    <string name="macro_import_too_large">The file is too large to be a macro pad.</string>
+    <string name="macro_import_not_json">The file is not a macro pad file.</string>
+    <string name="macro_import_not_pad">The file holds no macro pad.</string>
+    <string name="macro_import_no_buttons">The file holds no button this app can use.</string>
+    <string name="macro_import_replace">Replace</string>
+    <string name="macro_import_done">Pad imported</string>
+    <plurals name="macro_import_dropped">
+        <item quantity="one">%1$d entry cannot be used and is left out.</item>
+        <item quantity="other">%1$d entries cannot be used and are left out.</item>
+    </plurals>
+    <plurals name="macro_import_managed">
+        <item quantity="one">%1$d button is defined on a PC and works only with that PC.</item>
+        <item quantity="other">%1$d buttons are defined on a PC and work only with that PC.</item>
+    </plurals>
+
+    <!-- Macro pad: layout editor -->
+    <string name="macro_layout_edit">Edit layout</string>
+    <string name="macro_layout_width">Width (percent)</string>
+    <string name="macro_layout_height">Height (percent)</string>
+    <string name="macro_layout_set">Set size</string>
+    <string name="macro_layout_less">-</string>
+    <string name="macro_layout_more">+</string>
+    <string name="macro_layout_opacity">Opacity %1$d%%</string>
+    <string name="macro_layout_reset">Reset layout</string>
+
+    <!-- Macro pad over the Second screen -->
+    <string name="macro_overlay_toggle">Macro pad</string>
+    <string name="macro_overlay_layout">Macro pad layout</string>
+    <string name="macro_overlay_history">Macro pad results</string>
+
+    <!-- Macro pad: button editor -->
+    <string name="macro_edit_sub">Second line</string>
+    <string name="macro_edit_sub_hint">Shows the shortcut when empty</string>
+    <string name="macro_edit_action">Action</string>
+    <string name="macro_edit_kind_keys">Shortcut or sequence</string>
+    <string name="macro_edit_kind_text">Text</string>
+    <string name="macro_edit_kind_local">On this device</string>
+    <string name="macro_edit_repeat">Repeat while held</string>
+    <string name="macro_edit_text_hint">Text to type on the PC</string>
+    <string name="macro_edit_text_help">Typed where the PC\'s cursor is. An older host app types only what a US keyboard has.</string>
+    <string name="macro_edit_text_empty">Enter the text to type</string>
+    <string name="macro_edit_local_page_hint">Page name</string>
+    <string name="macro_edit_local_page_empty">Enter the name of a page</string>
+    <string name="macro_edit_pages_known">Pages: %1$s</string>
+    <string name="macro_edit_icon">Icon</string>
+    <string name="macro_edit_icon_none">No icon</string>
+    <string name="macro_edit_width">Width (cells)</string>
+    <string name="macro_edit_height">Height (cells)</string>
+    <string name="macro_edit_page">Page</string>
+    <string name="macro_edit_page_hint">Empty for the first page</string>
+    <string name="macro_edit_group">Group heading</string>
+    <string name="macro_edit_group_hint">Empty for no heading</string>
+    <string name="macro_local_page_named">Go to page %1$s</string>
+    <string-array name="macro_local_entries">
+        <item>Next page</item>
+        <item>Previous page</item>
+        <item>First page</item>
+        <item>Go to a page</item>
+        <item>Open the keyboard</item>
+        <item>Open the touchpad</item>
+        <item>Open the menu</item>
+        <item>Rotate the screen</item>
+        <item>Close the pad</item>
+    </string-array>
+
+    <!-- Settings: Macro pad -->
+    <string name="pref_macro_columns">Columns</string>
+    <string name="pref_macro_columns_summary">Buttons across. 0 fits as many as the button size allows.</string>
+    <string name="pref_macro_rows">Rows</string>
+    <string name="pref_macro_rows_summary">Rows on one screen. 0 follows from the button width.</string>
+    <string name="pref_macro_size_unused">Not used while Columns is set.</string>
+    <string name="pref_macro_tile_gap">Gap between buttons (dp)</string>
+    <string name="pref_macro_radius">Corner radius (dp)</string>
+    <string name="pref_macro_style">Button style</string>
+    <string name="pref_macro_show_labels">Show labels</string>
+    <string name="pref_macro_show_labels_summary">A button without an icon always shows its label.</string>
+    <string name="pref_macro_show_icons">Show icons</string>
+    <string name="pref_macro_show_sub">Show what a button does</string>
+    <string name="pref_macro_show_sub_summary">A second line under the label, such as the shortcut.</string>
+    <string name="pref_macro_needs_labels">Needs Show labels.</string>
+    <string name="pref_macro_needs_icons">Needs Show icons.</string>
+    <string name="pref_macro_show_badges">Show the kind of button</string>
+    <string name="pref_macro_show_badges_summary">A small mark in the corner: key, text, script, program, link. Buttons from the PC are always marked PC.</string>
+    <string name="pref_macro_label_scale">Label size (percent)</string>
+    <string name="pref_macro_icon_scale">Icon size (percent)</string>
+    <string name="pref_macro_overflow">When buttons do not fit</string>
+    <string name="pref_macro_page_dots">Show the page indicator</string>
+    <string name="pref_macro_page_dots_summary">Dots and the page name under the pad. Tap its left or right half to turn the page.</string>
+    <string name="pref_macro_lock">Lock the pad</string>
+    <string name="pref_macro_lock_summary">No adding, editing, moving or importing until this is switched off.</string>
+    <string name="pref_macro_long_press">Long press on a button</string>
+    <string name="pref_macro_long_press_locked">Edit is not available while the pad is locked.</string>
+    <string name="pref_macro_repeat_delay">Hold to repeat: delay (ms)</string>
+    <string name="pref_macro_repeat_delay_summary">How long a button is held before it repeats.</string>
+    <string name="pref_macro_repeat_interval">Hold to repeat: interval (ms)</string>
+    <string name="pref_macro_repeat_interval_summary">Time between repeats.</string>
+    <string name="pref_macro_feedback">Vibration and sound on a press</string>
+    <string name="pref_macro_feedback_summary">Uses the Keyboard feedback settings.</string>
+    <string name="pref_macro_fb_press">Show a press</string>
+    <string name="pref_macro_fb_press_summary">The button shrinks a little and lights up, and pulses on each repeat.</string>
+    <string name="pref_macro_fb_progress">Show a running action</string>
+    <string name="pref_macro_fb_progress_summary">A ring while the PC is working, with the time after 2 seconds, and a cooldown when the PC is busy.</string>
+    <string name="pref_macro_fb_result">Show the result</string>
+    <string name="pref_macro_fb_result_summary">A gold tick when the PC is done, red with the PC\'s message when it failed.</string>
+    <string name="pref_macro_fb_result_cue">Vibration and sound on the result</string>
+    <string name="pref_macro_fb_result_cue_summary">One effect for done, another for failed. Uses the Keyboard feedback settings.</string>
+    <string name="pref_macro_banner">Failure message time (seconds)</string>
+    <string name="pref_macro_banner_summary">How long a failure stays on the button and in the banner. 0 shows no banner.</string>
+    <string name="pref_macro_layout_reset">Reset pad layout</string>
+    <string name="pref_macro_layout_reset_summary">Size and position of the pad, on the Macro pad screen and over the Second screen, both orientations.</string>
+    <string name="macro_layout_reset_done">Pad layout reset</string>
+    <string-array name="macro_style_entries">
+        <item>Colour stripe</item>
+        <item>Tinted</item>
+        <item>Filled</item>
+        <item>Outlined</item>
+        <item>Glass</item>
+    </string-array>
+    <string-array name="macro_style_values">
+        <item>stripe</item>
+        <item>tinted</item>
+        <item>filled</item>
+        <item>outlined</item>
+        <item>glass</item>
+    </string-array>
+    <string-array name="macro_overflow_entries">
+        <item>Scroll</item>
+        <item>Pages</item>
+    </string-array>
+    <string-array name="macro_overflow_values">
+        <item>scroll</item>
+        <item>paged</item>
+    </string-array>
+    <string-array name="macro_long_press_entries">
+        <item>Nothing</item>
+        <item>Edit the button</item>
+        <item>Repeat while held</item>
+    </string-array>
+    <string-array name="macro_long_press_values">
+        <item>none</item>
+        <item>edit</item>
+        <item>repeat</item>
+    </string-array>
+</resources>

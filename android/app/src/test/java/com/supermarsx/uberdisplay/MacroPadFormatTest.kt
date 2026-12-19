@@ -237,4 +237,34 @@ class MacroPadFormatTest {
         assertEquals(emptyList<String>(), MacroText.chunks("", 8))
         assertEquals("x".repeat(2500), MacroText.chunks("x".repeat(2500), 1024).joinToString(""))
     }
+
+    @Test
+    fun whatThePcAddsIsReadAndKept() {
+        val text = """[{"label":"Mute","keys":"","color":"plain","hostAction":"mute","icon":"mic","group":"Calls",""" +
+            """"page":"Main","w":2,"h":1,"columns":4,"repeatMs":250,"altLabel":"Unmute","altIcon":"mic_off",""" +
+            """"altColor":"danger","devices":["00112233445566778899AABBCCDDEEFF"]}]"""
+        val button = MacroPadFormat.parse(text)!!.single()
+        assertEquals(MacroKind.HOST, button.kind)
+        assertEquals(250L, button.repeatMs)
+        assertEquals("Unmute", button.altLabel)
+        assertEquals("mic_off", button.altIcon)
+        assertEquals("danger", button.altColor)
+        assertTrue(button.shownOn("00112233445566778899aabbccddeeff"))
+        assertFalse(button.shownOn("ffffffffffffffffffffffffffffffff"))
+        // Until the device knows its own id nothing is held back.
+        assertTrue(button.shownOn(""))
+        // Written back as it came.
+        assertEquals(button, MacroPadFormat.parse(MacroPadFormat.write(listOf(button)))!!.single())
+        assertTrue(MacroPadFormat.write(listOf(button)).contains("\"repeatMs\":250"))
+
+        val plain = MacroButton("Copy", "Ctrl+C")
+        assertEquals(0L, plain.repeatMs)
+        assertEquals("", plain.altLabel)
+        assertTrue(plain.shownOn("ffffffffffffffffffffffffffffffff"))
+        // Wrong types count as absent.
+        val odd = MacroPadFormat.parse("""[{"label":"A","keys":"","hostAction":"a","repeatMs":"fast","altLabel":7,"devices":"all"}]""")!!.single()
+        assertEquals(0L, odd.repeatMs)
+        assertEquals("", odd.altLabel)
+        assertTrue(odd.shownOn("ffffffffffffffffffffffffffffffff"))
+    }
 }

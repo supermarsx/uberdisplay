@@ -45,7 +45,7 @@ class HostActionTracker(
         data class TimedOut(val id: String) : Due()
     }
 
-    private class Held(val repeat: Boolean, var nextRepeatAt: Long)
+    private class Held(val repeat: Boolean, var nextRepeatAt: Long, val intervalMs: Long = 0)
 
     private val pending = LinkedHashMap<String, Long>()
     private val held = LinkedHashMap<String, Held>()
@@ -54,9 +54,10 @@ class HostActionTracker(
      * A button went down. Returns the packet to send, or null when nothing may be sent: the
      * [gate] is closed, the id cannot name a button, or the button is already held.
      */
-    fun press(id: String, repeat: Boolean, now: Long, gate: Gate): Packet.HostAction? {
+    fun press(id: String, repeat: Boolean, now: Long, gate: Gate, intervalMs: Long = 0): Packet.HostAction? {
         if (gate != Gate.READY || !DeviceProtocol.isActionId(id) || held.containsKey(id)) return null
-        held[id] = Held(repeat, now + repeatDelayMs.coerceAtLeast(MIN_REPEAT_MS))
+        // A button may bring its own repeat interval; 0 uses the pad's.
+        held[id] = Held(repeat, now + repeatDelayMs.coerceAtLeast(MIN_REPEAT_MS), intervalMs)
         pending[id] = now + timeoutMs
         return Packet.HostAction(phase = DeviceProtocol.HOST_ACTION_PRESS, id = id)
     }
@@ -85,7 +86,8 @@ class HostActionTracker(
         for ((id, button) in held) {
             if (!button.repeat || now < button.nextRepeatAt) continue
             // One repeat per call: a late poll does not send a burst to catch up.
-            button.nextRepeatAt = now + repeatIntervalMs.coerceAtLeast(MIN_REPEAT_MS)
+            val interval = if (button.intervalMs > 0) button.intervalMs else repeatIntervalMs
+            button.nextRepeatAt = now + interval.coerceAtLeast(MIN_REPEAT_MS)
             pending[id] = now + timeoutMs
             out.add(Due.Repeat(Packet.HostAction(phase = DeviceProtocol.HOST_ACTION_REPEAT, id = id)))
         }
