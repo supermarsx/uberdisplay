@@ -57,6 +57,10 @@ class TouchpadActivity : AppCompatActivity() {
         // The same frame as the keyboard over the Second screen, so it is set up once.
         frame = KeyboardFrame(findViewById(R.id.touchpadContainer), keyboard, "kbd_overlay", 46)
         findViewById<View>(R.id.touchpadKeys).setOnClickListener { toggleKeyboard() }
+        // A gesture on the pad set to show the keyboard does it here; this screen has no session menu.
+        pad.onLocalAction = { action ->
+            if (action == com.supermarsx.uberdisplay.input.gestures.GestureAction.Keyboard) toggleKeyboard()
+        }
         resize.setOnClickListener {
             padFrame.hideEditor()
             frame.toggleEditor()

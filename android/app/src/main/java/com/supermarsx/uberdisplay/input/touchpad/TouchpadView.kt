@@ -241,14 +241,7 @@ class TouchpadView @JvmOverloads constructor(
         engine.config = TouchpadConfig(
             speed = prefs.getInt("touchpad_speed", 100) / 100f,
             accel = PointerAccel.of(prefs.getString("touchpad_accel", "medium")),
-            tapClick = prefs.getBoolean("touchpad_tap_click", true),
-            twoFingerTap = prefs.getBoolean("touchpad_tap_two", true),
-            threeFingerTap = prefs.getBoolean("touchpad_tap_three", true),
-            tapDrag = prefs.getBoolean("touchpad_tap_drag", true),
-            dragLock = prefs.getBoolean("touchpad_drag_lock", false),
-            scroll = prefs.getBoolean("touchpad_scroll", true),
-            scrollHorizontal = prefs.getBoolean("touchpad_scroll_horizontal", true),
-            pinchZoom = prefs.getBoolean("touchpad_pinch_zoom", true),
+            // Taps, drags, scrolling, pinch and swipes on the pad are the shared gestures' now.
             palmSize = prefs.getBoolean("touchpad_palm_size", true),
             palmPen = prefs.getBoolean("touchpad_palm_pen", true)
         )

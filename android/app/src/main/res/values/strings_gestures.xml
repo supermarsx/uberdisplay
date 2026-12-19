@@ -79,9 +79,9 @@
     <string name="gesture_tap_slop_summary">How far a finger may move and still count as tapping or holding.</string>
     <string name="gesture_double_tap_ms">Double- and triple-tap interval (ms)</string>
     <string name="gesture_double_tap_ms_summary">Longest pause between taps that make a double or triple tap, with one finger or three. A tap waits this long only when the next tap in the row has an action other than one more click.</string>
-    <string name="gesture_double_tap_ms_unused">Not used: in Direct touch one-finger taps go to the PC as touch and the three-finger double tap has no action.</string>
+    <string name="gesture_double_tap_ms_unused">Not used: no tap, double tap, triple tap or three-finger double tap has an action.</string>
     <string name="gesture_tap_drag_ms">Tap-and-drag window (ms)</string>
-    <string name="gesture_tap_drag_ms_unused">Not used: neither Double tap, then hold and drag nor Two-finger tap, then hold and drag has an action the device runs in this mode.</string>
+    <string name="gesture_tap_drag_ms_unused">Not used: neither Double tap, then hold and drag nor Two-finger tap, then hold and drag has an action.</string>
     <string name="gesture_tap_drag_ms_summary">How soon after a tap a touch has to land to carry on as a drag (double tap then hold, two-finger tap then hold). The button of the tap stays down this long meanwhile.</string>
     <string name="gesture_long_press_ms">Long-press time (ms)</string>
     <string name="gesture_long_press_ms_summary">How long fingers rest before a long press or a three-finger hold. A ring fills around the touch meanwhile.</string>
@@ -105,8 +105,8 @@
 
     <!-- Row summaries. -->
     <string name="gesture_summary_note">%1$s. %2$s</string>
-    <string name="gesture_note_windows">Handled by Windows in Direct touch; turn on the override to use this action.</string>
-    <string name="gesture_note_touch">Sent to the PC as touch in Direct touch.</string>
+    <string name="gesture_note_windows">On the Second screen in Direct touch Windows handles this; turn on the override to use this action there. The Touchpad always uses it.</string>
+    <string name="gesture_note_touch">On the Second screen in Direct touch this goes to the PC as touch. The Touchpad always uses it.</string>
     <string name="gesture_note_three_drag">Off while Three-finger drag has an action: three fingers that move then drag instead of swiping.</string>
     <string name="gesture_note_no_mouse">The connected PC does not accept mouse input, so this does nothing.</string>
     <string name="gesture_action_keys">Key combination: %1$s</string>

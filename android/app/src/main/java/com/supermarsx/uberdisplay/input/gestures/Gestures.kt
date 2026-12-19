@@ -505,6 +505,15 @@ class GestureSettings(
             }
             return load(pointer, hostTouchInjection = null, mouse = mouse)
         }
+
+        /**
+         * The gestures the device acts on somewhere: on the Second screen in the mode in
+         * effect, or on the Touchpad, which always works as Pointer. A setting that only
+         * Direct touch leaves to the PC still matters for the Touchpad.
+         */
+        fun inUse(reader: Reader, mouse: Boolean): Set<Gesture> =
+            load(reader, hostTouchInjection = null, mouse = mouse).config.claimed +
+                loadPointer(reader, mouse).config.claimed
     }
 }
 

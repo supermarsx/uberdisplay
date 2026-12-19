@@ -147,11 +147,16 @@ object GesturePrefs {
 
         fun refresh() {
             val current = settings()
-            val claimed = current.config.claimed
+            // The Touchpad acts on gestures that Direct touch leaves to the PC: a row or a
+            // threshold is in use when either of them uses it.
+            val claimed = GestureSettings.inUse(reader, current.bindings.mouse)
             val actions = current.bindings.actions
             val direct = current.effective == TouchMode.DIRECT
+            val threeDrag = actions[Gesture.THREE_DRAG] != null && actions[Gesture.THREE_DRAG] != GestureAction.None
             for ((gesture, pref) in rows) {
-                pref.isEnabled = blocked(current, gesture) == null
+                // Only the three-finger swipes are off everywhere, while three fingers drag; a
+                // Direct touch note leaves the row open for the Touchpad.
+                pref.isEnabled = !(threeDrag && gesture in Gesture.SWIPES3)
                 fill(pref, gesture)
                 // Asks the provider again; the value itself may not have changed.
                 pref.summaryProvider = pref.summaryProvider
@@ -180,7 +185,8 @@ object GesturePrefs {
                 context.getString(R.string.gesture_drag_edge_summary), R.string.gesture_drag_lock_unused
             )
             row(
-                GestureSettings.KEY_DOUBLE_TAP_MS, !direct || Gesture.THREE_DOUBLE_TAP in claimed,
+                GestureSettings.KEY_DOUBLE_TAP_MS,
+                Gesture.ONE_TAPS.any { it in claimed } || Gesture.THREE_DOUBLE_TAP in claimed,
                 context.getString(R.string.gesture_double_tap_ms_summary), R.string.gesture_double_tap_ms_unused
             )
             row(

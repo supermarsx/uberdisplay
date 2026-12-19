@@ -1,5 +1,6 @@
 package com.supermarsx.uberdisplay
 
+import com.supermarsx.uberdisplay.input.gestures.Gesture
 import com.supermarsx.uberdisplay.input.gestures.GestureAction
 import com.supermarsx.uberdisplay.input.gestures.GestureDispatcher
 import com.supermarsx.uberdisplay.input.gestures.GestureSettings
@@ -80,6 +81,19 @@ class TouchpadGesturesTest {
         val settings = GestureSettings.loadPointer(MapReader(mapOf("gesture_mode" to "direct")), mouse = true)
         assertEquals(TouchMode.POINTER, settings.effective)
         assertTrue(settings.config.pointer)
+    }
+
+    @Test
+    fun whatDirectTouchLeavesToThePcIsStillInUseForTheTouchpad() {
+        val direct = MapReader(mapOf("gesture_mode" to "direct"))
+        val secondScreen = GestureSettings.load(direct, hostTouchInjection = null, mouse = true).config.claimed
+        val used = GestureSettings.inUse(direct, mouse = true)
+        for (gesture in listOf(Gesture.TAP, Gesture.TAP_DRAG, Gesture.PINCH, Gesture.LONG_PRESS, Gesture.TWO_DRAG)) {
+            assertFalse("$gesture is left to the PC on the Second screen", gesture in secondScreen)
+            assertTrue("$gesture is used on the Touchpad", gesture in used)
+        }
+        // A gesture with no action is in use nowhere.
+        assertFalse(Gesture.ROTATE in used)
     }
 
     @Test
