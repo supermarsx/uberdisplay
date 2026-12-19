@@ -80,10 +80,17 @@ class KeyboardLocale(
     /** Legends by ISO 9995 position: `E00`..`E13`, `D01`..`D12`, `C01`..`C12`, `B00`..`B11`. */
     val keys: Map<String, KeyLegends>,
     /** Dead-key combinations that differ from Unicode composition: dead + next -> result. */
-    val deadExceptions: Map<String, String>
+    val deadExceptions: Map<String, String>,
+    /** The short code shown on the keyboard's language key, such as `DE`. */
+    val code: String = id.take(2).uppercase(),
+    /** The heading the picker lists the layout under. */
+    val group: String = ""
 ) {
     /** True when the right Alt key selects a third level; otherwise it is a plain Alt. */
     val hasAltGr: Boolean get() = "altgr" in flags
+
+    /** A macOS layout: the third level is on either Option key, and the board is Apple's. */
+    val apple: Boolean get() = "apple" in flags
 
     /** `ja`, `ko` or `zh` when the language is typed through an input method on the PC. */
     val ime: String? get() = flags.firstOrNull { it.startsWith("ime-") }?.removePrefix("ime-")
@@ -114,7 +121,15 @@ class KeyboardLocale(
 }
 
 /** Every layout the app ships, with lookup by id, device language, Windows layout id and search. */
-class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
+class KeyboardLocaleSet(val layouts: List<KeyboardLocale>, groupOrder: List<String> = emptyList()) {
+    /** The picker's headings in order; a heading the file does not list comes last. */
+    val groups: List<String> = (groupOrder + layouts.map { it.group }).filter { it.isNotEmpty() }.distinct()
+
+    /** The layouts under each heading, by name. */
+    fun grouped(): List<Pair<String, List<KeyboardLocale>>> =
+        groups.map { group -> group to sorted.filter { it.group == group } }.filter { it.second.isNotEmpty() } +
+            sorted.filter { it.group.isEmpty() }.let { if (it.isEmpty()) emptyList() else listOf("" to it) }
+
     private val byId = layouts.associateBy { it.id }
     private val byLocale = HashMap<String, KeyboardLocale>().apply {
         for (layout in layouts) for (tag in layout.locales) put(tag.lowercase(), layout)
@@ -159,7 +174,10 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
         for (layout in sorted) {
             val name = SettingsSearch.fold(layout.name)
             val rest = SettingsSearch.fold(
-                listOf(layout.detail, layout.keywords, layout.physicalName, layout.id, layout.locales.joinToString(" "))
+                listOf(
+                    layout.detail, layout.keywords, layout.physicalName, layout.id, layout.code, layout.group,
+                    layout.locales.joinToString(" ")
+                )
                     .joinToString(" ")
             )
             var total = 0
@@ -226,6 +244,7 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
             var head: List<String>? = null
             var keys = LinkedHashMap<String, KeyLegends>()
             var exceptions = LinkedHashMap<String, String>()
+            var groups: List<String> = emptyList()
 
             fun finish() {
                 val h = head ?: return
@@ -241,7 +260,9 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
                         klids = h[8].split(',').filter { it.isNotEmpty() },
                         source = h[9],
                         keys = keys,
-                        deadExceptions = exceptions
+                        deadExceptions = exceptions,
+                        code = h.getOrNull(10)?.takeIf { it.isNotEmpty() } ?: h[1].take(2).uppercase(),
+                        group = h.getOrNull(11).orEmpty()
                     )
                 )
                 keys = LinkedHashMap()
@@ -266,10 +287,11 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
                         )
                     }
                     "x" -> if (fields.size >= 3) exceptions[unescape(fields[1])] = unescape(fields[2])
+                    "g" -> groups = fields.drop(1)
                 }
             }
             finish()
-            return KeyboardLocaleSet(layouts)
+            return KeyboardLocaleSet(layouts, groups)
         }
 
         private val ESCAPE = Regex("""\\u\{([0-9A-Fa-f]+)\}""")
@@ -300,12 +322,16 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
         }
 
         /** The layout in effect for the stored settings, the PC's report and the device language. */
-        fun current(context: Context, prefs: android.content.SharedPreferences): Resolved? {
+        fun current(
+            context: Context,
+            prefs: android.content.SharedPreferences,
+            mode: String = KeyboardSwitcher.MODE_KEYBOARD
+        ): Resolved? {
             val set = get(context)
             if (set.layouts.isEmpty()) return null
             val locale = context.resources.configuration.locales[0]
             return set.resolve(
-                prefs.getString(PREF, AUTO), HostKeyboardLayout.klid,
+                KeyboardSwitcher.stored(prefs, mode), HostKeyboardLayout.klid,
                 locale.language, locale.country, locale.script
             )
         }
@@ -322,4 +348,11 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>) {
 object HostKeyboardLayout {
     @Volatile
     var klid: String? = null
+
+    /**
+     * What the connected PC runs, from the optional `os` byte of `HostInfo`: 0 not reported,
+     * 1 Windows, 2 macOS, 3 Linux. No host sends it yet.
+     */
+    @Volatile
+    var os: Int = 0
 }

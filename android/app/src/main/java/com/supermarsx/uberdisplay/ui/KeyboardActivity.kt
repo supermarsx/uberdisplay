@@ -48,24 +48,18 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     private fun pickLayout() {
-        val values = resources.getStringArray(R.array.kbd_layout_values)
+        val values = resources.getStringArray(R.array.kbd_size_values)
         val prefs = SessionUi.prefs(this)
         val current = values.indexOf(prefs.getString("kbd_layout", "auto"))
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(R.string.pref_kbd_layout)
-            .setSingleChoiceItems(R.array.kbd_layout_entries, current) { dialog, which ->
+            .setSingleChoiceItems(R.array.kbd_size_entries, current) { dialog, which ->
                 prefs.edit().putString("kbd_layout", values[which]).apply()
                 keyboard.layoutMode = values[which]
                 dialog.dismiss()
             }
             // The keyboard language: the legends have to match the layout the PC uses.
-            .setNeutralButton(R.string.kbd_locale_button) { _, _ ->
-                val now = prefs.getString("kbd_locale", "auto") ?: "auto"
-                com.supermarsx.uberdisplay.settings.KeyboardLocaleUi.show(this, now) { picked ->
-                    prefs.edit().putString("kbd_locale", picked).apply()
-                    keyboard.applyPrefs(prefs)
-                }
-            }
+            .setNeutralButton(R.string.kbd_locale_button) { _, _ -> keyboard.showLayoutPicker() }
             .show()
     }
 

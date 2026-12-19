@@ -2,7 +2,7 @@
 <!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-        <ListPreference android:key="kbd_layout" android:title="@string/pref_kbd_layout" android:entries="@array/kbd_layout_entries" android:entryValues="@array/kbd_layout_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="kbd_layout" android:title="@string/pref_kbd_layout" android:entries="@array/kbd_size_entries" android:entryValues="@array/kbd_size_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
         <com.supermarsx.uberdisplay.settings.KeyboardLocalePreference android:key="kbd_locale" android:title="@string/kbd_locale_title" android:defaultValue="auto" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="kbd_sticky_mods" android:title="@string/pref_kbd_sticky" android:summary="@string/pref_kbd_sticky_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="kbd_repeat" android:title="@string/pref_kbd_repeat" android:defaultValue="true" app:iconSpaceReserved="false" />

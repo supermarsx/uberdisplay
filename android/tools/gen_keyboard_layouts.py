@@ -36,13 +36,15 @@ chart alone cannot tell.
 
 File format (UTF-8, tab separated, one record per line):
 
-    @  id  physical  flags  name  detail  keywords  locales  klids  source
+    @  id  physical  flags  name  detail  keywords  locales  klids  source  code  group
+    g  group ...          the picker's headings, in the order they are listed
     k  position  base  shift  altgr  shift+altgr  dead
     x  from  to
 
 `physical` is ansi, iso, jis or abnt. `flags` is a comma list: `altgr` when the right Alt key
 selects a third level, `ime-ja`, `ime-ko`, `ime-zh` for layouts that work through an input
-method on the PC. `position` is the ISO 9995 grid code (E00 is the key left of 1, D01 is Q on
+method on the PC, `apple` for macOS charts, whose third level is on either Option key. `code` is
+the short code shown on the keyboard's language key, `group` the picker heading. `position` is the ISO 9995 grid code (E00 is the key left of 1, D01 is Q on
 a US board, C12 the key with scan code 0x2B, B00 the extra ISO key next to the left Shift,
 B11 and E13 the extra ABNT and JIS keys). `dead` is a hex digit with one bit per level that is
 a dead key. An `x` line is a dead-key combination whose result is not what Unicode
@@ -97,10 +99,10 @@ LAYOUTS = [
     ("es-latam", "Spanish (Latin America)", "Latinoam\u00e9rica", W + "es-419-t-k0-windows.xml", LATAM, "0000080a"),
     ("pt", "Portuguese (Portugal)", "Portugu\u00eas", W + "pt-PT-t-k0-windows.xml", "pt-PT pt-AO pt-MZ", "00000816"),
     ("pt-br", "Portuguese (Brazil, ABNT2)", "Brasil, ABNT2", W + "pt-t-k0-windows-var.xml", "pt pt-BR",
-     "00010416 00000416", "physical=abnt"),
+     "00010416", "physical=abnt"),
     ("it", "Italian", "Italiano", W + "it-t-k0-windows.xml", "it", "00000410"),
     ("nl", "Dutch", "Nederlands", W + "nl-t-k0-windows.xml", "", "00000413"),
-    ("be", "Belgian (period)", "Belgi\u00eb, AZERTY", W + "nl-BE-t-k0-windows-var.xml", "nl-BE", "00000813 0001080c"),
+    ("be", "Belgian (period)", "Belgi\u00eb, AZERTY", W + "nl-BE-t-k0-windows-var.xml", "nl-BE", "00000813"),
     ("da", "Danish", "Dansk", W + "da-t-k0-windows.xml", "da", "00000406"),
     ("no", "Norwegian", "Norsk", W + "nb-t-k0-windows.xml", "nb nn no", "00000414"),
     ("sv", "Swedish", "Svenska", W + "sv-t-k0-windows.xml", "sv", "0000041d"),
@@ -116,7 +118,7 @@ LAYOUTS = [
     ("hu", "Hungarian", "Magyar, QWERTZ", W + "hu-t-k0-windows.xml", "hu", "0000040e"),
     ("ro", "Romanian (standard)", "Rom\u00e2n\u0103", W + "ro-t-k0-windows.xml", "ro", "00010418"),
     # Windows uses one chart for Croatian and Slovenian.
-    ("hr", "Croatian", "Hrvatski, QWERTZ", W + "sl-t-k0-windows.xml", "hr bs", "0000041a"),
+    ("hr", "Croatian", "Hrvatski, QWERTZ", W + "sl-t-k0-windows.xml", "hr", "0000041a"),
     ("sl", "Slovenian", "Sloven\u0161\u010dina, QWERTZ", W + "sl-t-k0-windows.xml", "sl", "00000424"),
     ("sr-latn", "Serbian (Latin)", "Srpski, QWERTZ", W + "sr-Latn-t-k0-windows.xml", "sr-Latn", "0000081a"),
     ("sr", "Serbian (Cyrillic)", "\u0421\u0440\u043f\u0441\u043a\u0438", W + "sr-t-k0-windows.xml", "sr", "00000c1a"),
@@ -141,7 +143,7 @@ LAYOUTS = [
     ("fa", "Persian", "\u0641\u0627\u0631\u0633\u06cc", W + "fa-t-k0-windows.xml", "fa", "00000429"),
     ("ur", "Urdu", "\u0627\u0631\u062f\u0648", W + "ur-t-k0-windows.xml", "ur", "00000420"),
     ("hi", "Hindi (Devanagari InScript)", "\u0939\u093f\u0928\u094d\u0926\u0940", W + "hi-t-k0-windows.xml",
-     "hi mr", "00000439"),
+     "hi", "00000439"),
     ("bn", "Bengali (InScript)", "\u09ac\u09be\u0982\u09b2\u09be", W + "bn-t-k0-windows.xml", "bn", ""),
     ("ta", "Tamil", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd", W + "ta-t-k0-windows.xml", "ta", "00000449"),
     ("th", "Thai (Kedmanee)", "\u0e44\u0e17\u0e22", W + "th-t-k0-windows.xml", "th", "0000041e"),
@@ -166,7 +168,136 @@ LAYOUTS = [
      "hy", "0000042b"),
     ("ka", "Georgian", "\u10e5\u10d0\u10e0\u10d7\u10e3\u10da\u10d8", W + "ka-t-k0-windows-legacy.xml", "ka",
      "00000437"),
+    # More national layouts, all from the CLDR Windows charts.
+    ("gb-ext", "English (UK, extended) / Welsh", "Cymraeg", W + "en-GB-t-k0-windows-extended.xml", "cy", "00000452"),
+    ("gd", "Scottish Gaelic", "G\u00e0idhlig", W + "gd-t-k0-windows.xml", "gd", ""),
+    ("be-comma", "Belgian (comma)", "Belgi\u00eb, AZERTY", W + "nl-BE-t-k0-windows.xml", "", "0001080c"),
+    ("pt-br-abnt", "Portuguese (Brazil, ABNT)", "Brasil, ABNT", W + "pt-t-k0-windows.xml", "", "00000416"),
+    ("it-142", "Italian (142)", "Italiano", W + "it-t-k0-windows-var.xml", "", "00010410"),
+    ("se-no", "Sami (Norway)", "S\u00e1megiella", W + "se-t-k0-windows.xml", "se", ""),
+    ("se-fi", "Sami (Finland and Sweden)", "S\u00e1megiella", W + "se-SE-t-k0-windows.xml", "se-FI se-SE smn sms", ""),
+    ("kl", "Greenlandic", "Kalaallisut", W + "kl-t-k0-windows.xml", "kl", ""),
+    ("hu-101", "Hungarian (101 keys)", "Magyar, QWERTY", W + "hu-t-k0-windows-101key.xml", "", "0001040e"),
+    ("cs-prog", "Czech (programmers)", "\u010ce\u0161tina", W + "cs-t-k0-windows-extended.xml", "", "00020405"),
+    ("ro-prog", "Romanian (programmers)", "Rom\u00e2n\u0103", W + "ro-t-k0-windows-extended.xml", "", "00020418"),
+    ("lt-std", "Lithuanian (standard)", "Lietuvi\u0173", W + "lt-t-k0-windows-lt1582.xml", "", "00020427"),
+    ("bs", "Bosnian (Latin)", "Bosanski, QWERTZ", W + "sl-t-k0-windows.xml", "bs", "0000141a"),
+    ("bs-cyrl", "Bosnian (Cyrillic)", "\u0411\u043e\u0441\u0430\u043d\u0441\u043a\u0438", W + "bs-Cyrl-t-k0-windows.xml",
+     "bs-Cyrl", "0000201a"),
+    # Windows has no chart for Montenegrin: it uses the Serbian Latin one.
+    ("me", "Montenegrin (Latin)", "Crnogorski, QWERTZ", W + "sr-Latn-t-k0-windows.xml", "sr-ME cnr", ""),
+    ("bg-phonetic", "Bulgarian (phonetic)", "\u0411\u044a\u043b\u0433\u0430\u0440\u0441\u043a\u0438",
+     W + "bg-t-k0-windows-qwerty.xml", "", "00040402"),
+    ("ru-typewriter", "Russian (typewriter)", "\u0420\u0443\u0441\u0441\u043a\u0438\u0439", W + "ru-t-k0-windows-legacy.xml",
+     "", "00010419"),
+    ("ua-enhanced", "Ukrainian (enhanced)", "\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430",
+     W + "uk-t-k0-windows-extended.xml", "", "00020422"),
+    ("uz", "Uzbek (Cyrillic)", "\u040e\u0437\u0431\u0435\u043a\u0447\u0430", W + "uz-t-k0-windows.xml", "uz", "00000843"),
+    ("ky", "Kyrgyz", "\u041a\u044b\u0440\u0433\u044b\u0437\u0447\u0430", W + "ky-t-k0-windows.xml", "ky", "00000440"),
+    ("mn", "Mongolian (Cyrillic)", "\u041c\u043e\u043d\u0433\u043e\u043b", W + "mn-t-k0-windows.xml", "mn", "00000450"),
+    ("tg", "Tajik", "\u0422\u043e\u04b7\u0438\u043a\u04e3", W + "tg-t-k0-windows.xml", "tg", "00000428"),
+    ("tt", "Tatar", "\u0422\u0430\u0442\u0430\u0440\u0447\u0430", W + "tt-t-k0-windows.xml", "tt", ""),
+    ("ba", "Bashkir", "\u0411\u0430\u0448\u04a1\u043e\u0440\u0442", W + "ba-t-k0-windows.xml", "ba", ""),
+    ("tk", "Turkmen", "T\u00fcrkmen\u00e7e", W + "tk-t-k0-windows.xml", "tk", "00000442"),
+    ("az", "Azerbaijani (Latin)", "Az\u0259rbaycanca", W + "az-t-k0-windows.xml", "az", "0000042c"),
+    ("az-cyrl", "Azerbaijani (Cyrillic)", "\u0410\u0437\u04d9\u0440\u0431\u0430\u0458\u04b9\u0430\u043d", W + "az-Cyrl-t-k0-windows.xml",
+     "az-Cyrl", "0000082c"),
+    ("ka-qwerty", "Georgian (QWERTY)", "\u10e5\u10d0\u10e0\u10d7\u10e3\u10da\u10d8", W + "ka-t-k0-windows-qwerty.xml", "",
+     "00010437"),
+    ("hy-west", "Armenian (Western)", "\u0540\u0561\u0575\u0565\u0580\u0567\u0576", W + "hy-AREVMDA-t-k0-windows.xml", "",
+     "0001042b"),
+    ("hy-phonetic", "Armenian (phonetic)", "\u0540\u0561\u0575\u0565\u0580\u0565\u0576", W + "hy-t-k0-windows-phonetic.xml",
+     "", ""),
+    ("he-std", "Hebrew (standard)", "\u05e2\u05d1\u05e8\u05d9\u05ea, SI 1452", W + "he-t-k0-windows-extended.xml", "",
+     "0002040d"),
+    ("ar-102", "Arabic (102)", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629", W + "ar-t-k0-windows-102key.xml", "",
+     "00010401"),
+    ("fa-std", "Persian (standard)", "\u0641\u0627\u0631\u0633\u06cc, ISIRI 9147", W + "fa-t-k0-windows-extended.xml", "",
+     "00050429"),
+    ("ps", "Pashto", "\u067e\u069a\u062a\u0648", W + "ps-t-k0-windows.xml", "ps", "00000463"),
+    ("ckb", "Central Kurdish", "\u06a9\u0648\u0631\u062f\u06cc\u06cc \u0646\u0627\u0648\u06d5\u0646\u062f\u06cc", W + "ckb-t-k0-windows.xml",
+     "ckb ku", "00000492"),
+    ("ug", "Uyghur", "\u0626\u06c7\u064a\u063a\u06c7\u0631\u0686\u06d5", W + "ug-t-k0-windows.xml", "ug", ""),
+    ("dv", "Divehi (phonetic)", "\u078b\u07a8\u0788\u07ac\u0780\u07a8", W + "dv-t-k0-windows.xml", "dv", "00000465"),
+    ("mr", "Marathi", "\u092e\u0930\u093e\u0920\u0940", W + "mr-t-k0-windows.xml", "mr", "0000044e"),
+    ("ne", "Nepali", "\u0928\u0947\u092a\u093e\u0932\u0940", W + "ne-t-k0-windows.xml", "ne", "00000461"),
+    ("gu", "Gujarati", "\u0a97\u0ac1\u0a9c\u0ab0\u0abe\u0aa4\u0ac0", W + "gu-t-k0-windows.xml", "gu", "00000447"),
+    ("pa", "Punjabi (Gurmukhi)", "\u0a2a\u0a70\u0a1c\u0a3e\u0a2c\u0a40", W + "pa-t-k0-windows.xml", "pa", "00000446"),
+    ("te", "Telugu", "\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41", W + "te-t-k0-windows.xml", "te", "0000044a"),
+    ("kn", "Kannada", "\u0c95\u0ca8\u0ccd\u0ca8\u0ca1", W + "kn-t-k0-windows.xml", "kn", "0000044b"),
+    ("ml", "Malayalam", "\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02", W + "ml-t-k0-windows.xml", "ml", "0000044c"),
+    ("or", "Odia", "\u0b13\u0b21\u0b3c\u0b3f\u0b06", W + "or-t-k0-windows.xml", "or", "00000448"),
+    ("as", "Assamese (InScript)", "\u0985\u09b8\u09ae\u09c0\u09af\u09bc\u09be", W + "as-t-k0-windows.xml", "as", "0000044d"),
+    ("si", "Sinhala", "\u0dc3\u0dd2\u0d82\u0dc4\u0dbd", W + "si-t-k0-windows-legacy.xml", "si", "0000045b"),
+    ("km", "Khmer", "\u1781\u17d2\u1798\u17c2\u179a", W + "km-t-k0-windows.xml", "km", "00000453"),
+    ("lo", "Lao", "\u0ea5\u0eb2\u0ea7", W + "lo-t-k0-windows.xml", "lo", "00000454"),
+    ("my", "Burmese", "\u1019\u103c\u1014\u103a\u1019\u102c", W + "my-t-k0-windows.xml", "my", ""),
+    ("bo", "Tibetan", "\u0f56\u0f7c\u0f51\u0f0b\u0f61\u0f72\u0f42", W + "bo-t-k0-windows.xml", "bo", "00000451"),
+    ("th-patta", "Thai (Pattachote)", "\u0e44\u0e17\u0e22", W + "th-t-k0-windows-patta.xml", "", "0001041e"),
+    ("ha", "Hausa", "Hausa", W + "ha-t-k0-windows.xml", "ha", "00000468"),
+    ("yo", "Yoruba", "Yor\u00f9b\u00e1", W + "yo-t-k0-windows.xml", "yo", "0000046a"),
+    ("ig", "Igbo", "Igbo", W + "ig-t-k0-windows.xml", "ig", "00000470"),
+    ("wo", "Wolof", "Wolof", W + "wo-t-k0-windows.xml", "wo", "00000488"),
+    ("mi", "Maori", "M\u0101ori", W + "mi-t-k0-windows.xml", "mi", "00000481"),
+    ("haw", "Hawaiian", "\u02bb\u014clelo Hawai\u02bbi", W + "haw-t-k0-windows.xml", "haw", "00000475"),
+    ("us-dvp", "English (US, Programmer Dvorak)", "Programmer Dvorak, dvp", "xkb:us:dvp", "", "", "physical=ansi"),
+    ("us-norman", "English (US, Norman)", "Norman", "xkb:us:norman", "", "", "physical=ansi"),
+    # Apple boards, from the CLDR macOS charts: the third level is Option, on either Option key.
+    ("mac-us", "U.S. (Apple)", "macOS, QWERTY", "osx/en-t-k0-osx.xml", "", "", "apple=1", "physical=ansi"),
+    ("mac-gb", "British (Apple)", "macOS, QWERTY", "osx/en-GB-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-dvorak", "Dvorak (Apple)", "macOS", "osx/en-t-k0-osx-dvorak.xml", "", "", "apple=1", "physical=ansi"),
+    ("mac-colemak", "Colemak (Apple)", "macOS", "osx/en-t-k0-osx-colemak.xml", "", "", "apple=1", "physical=ansi"),
+    ("mac-de", "German (Apple)", "macOS, Deutsch, QWERTZ", "osx/de-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-de-ch", "Swiss German (Apple)", "macOS, Schweiz", "osx/de-CH-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-fr", "French (Apple)", "macOS, Fran\u00e7ais, AZERTY", "osx/fr-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-fr-ch", "Swiss French (Apple)", "macOS, Suisse", "osx/fr-CH-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-es", "Spanish ISO (Apple)", "macOS, Espa\u00f1ol", "osx/es-t-k0-osx-extended.xml", "", "", "apple=1",
+     "physical=iso"),
+    ("mac-it", "Italian (Apple)", "macOS, Italiano", "osx/it-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-pt", "Portuguese (Apple)", "macOS, Portugu\u00eas", "osx/pt-PT-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-br", "Brazilian (Apple)", "macOS, Brasil", "osx/pt-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-nl", "Dutch (Apple)", "macOS, Nederlands", "osx/nl-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-da", "Danish (Apple)", "macOS, Dansk", "osx/da-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-no", "Norwegian (Apple)", "macOS, Norsk", "osx/nb-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-sv", "Swedish (Apple)", "macOS, Svenska", "osx/sv-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-fi", "Finnish (Apple)", "macOS, Suomi", "osx/fi-t-k0-osx.xml", "", "", "apple=1", "physical=iso"),
+    ("mac-ru", "Russian (Apple)", "macOS, \u0420\u0443\u0441\u0441\u043a\u0438\u0439", "osx/ru-t-k0-osx.xml", "", "",
+     "apple=1", "physical=iso"),
+    ("mac-el", "Greek (Apple)", "macOS, \u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac", "osx/el-t-k0-osx.xml", "", "",
+     "apple=1", "physical=iso"),
+    ("mac-tr", "Turkish Q (Apple)", "macOS, T\u00fcrk\u00e7e", "osx/tr-t-k0-osx-qwerty.xml", "", "", "apple=1",
+     "physical=iso"),
+    ("mac-he", "Hebrew (Apple)", "macOS, \u05e2\u05d1\u05e8\u05d9\u05ea", "osx/he-t-k0-osx.xml", "", "", "apple=1",
+     "physical=ansi"),
+    ("mac-ar", "Arabic (Apple)", "macOS, \u0627\u0644\u0639\u0631\u0628\u064a\u0629", "osx/ar-t-k0-osx.xml", "", "",
+     "apple=1", "physical=ansi"),
+    # CLDR has no macOS chart for these three: the JIS chart and the U.S. chart with input-method keys.
+    ("mac-jp", "Japanese (Apple JIS)", "macOS, \u65e5\u672c\u8a9e, \u82f1\u6570 / \u304b\u306a", "chromeos/ja-t-k0-chromeos.xml",
+     "", "", "apple=1", "physical=jis", "ime=ja"),
+    ("mac-kr", "Korean (Apple)", "macOS, \ud55c\uad6d\uc5b4", "osx/en-t-k0-osx.xml", "", "", "apple=1", "physical=ansi",
+     "ime=ko"),
+    ("mac-zh", "Chinese (Apple, U.S. keys)", "macOS, \u4e2d\u6587, Pinyin", "osx/en-t-k0-osx.xml", "", "", "apple=1",
+     "physical=ansi", "ime=zh"),
 ]
+
+# The heading each layout is listed under in the picker. Every layout has to be in one.
+GROUPS = {
+    "English": "us us-intl gb gb-ext ie",
+    "Western Europe": "de de-ch de-at fr fr-be fr-ch ca-fr ca-multi es es-latam pt pt-br pt-br-abnt it it-142 nl be "
+                      "be-comma lb mt gd",
+    "Northern Europe": "da no sv fi is fo se-no se-fi kl et lv lt lt-std",
+    "Central and Eastern Europe": "pl pl-214 cs cs-qwerty cs-prog sk sk-qwerty hu hu-101 ro ro-prog hr sl bs sr-latn me sq",
+    "Cyrillic": "ru ru-typewriter ua ua-enhanced by bg bg-phonetic sr bs-cyrl mk kk ky uz tg tt ba mn az-cyrl",
+    "Greek, Turkish and the Caucasus": "gr tr tr-f az tk hy hy-west hy-phonetic ka ka-qwerty",
+    "Middle East and Central Asia": "il he-std ar ar-102 fa fa-std ur ps ckb ug dv",
+    "South Asia": "hi mr ne bn as gu pa or ta te kn ml si",
+    "East and Southeast Asia": "jp kr zh zh-hant th th-patta vi km lo my bo",
+    "Africa and the Pacific": "ha yo ig wo mi haw",
+    "Alternative layouts": "us-dvorak us-dvorak-l us-dvorak-r us-dvp us-colemak us-colemak-dh us-workman us-norman fr-bepo",
+    "Apple": "mac-us mac-gb mac-dvorak mac-colemak mac-de mac-de-ch mac-fr mac-fr-ch mac-es mac-it mac-pt mac-br "
+             "mac-nl mac-da mac-no mac-sv mac-fi mac-ru mac-el mac-tr mac-he mac-ar mac-jp mac-kr mac-zh",
+}
+GROUP_OF = {key: group for group, keys in GROUPS.items() for key in keys.split()}
 
 ROWS = {"E": range(0, 13), "D": range(1, 13), "C": range(1, 13), "B": range(1, 11)}
 BASE_POSITIONS = [f"{row}{n:02d}" for row, numbers in ROWS.items() for n in numbers]
@@ -216,7 +347,20 @@ KEYSYMS = {
     "ugrave": "\u00f9", "Ugrave": "\u00d9", "copyright": "\u00a9", "registered": "\u00ae",
     "trademark": "\u2122", "ecircumflex": "\u00ea", "Ecircumflex": "\u00ca", "agrave": "\u00e0",
     "Agrave": "\u00c0", "ellipsis": "\u2026", "periodcentered": "\u00b7", "dagger": "\u2020",
-    "doubledagger": "\u2021",
+    "doubledagger": "\u2021", "currency": "\u00a4", "cedilla": "\u00b8", "diaeresis": "\u00a8",
+    "acute": "\u00b4", "macron": "\u00af", "mu": "\u00b5", "idiaeresis": "\u00ef", "Idiaeresis": "\u00cf",
+    "ediaeresis": "\u00eb", "Ediaeresis": "\u00cb", "ocircumflex": "\u00f4", "Ocircumflex": "\u00d4",
+    "icircumflex": "\u00ee", "Icircumflex": "\u00ce", "acircumflex": "\u00e2", "Acircumflex": "\u00c2",
+    "ucircumflex": "\u00fb", "Ucircumflex": "\u00db", "yacute": "\u00fd", "Yacute": "\u00dd",
+    "igrave": "\u00ec", "Igrave": "\u00cc", "ograve": "\u00f2", "Ograve": "\u00d2",
+    "hyphen": "\u00ad", "endash": "\u2013", "emdash": "\u2014", "onehalf": "\u00bd", "cent": "\u00a2",
+    "yen": "\u00a5", "sterling": "\u00a3", "exclamdown": "\u00a1", "questiondown": "\u00bf",
+    "paragraph": "\u00b6", "section": "\u00a7", "registered": "\u00ae", "trademark": "\u2122",
+    "guillemotleft": "\u00ab", "guillemotright": "\u00bb", "udiaeresis": "\u00fc", "Udiaeresis": "\u00dc",
+    "ccedilla": "\u00e7", "Ccedilla": "\u00c7", "aring": "\u00e5", "Aring": "\u00c5", "oslash": "\u00f8",
+    "Oslash": "\u00d8", "ae": "\u00e6", "AE": "\u00c6", "eacute": "\u00e9", "Eacute": "\u00c9",
+    "eth": "\u00f0", "ETH": "\u00d0", "thorn": "\u00fe", "THORN": "\u00de", "ntilde": "\u00f1",
+    "Ntilde": "\u00d1", "ssharp": "\u00df", "EuroSign": "\u20ac",
 }
 # Dead keysyms: the spacing form where Windows charts use one, else the combining mark itself.
 DEAD_KEYSYMS = {
@@ -253,7 +397,11 @@ def level_of(modifiers, wanted):
     return any(alternative_matches(alternative, wanted) for alternative in modifiers.split())
 
 
-LEVELS = [set(), {"shift"}, {"altR"}, {"altR", "shift"}]
+def levels_for(root):
+    """The four levels of a chart: the third is AltGr on PC charts and Option on macOS charts."""
+    names = " ".join(key_map.get("modifiers") or "" for key_map in root.findall("keyMap"))
+    third = "altR" if "altR" in names else "opt"
+    return [set(), {"shift"}, {third}, {third, "shift"}]
 
 
 def rule(dead, base):
@@ -280,7 +428,7 @@ def read_cldr(path):
     dead = {}
     for key_map in root.findall("keyMap"):
         modifiers = key_map.get("modifiers") or ""
-        for level, wanted in enumerate(LEVELS):
+        for level, wanted in enumerate(levels_for(root)):
             matches = (modifiers == "" and not wanted) or (modifiers != "" and level_of(modifiers, wanted))
             if not matches:
                 continue
@@ -351,8 +499,8 @@ def read_xkb(folder, file_name, section, seen=()):
         groups = re.findall(r"\[([^\[\]]*)\]", statement)
         if position is None or not groups:
             continue
-        # The symbols are the last bracket group; `type[group1] = ...` may come before it.
-        symbols = groups[-1]
+        # The symbols are the longest bracket group; `type[group1] = ...` may stand beside it.
+        symbols = max(groups, key=len)
         slot = ["", "", "", ""]
         bits = 0
         for level, symbol in enumerate(part.strip() for part in symbols.split(",")):
@@ -404,6 +552,9 @@ def physical_of(legends, options):
     return "iso" if legends.get("B00") and legends.get("B00") != legends.get("C12") else "ansi"
 
 
+BLANK_LIMIT = 4
+
+
 def build(layout, cldr, xkb):
     key, name, detail, source, locales, klids = layout[:6]
     options = dict(option.split("=", 1) for option in layout[6:])
@@ -419,7 +570,7 @@ def build(layout, cldr, xkb):
     positions = [p for p in BASE_POSITIONS if not (physical == "jis" and p == "E00")] + EXTRA[physical]
     # A few Indic charts leave a key without output; it stays on the board as a blank key.
     blank = [p for p in positions if not legends.get(p, ["", ""])[0]]
-    if len(blank) > 4:
+    if len(blank) > BLANK_LIMIT:
         sys.exit(f"{key}: the source has no legend for {' '.join(blank)}.")
     for position in blank:
         legends.setdefault(position, ["", "", "", ""])
@@ -430,8 +581,13 @@ def build(layout, cldr, xkb):
         flags.append("altgr")
     if "ime" in options:
         flags.append("ime-" + options["ime"])
+    if "apple" in options:
+        flags.append("apple")
+    # The short code on the keyboard's language key: the language of the source chart.
+    code = source.split(":")[1] if source.startswith("xkb:") else source.split("/")[1].split("-")[0]
+    code = {"us": "en"}.get(code, code).upper()
     lines = ["\t".join(["@", key, physical, ",".join(flags), name, detail, options.get("keywords", ""),
-                        ",".join(locales.split()), ",".join(klids.split()), credit])]
+                        ",".join(locales.split()), ",".join(klids.split()), credit, code, GROUP_OF[key]])]
     for position in positions:
         slot = legends[position]
         lines.append("\t".join(["k", position] + [shown(text) for text in slot] + ["%X" % dead.get(position, 0)]))
@@ -456,6 +612,8 @@ def main():
     args = parser.parse_args()
 
     ids = [layout[0] for layout in LAYOUTS]
+    if set(ids) != set(GROUP_OF):
+        sys.exit(f"Layouts and GROUPS differ: {sorted(set(ids) ^ set(GROUP_OF))}")
     if len(ids) != len(set(ids)):
         sys.exit("Duplicate layout id.")
     for field, label in ((4, "locale"), (5, "KLID")):
@@ -467,9 +625,11 @@ def main():
                 seen[value] = layout[0]
 
     out = [
-        "# UberDisplay keyboard layouts, format 1. Generated by android/tools/gen_keyboard_layouts.py; do not edit.",
+        "# UberDisplay keyboard layouts, format 2. Generated by android/tools/gen_keyboard_layouts.py; do not edit.",
         "# Legends from Unicode CLDR 43 keyboard charts (Unicode licence) and, for Colemak, Colemak-DH,",
-        "# Workman and BEPO, from xkeyboard-config (MIT/X11-style licences). See assets/licenses/.",
+        "# Workman, Norman, Programmer Dvorak and BEPO, from xkeyboard-config (MIT/X11-style licences).",
+        "# See assets/licenses/.",
+        "\t".join(["g"] + list(GROUPS)),
     ]
     for layout in LAYOUTS:
         lines, physical, flags, exceptions, blank = build(layout, args.cldr, args.xkb)

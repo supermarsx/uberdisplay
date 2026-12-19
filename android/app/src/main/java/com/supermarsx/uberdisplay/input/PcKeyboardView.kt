@@ -56,6 +56,10 @@ class PcKeyboardView @JvmOverloads constructor(
 
     private class Held(val key: Key, val sentCode: Int) {
         var usedAsChord = false
+
+        /** Space with "Swipe on Space" on: it is sent when the finger lifts, unless it swiped. */
+        var deferred = false
+        var startX = 0f
     }
 
     var listener: Listener? = null
@@ -78,7 +82,7 @@ class PcKeyboardView @JvmOverloads constructor(
             invalidate()
         }
 
-    /** auto, full, tkl, 75, 60, numpad or phone. Auto picks by the width available. */
+    /** auto or one of [KeyboardBoards.NAMES]. Auto picks by the width available. */
     var layoutMode: String = "auto"
         set(value) {
             if (field == value) return
@@ -122,6 +126,33 @@ class PcKeyboardView @JvmOverloads constructor(
                 invalidate()
             }
         }
+
+    /** Physical form, modifier style and the language key; see [BoardOptions]. */
+    var boardOptions = BoardOptions()
+        set(value) {
+            if (field == value) return
+            field = value
+            activeLayout = ""
+            if (width > 0 && height > 0) {
+                rebuild(width)
+                layoutKeys(width.toFloat(), height.toFloat())
+                invalidate()
+            }
+        }
+
+    /** Which screen the keyboard is on, for "A layout for each mode"; see [KeyboardSwitcher]. */
+    var localeMode = KeyboardSwitcher.MODE_KEYBOARD
+
+    /** Swaps Control and Command where the board and the PC differ; see [KeyOutput]. */
+    private val output = KeyOutput()
+    private var spaceSwipe = false
+    private var spaceNote = ""
+    private var spaceNoteUntil = 0L
+    private var langLong = false
+    private val langLongPress = Runnable {
+        langLong = true
+        showLayoutPicker()
+    }
 
     /** "Type the characters shown": decides per key press between a character and a position. */
     private val typing = KeyTyping(RemoteText)
@@ -212,7 +243,7 @@ class PcKeyboardView @JvmOverloads constructor(
         if (wanted == activeLayout && rows.isNotEmpty()) return
         releaseAll()
         activeLayout = wanted
-        rows = KeyboardLocalizer.localize(KeyboardLayouts.build(wanted), wanted, keyboardLocale)
+        rows = KeyboardLocalizer.localize(KeyboardLayouts.build(wanted), wanted, keyboardLocale, boardOptions)
             .map { row -> row.map { Key(it) } }
         val hasFunctionRow = KeyboardLayouts.hasFunctionRow(wanted)
         rowWeights = FloatArray(rows.size) { if (it == 0 && hasFunctionRow) 0.78f else 1f }
@@ -314,9 +345,19 @@ class PcKeyboardView @JvmOverloads constructor(
                 }
                 canvas.drawRoundRect(key.rect, radius, radius, stroke)
 
+                if (key.kind == KeyKind.LANG) {
+                    // A globe and the short code of the layout in use.
+                    KeyLegendPainter.languageKey(
+                        canvas, key.rect, key.label, text, stroke, if (pressed) colorInk else colorMuted, density
+                    )
+                    continue
+                }
                 val fnActive = fnLatched && key.fnLabel != null
                 val legends = if (fnActive) key.fnLegends else key.legends
                 val label = when {
+                    // Space names the layout for a moment after a change.
+                    key.code == KeyEvent.KEYCODE_SPACE && key.kind == KeyKind.NORMAL &&
+                        SystemClock.uptimeMillis() < spaceNoteUntil -> spaceNote
                     legends != null -> legends.keycap(shift, altGr)
                     fnActive -> key.fnLabel!!
                     shift && key.shifted != null -> key.shifted
@@ -368,12 +409,15 @@ class PcKeyboardView @JvmOverloads constructor(
                 val index = event.actionIndex
                 val key = keyAt(event.getX(index), event.getY(index)) ?: return true
                 pointerDown(event.getPointerId(index), key)
+                held[event.getPointerId(index)]?.startX = event.getX(index)
             }
+            MotionEvent.ACTION_MOVE -> if (spaceSwipe) spaceSwiped(event)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
                 pointerUp(event.getPointerId(event.actionIndex))
             MotionEvent.ACTION_CANCEL -> {
                 // A cancelled touch is not a tap, so it must not latch a modifier.
                 stopRepeat()
+                handler.removeCallbacks(langLongPress)
                 for (entry in held.values) {
                     if (entry.sentCode != 0) emit(entry.sentCode, false)
                 }
@@ -401,9 +445,21 @@ class PcKeyboardView @JvmOverloads constructor(
 
     private fun pointerDown(pointerId: Int, key: Key) {
         keyFeedback(key, FeedbackEvent.KEY_DOWN)
+        if (spaceSwipe && key.kind == KeyKind.NORMAL && key.code == KeyEvent.KEYCODE_SPACE) {
+            // Sent when the finger lifts, so that a swipe along the bar changes the layout instead.
+            held[pointerId] = Held(key, 0).also { it.deferred = true }
+            invalidate()
+            return
+        }
         when (key.kind) {
             KeyKind.FN -> {
                 fnLatched = !fnLatched
+            }
+            KeyKind.LANG -> {
+                // A tap steps to the next layout, a long press opens the picker.
+                langLong = false
+                handler.postDelayed(langLongPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                held[pointerId] = Held(key, 0)
             }
             KeyKind.MODIFIER -> {
                 if (latched.remove(key.code) != null) {
@@ -442,8 +498,18 @@ class PcKeyboardView @JvmOverloads constructor(
     private fun pointerUp(pointerId: Int) {
         val entry = held.remove(pointerId) ?: return
         keyFeedback(entry.key, FeedbackEvent.KEY_UP)
+        if (entry.deferred) {
+            tapSpace(entry.key)
+            invalidate()
+            return
+        }
         when (entry.key.kind) {
             KeyKind.FN -> Unit
+            KeyKind.LANG -> {
+                handler.removeCallbacks(langLongPress)
+                // With a single layout to switch between there is nothing to step to.
+                if (!langLong && !cycleLayout(1)) showLayoutPicker()
+            }
             KeyKind.MODIFIER -> {
                 if (entry.sentCode != 0) {
                     if (stickyModifiers && !entry.usedAsChord) {
@@ -471,12 +537,10 @@ class PcKeyboardView @JvmOverloads constructor(
     /** Lets go of every key the host still believes is held. */
     fun releaseAll() {
         stopRepeat()
+        handler.removeCallbacks(langLongPress)
         typing.clear()
-        for (entry in held.values) {
-            if (entry.sentCode != 0) emit(entry.sentCode, false)
-        }
+        for (code in KeyOutput.releaseOrder(held.values.map { it.sentCode }, latched.keys)) emit(code, false)
         held.clear()
-        for (key in latched.values) emit(key.code, false)
         latched.clear()
         fnLatched = false
         afterglow.clear()
@@ -507,11 +571,15 @@ class PcKeyboardView @JvmOverloads constructor(
             latched.containsKey(KeyEvent.KEYCODE_SHIFT_RIGHT)
     }
 
+    /** The third-level key: the right Alt, and on a macOS layout either Option key. */
+    private fun isLevel3(code: Int): Boolean = code == KeyEvent.KEYCODE_ALT_RIGHT ||
+        (code == KeyEvent.KEYCODE_ALT_LEFT && keyboardLocale?.apple == true)
+
     private fun isAltGrActive(): Boolean =
-        held.values.any { it.sentCode == KeyEvent.KEYCODE_ALT_RIGHT } || latched.containsKey(KeyEvent.KEYCODE_ALT_RIGHT)
+        held.values.any { isLevel3(it.sentCode) } || latched.keys.any { isLevel3(it) }
 
     private fun isLevelModifier(code: Int): Boolean = code == KeyEvent.KEYCODE_SHIFT_LEFT ||
-        code == KeyEvent.KEYCODE_SHIFT_RIGHT || code == KeyEvent.KEYCODE_ALT_RIGHT
+        code == KeyEvent.KEYCODE_SHIFT_RIGHT || isLevel3(code)
 
     /** Ctrl, the left Alt or Win is down: the key is part of a shortcut and goes out by position. */
     private fun commandModifierActive(): Boolean =
@@ -540,7 +608,77 @@ class PcKeyboardView @JvmOverloads constructor(
     }
 
     private fun emit(code: Int, down: Boolean) {
-        listener?.onKey(code, down)
+        listener?.onKey(output.send(code, down), down)
+    }
+
+    /** Space let go without a swipe, with "Swipe on Space" on: the press and release go out now. */
+    private fun tapSpace(key: Key) {
+        for (other in held.values) {
+            if (other.key.kind == KeyKind.MODIFIER) other.usedAsChord = true
+        }
+        val typed = typing.type(key.legends, isShiftActive(), isAltGrActive(), commandModifierActive())
+        if (typed == null) {
+            emit(key.code, true)
+            emit(key.code, false)
+        } else if (typed.isNotEmpty()) {
+            sendTyped(typed)
+        }
+        for (latchedKey in latched.values.toList()) emit(latchedKey.code, false)
+        latched.clear()
+    }
+
+    /** A swipe along Space: to the right for the next layout, to the left for the one before. */
+    private fun spaceSwiped(event: MotionEvent) {
+        for (i in 0 until event.pointerCount) {
+            val id = event.getPointerId(i)
+            val entry = held[id] ?: continue
+            if (!entry.deferred) continue
+            val dx = event.getX(i) - entry.startX
+            if (kotlin.math.abs(dx) < SPACE_SWIPE_DP * density) continue
+            held.remove(id)
+            if (!cycleLayout(if (dx > 0) 1 else -1)) invalidate()
+            return
+        }
+    }
+
+    /**
+     * Changes the keyboard language at once, without a new session. Every key and modifier
+     * still down is let go first, the choice is stored for this mode, the board is rebuilt to
+     * fit the frame, and Space names the new layout for a moment.
+     */
+    fun switchLayout(id: String) {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        releaseAll()
+        KeyboardSwitcher.store(prefs, localeMode, id)
+        applyPrefs(prefs)
+        spaceNote = keyboardLocale?.name.orEmpty()
+        spaceNoteUntil = SystemClock.uptimeMillis() + SPACE_NOTE_MS
+        postInvalidateDelayed(SPACE_NOTE_MS + 16L)
+        invalidate()
+    }
+
+    /**
+     * Steps to the next (or, with -1, the previous) of the layouts chosen in "Layouts to
+     * switch between". False when there is no other layout to step to.
+     */
+    fun cycleLayout(step: Int = 1): Boolean {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val set = KeyboardLocaleSet.get(context)
+        val locale = resources.configuration.locales[0]
+        val enabled = KeyboardSwitcher.enabled(
+            prefs.getString(KeyboardSwitcher.PREF_ENABLED, ""), keyboardLocale?.id,
+            set.forLocale(locale.language, locale.country, locale.script)?.id
+        ) { set.byId(it) != null }
+        val next = KeyboardSwitcher.next(enabled, keyboardLocale?.id, step) ?: return false
+        if (next == keyboardLocale?.id) return false
+        switchLayout(next)
+        return true
+    }
+
+    /** The picker over the keyboard: layouts, physical form, style and size. */
+    fun showLayoutPicker() {
+        releaseAll()
+        com.supermarsx.uberdisplay.settings.KeyboardLocaleUi.showSwitcher(this)
     }
 
     private fun startRepeat(code: Int) {
@@ -603,6 +741,8 @@ class PcKeyboardView @JvmOverloads constructor(
 
     companion object {
         const val MAX_KEY_ASPECT = 1.5f
+        private const val SPACE_NOTE_MS = 1500L
+        private const val SPACE_SWIPE_DP = 48f
     }
 
     /** Reads every on-screen keyboard setting; both keyboard screens call this on resume. */
@@ -615,7 +755,15 @@ class PcKeyboardView @JvmOverloads constructor(
         repeatIntervalMs = prefs.getInt("kbd_repeat_interval", 45).toLong()
         labelScale = prefs.getInt("kbd_label_scale", 100) / 100f
         layoutMode = prefs.getString("kbd_layout", "auto") ?: "auto"
-        keyboardLocale = if (isInEditMode) null else KeyboardLocaleSet.current(context, prefs)?.layout
+        val locale = if (isInEditMode) null else KeyboardLocaleSet.current(context, prefs, localeMode)?.layout
+        keyboardLocale = locale
+        boardOptions = BoardOptions.from(prefs, locale, layoutMode)
+        output.swapCommand = KeyOutput.swaps(
+            boardOptions.style == KeyboardStyle.APPLE,
+            BoardOptions.hostIsMac(prefs.getString(BoardOptions.PREF_HOST_OS, BoardOptions.AUTO), HostKeyboardLayout.os),
+            prefs.getString(BoardOptions.PREF_COMMAND_AS, KeyOutput.COMMAND_AS_CTRL)
+        )
+        spaceSwipe = prefs.getBoolean(KeyboardSwitcher.PREF_SPACE_SWIPE, false)
         typing.characters = prefs.getBoolean(KeyboardLocaleSet.PREF_TYPE_CHARS, false)
     }
 }

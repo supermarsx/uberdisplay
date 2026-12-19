@@ -22,7 +22,183 @@
     <string name="kbd_locale_ime_zh">Chinese is typed through the input method on the PC, on US keys: Shift switches it between Chinese and English, Win+Space changes the input method.</string>
 
     <string name="kbd_type_chars_title">Type the characters shown</string>
-    <string name="kbd_type_chars_summary">Sends each character itself instead of the key position, so the result does not depend on the layout set on the PC. Dead keys are combined on this device. Shortcuts with Ctrl, Alt or Win, and keys without a character, are still sent as keys. Used only with a PC whose host accepts typed characters.</string>
+    <string name="kbd_type_chars_summary">Sends each character itself instead of the key position, so the result does not depend on the layout set on the PC. Dead keys are combined on this device. Shortcuts with Ctrl, Alt, Win or Command, and keys without a character, are still sent as keys. Used only with a PC whose host accepts typed characters.</string>
     <string name="kbd_type_chars_unsupported">Not available: the host on the connected PC does not accept typed characters. Keys are sent by position.</string>
     <string name="kbd_locale_button">Language</string>
+
+    <!-- The layout list: headings and favourites. -->
+    <string name="kbd_locale_head_enabled">Switching between</string>
+    <string name="kbd_locale_head_favorites">Favourites</string>
+    <string name="kbd_locale_head_recent">Recent</string>
+    <string name="kbd_locale_head_other">Other</string>
+    <string name="kbd_locale_favorite">Add to favourites</string>
+    <string name="kbd_locale_unfavorite">Remove from favourites</string>
+
+    <!-- The picker opened from the keyboard. -->
+    <string name="kbd_switch_reminder">The change applies at once. The layout set on the PC has to be the same one, unless \"Type the characters shown\" is on.</string>
+    <string name="kbd_switch_settings">Keyboard settings</string>
+    <string name="kbd_switch_choice">%1$s: %2$s</string>
+    <string name="kbd_size_title">Size</string>
+
+    <string name="kbd_enabled_title">Layouts to switch between</string>
+    <string name="kbd_enabled_summary_default">%1$s. The layout in use and the usual one for the language of this device. The language key on the keyboard steps through them in this order.</string>
+    <string name="kbd_enabled_summary">%1$s. The language key on the keyboard steps through them in this order.</string>
+    <string name="kbd_enabled_hint">A tap on the language key changes to the next layout in this order. Tap a layout to move or remove it.</string>
+    <string name="kbd_enabled_row">%1$d. %2$s</string>
+    <string name="kbd_enabled_add">Add</string>
+    <string name="kbd_enabled_done">Done</string>
+    <string name="kbd_enabled_up">Move up</string>
+    <string name="kbd_enabled_down">Move down</string>
+    <string name="kbd_enabled_remove">Remove</string>
+
+    <string name="kbd_lang_key_title">Language key</string>
+    <string-array name="kbd_lang_key_entries">
+        <item>Right of Space. A tap changes to the next layout, a long press opens the list</item>
+        <item>Left of Space. A tap changes to the next layout, a long press opens the list</item>
+        <item>Hidden</item>
+    </string-array>
+    <string-array name="kbd_lang_key_values">
+        <item>right</item>
+        <item>left</item>
+        <item>hidden</item>
+    </string-array>
+    <string name="kbd_space_swipe_title">Swipe on Space to change layout</string>
+    <string name="kbd_space_swipe_summary">A swipe along Space changes to the next layout, or to the previous one when swiped to the left. With this on, Space is sent when the finger lifts and does not repeat while held.</string>
+    <string name="kbd_per_mode_title">A layout for each mode</string>
+    <string name="kbd_per_mode_summary">Keyboard, Keyboard and touchpad, and the keyboard over Second screen each keep their own layout. Off: they share one.</string>
+
+    <string name="kbd_physical_title">Physical form</string>
+    <string-array name="kbd_physical_entries">
+        <item>As the layout has it</item>
+        <item>ANSI: wide Enter, as in the US</item>
+        <item>ISO: tall Enter and a key beside the left Shift</item>
+        <item>JIS: Japanese, with the yen, ro and conversion keys</item>
+        <item>ABNT: Brazilian, ISO with a key beside the right Shift</item>
+        <item>Korean 103/106: ANSI with the Hangul and Hanja keys</item>
+    </string-array>
+    <string-array name="kbd_physical_short">
+        <item>As the layout</item>
+        <item>ANSI</item>
+        <item>ISO</item>
+        <item>JIS</item>
+        <item>ABNT</item>
+        <item>Korean</item>
+    </string-array>
+    <string-array name="kbd_physical_values">
+        <item>auto</item>
+        <item>ansi</item>
+        <item>iso</item>
+        <item>jis</item>
+        <item>abnt</item>
+        <item>ks</item>
+    </string-array>
+
+    <string name="kbd_style_title">Keyboard style</string>
+    <string-array name="kbd_style_entries">
+        <item>Automatic: Apple for a macOS layout, else PC</item>
+        <item>PC: Ctrl, Win, Alt</item>
+        <item>Apple: control, option, command</item>
+        <item>Linux or ChromeOS: the Windows key reads Super</item>
+    </string-array>
+    <string-array name="kbd_style_short">
+        <item>Automatic</item>
+        <item>PC</item>
+        <item>Apple</item>
+        <item>Linux</item>
+    </string-array>
+    <string-array name="kbd_style_values">
+        <item>auto</item>
+        <item>pc</item>
+        <item>apple</item>
+        <item>linux</item>
+    </string-array>
+
+    <string name="kbd_host_os_title">What the PC runs</string>
+    <string-array name="kbd_host_os_entries">
+        <item>Automatic</item>
+        <item>Windows</item>
+        <item>macOS</item>
+        <item>Linux</item>
+    </string-array>
+    <string-array name="kbd_host_os_values">
+        <item>auto</item>
+        <item>windows</item>
+        <item>macos</item>
+        <item>linux</item>
+    </string-array>
+    <string-array name="kbd_host_os_names">
+        <item>Windows</item>
+        <item>macOS</item>
+        <item>Linux</item>
+    </string-array>
+    <string name="kbd_host_os_reported">Automatic: %1$s, as the PC reports.</string>
+    <string name="kbd_host_os_unknown">Automatic: taken as Windows, because the PC does not report what it runs. Choose macOS for a Mac.</string>
+
+    <string name="kbd_cmd_as_title">Command acts as</string>
+    <string-array name="kbd_cmd_as_entries">
+        <item>Ctrl</item>
+        <item>Windows key</item>
+    </string-array>
+    <string-array name="kbd_cmd_as_values">
+        <item>ctrl</item>
+        <item>win</item>
+    </string-array>
+    <string name="kbd_cmd_as_same">Not used: the keyboard style and the PC are of the same kind, so every modifier is sent as it is.</string>
+    <string name="kbd_cmd_as_apple_ctrl">Apple keyboard, Windows or Linux PC: Command sends Ctrl, Control sends the Windows key, Option sends Alt.</string>
+    <string name="kbd_cmd_as_apple_win">Apple keyboard, Windows or Linux PC: Command sends the Windows key, Control sends Ctrl, Option sends Alt.</string>
+    <string name="kbd_cmd_as_pc_ctrl">PC keyboard, Mac: Ctrl sends Command, the Windows key sends Control, Alt sends Option.</string>
+    <string name="kbd_cmd_as_pc_win">PC keyboard, Mac: the Windows key sends Command, Ctrl sends Control, Alt sends Option.</string>
+
+    <!-- The sizes of the on-screen keyboard (setting kbd_layout). -->
+    <string-array name="kbd_size_entries">
+        <item>Automatic, by width</item>
+        <item>Full size, with number pad</item>
+        <item>Tenkeyless, no number pad</item>
+        <item>96%, compact with number pad</item>
+        <item>75%, compact with function row</item>
+        <item>65%, with a navigation column</item>
+        <item>60%, function keys behind Fn</item>
+        <item>Split 60%, parted in the middle</item>
+        <item>Ortholinear 60%, keys in a grid</item>
+        <item>Ortholinear 40%, digits behind Fn</item>
+        <item>Apple, with number pad</item>
+        <item>Apple, compact</item>
+        <item>Number pad only</item>
+        <item>Number pad for the left hand</item>
+        <item>Phone, narrow</item>
+    </string-array>
+    <string-array name="kbd_size_short">
+        <item>Automatic</item>
+        <item>Full size</item>
+        <item>Tenkeyless</item>
+        <item>96%</item>
+        <item>75%</item>
+        <item>65%</item>
+        <item>60%</item>
+        <item>Split</item>
+        <item>Ortho 60%</item>
+        <item>Ortho 40%</item>
+        <item>Apple full</item>
+        <item>Apple</item>
+        <item>Number pad</item>
+        <item>Left number pad</item>
+        <item>Phone</item>
+    </string-array>
+    <string-array name="kbd_size_values">
+        <item>auto</item>
+        <item>full</item>
+        <item>tkl</item>
+        <item>96</item>
+        <item>75</item>
+        <item>65</item>
+        <item>60</item>
+        <item>split</item>
+        <item>ortho</item>
+        <item>ortho40</item>
+        <item>apple-full</item>
+        <item>apple</item>
+        <item>numpad</item>
+        <item>numpad-left</item>
+        <item>phone</item>
+    </string-array>
 </resources>

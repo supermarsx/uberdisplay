@@ -2,7 +2,12 @@ package com.supermarsx.uberdisplay.input
 
 import android.view.KeyEvent
 
-enum class KeyKind { NORMAL, SPECIAL, MODIFIER, FN, GAP }
+enum class KeyKind {
+    NORMAL, SPECIAL, MODIFIER, FN, GAP,
+
+    /** The language key: it sends nothing and changes the keyboard language. */
+    LANG
+}
 
 /** One key of an on-screen keyboard layout; no drawing state, so layouts are plain data. */
 class KeySpec(
@@ -40,10 +45,11 @@ object KeyboardLayouts {
         "60" -> sixtyLayout()
         "numpad" -> numpadLayout()
         "phone" -> compactLayout()
-        else -> fullLayout()
+        else -> KeyboardBoards.build(name) ?: fullLayout()
     }
 
-    fun hasFunctionRow(name: String): Boolean = name == "full" || name == "tkl" || name == "75"
+    fun hasFunctionRow(name: String): Boolean =
+        name == "full" || name == "tkl" || name == "75" || KeyboardBoards.hasFunctionRow(name)
 
     private fun k(code: Int, label: String, shifted: String? = null) = KeySpec(code, label, shifted)
 

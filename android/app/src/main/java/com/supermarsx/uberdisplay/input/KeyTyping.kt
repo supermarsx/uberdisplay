@@ -162,4 +162,27 @@ object KeyLegendPainter {
         }
         paint.textAlign = align
     }
+
+    private val oval = RectF()
+
+    /**
+     * The language key: a globe drawn in lines above the short code of the layout, such as
+     * `DE`. [text] is a centred text paint, [line] a stroke paint; both are left changed.
+     */
+    fun languageKey(canvas: Canvas, rect: RectF, code: String, text: Paint, line: Paint, color: Int, density: Float) {
+        val r = minOf(rect.height() * 0.17f, rect.width() * 0.22f)
+        val cx = rect.centerX()
+        val cy = rect.top + rect.height() * 0.36f
+        line.strokeWidth = maxOf(1f, density)
+        line.color = color
+        line.alpha = 255
+        canvas.drawCircle(cx, cy, r, line)
+        oval.set(cx - r * 0.45f, cy - r, cx + r * 0.45f, cy + r)
+        canvas.drawOval(oval, line)
+        canvas.drawLine(cx - r, cy, cx + r, cy, line)
+        if (code.isEmpty()) return
+        text.color = color
+        text.textSize = minOf(rect.height() * 0.24f, rect.width() / (code.length * 0.8f))
+        canvas.drawText(code, cx, rect.top + rect.height() * 0.84f, text)
+    }
 }
