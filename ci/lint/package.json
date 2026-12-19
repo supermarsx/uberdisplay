@@ -5,12 +5,13 @@
   "description": "Lint and format tools for CI, kept apart from pc/package.json so the app's dependencies stay untouched.",
   "type": "module",
   "scripts": {
-    "eslint": "eslint --config eslint.config.mjs ../../pc/app ../../pc/scripts",
-    "prettier": "prettier --config ../../pc/.prettierrc.json --ignore-path ../../pc/.prettierignore --check \"../../pc/app/**/*.{ts,tsx,css}\" \"../../pc/scripts/**/*.mjs\"",
-    "prettier:write": "prettier --config ../../pc/.prettierrc.json --ignore-path ../../pc/.prettierignore --write \"../../pc/app/**/*.{ts,tsx,css}\" \"../../pc/scripts/**/*.mjs\""
+    "eslint": "cd ../../pc && node ../ci/lint/node_modules/eslint/bin/eslint.js --config ../ci/lint/eslint.config.mjs app scripts",
+    "prettier": "cd ../../pc && node ../ci/lint/node_modules/prettier/bin/prettier.cjs --check \"app/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\"",
+    "prettier:write": "cd ../../pc && node ../ci/lint/node_modules/prettier/bin/prettier.cjs --write \"app/**/*.{ts,tsx,css}\" \"scripts/**/*.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.1.4",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.0",
