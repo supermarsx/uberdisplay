@@ -123,29 +123,68 @@ impl CursorOverlay {
     fn draw_row(&self, row: usize, line: &mut [u8]) {
         let cursor_row = (row as i64 - self.y as i64) as usize;
         let pixels = &self.pixels[cursor_row * self.width as usize..][..self.width as usize];
-        let line_width = (line.len() / 4) as i64;
-        for (cx, pixel) in pixels.iter().enumerate() {
-            let x = self.x as i64 + cx as i64;
-            if x < 0 || x >= line_width {
+        draw_pixels(pixels, self.x, line);
+    }
+}
+
+/// Draws one row of pointer pixels into `line` (BGRA), the first at column `x`.
+fn draw_pixels(pixels: &[CursorPixel], x: i32, line: &mut [u8]) {
+    let line_width = (line.len() / 4) as i64;
+    for (cx, pixel) in pixels.iter().enumerate() {
+        let x = x as i64 + cx as i64;
+        if x < 0 || x >= line_width {
+            continue;
+        }
+        let dst = &mut line[x as usize * 4..x as usize * 4 + 3];
+        match *pixel {
+            CursorPixel::Transparent => {}
+            CursorPixel::Blend(color, 255) => dst.copy_from_slice(&color),
+            CursorPixel::Blend(color, alpha) => {
+                let a = alpha as u32;
+                for channel in 0..3 {
+                    let mixed = color[channel] as u32 * a + dst[channel] as u32 * (255 - a);
+                    dst[channel] = ((mixed + 127) / 255) as u8;
+                }
+            }
+            CursorPixel::Xor(color) => {
+                for channel in 0..3 {
+                    dst[channel] ^= color[channel];
+                }
+            }
+        }
+    }
+}
+
+impl CursorOverlay {
+    /// The pointer's rectangle cut to a picture of `width` x `height`: `(x, y, w, h)`, or
+    /// `None` when it lies outside.
+    pub fn visible_rect(&self, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
+        let left = self.x.max(0) as i64;
+        let top = self.y.max(0) as i64;
+        let right = (self.x as i64 + self.width as i64).min(width as i64);
+        let bottom = (self.y as i64 + self.height as i64).min(height as i64);
+        (right > left && bottom > top)
+            .then(|| (left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
+    }
+
+    /// Draws the pointer over `patch`, tightly packed BGRA pixels of the picture rectangle
+    /// `(x, y, w, h)` as `visible_rect` gives it.
+    pub fn draw_into(&self, patch: &mut [u8], rect: (u32, u32, u32, u32)) {
+        let (x, y, w, h) = rect;
+        let row_len = w as usize * 4;
+        if patch.len() < row_len * h as usize {
+            return;
+        }
+        // Shift the pointer so that the patch's left edge is column 0.
+        let shifted = Self { x: self.x - x as i32, pixels: Vec::new(), ..*self };
+        for (index, line) in patch.chunks_exact_mut(row_len).take(h as usize).enumerate() {
+            let row = y as usize + index;
+            if !self.covers_row(row) {
                 continue;
             }
-            let dst = &mut line[x as usize * 4..x as usize * 4 + 3];
-            match *pixel {
-                CursorPixel::Transparent => {}
-                CursorPixel::Blend(color, 255) => dst.copy_from_slice(&color),
-                CursorPixel::Blend(color, alpha) => {
-                    let a = alpha as u32;
-                    for channel in 0..3 {
-                        let mixed = color[channel] as u32 * a + dst[channel] as u32 * (255 - a);
-                        dst[channel] = ((mixed + 127) / 255) as u8;
-                    }
-                }
-                CursorPixel::Xor(color) => {
-                    for channel in 0..3 {
-                        dst[channel] ^= color[channel];
-                    }
-                }
-            }
+            let cursor_row = (row as i64 - self.y as i64) as usize;
+            let pixels = &self.pixels[cursor_row * self.width as usize..][..self.width as usize];
+            draw_pixels(pixels, shifted.x, line);
         }
     }
 }
@@ -300,6 +339,58 @@ pub fn bgra_to_nv12(
             first_row += rows;
         }
     });
+    Ok(())
+}
+
+/// Converts the part of `src` that `placement` names (its crop) into its place (its content
+/// rectangle) in an NV12 frame of the placement's size; the rest of the frame is black.
+/// `scratch` is reused between calls. This is the CPU fallback of the GPU scaler.
+pub fn bgra_to_nv12_placed(
+    src: BgraView<'_>,
+    cursor: Option<&CursorOverlay>,
+    placement: &crate::stream_geometry::Placement,
+    out: &mut [u8],
+    scratch: &mut Vec<u8>,
+    threads: usize,
+) -> Result<(), String> {
+    let crop = placement.crop;
+    let inside = crop.width > 0
+        && crop.height > 0
+        && crop.left + crop.width <= src.width
+        && crop.top + crop.height <= src.height;
+    if !inside || !src.is_valid() {
+        return Err("the source rectangle lies outside the picture".to_string());
+    }
+    let start = crop.top as usize * src.pitch + crop.left as usize * 4;
+    let view = BgraView { data: &src.data[start..], pitch: src.pitch, width: crop.width, height: crop.height };
+    let moved = cursor.map(|cursor| CursorOverlay {
+        x: cursor.x - crop.left as i32,
+        y: cursor.y - crop.top as i32,
+        ..cursor.clone()
+    });
+    let (fw, fh) = (placement.frame_width as usize, placement.frame_height as usize);
+    if !placement.letterboxed {
+        return bgra_to_nv12(view, moved.as_ref(), out, placement.frame_width, placement.frame_height, threads);
+    }
+    if out.len() != fw * fh * 3 / 2 {
+        return Err("NV12 buffer has the wrong size".to_string());
+    }
+    // NV12 shares one chroma sample between 2x2 pixels: the content goes on even positions.
+    let picture = placement.content;
+    let (px, py) = ((picture.left & !1) as usize, (picture.top & !1) as usize);
+    let pw = ((picture.width & !1).max(2) as usize).min(fw - px);
+    let ph = ((picture.height & !1).max(2) as usize).min(fh - py);
+    scratch.resize(pw * ph * 3 / 2, 0);
+    bgra_to_nv12(view, moved.as_ref(), scratch, pw as u32, ph as u32, threads)?;
+    let (luma, chroma) = out.split_at_mut(fw * fh);
+    luma.fill(16);
+    chroma.fill(128);
+    for row in 0..ph {
+        luma[(py + row) * fw + px..][..pw].copy_from_slice(&scratch[row * pw..][..pw]);
+    }
+    for row in 0..ph / 2 {
+        chroma[(py / 2 + row) * fw + px..][..pw].copy_from_slice(&scratch[pw * ph + row * pw..][..pw]);
+    }
     Ok(())
 }
 
@@ -527,6 +618,8 @@ pub struct OutputInfo {
 
 #[cfg(windows)]
 pub use imp::{list_outputs, ScreenCapturer};
+#[cfg(windows)]
+pub(crate) use imp::{current_mode, grab_display, open_output};
 
 #[cfg(not(windows))]
 pub fn list_outputs() -> Vec<OutputInfo> {
@@ -699,6 +792,28 @@ mod imp {
             }
         }
         Ok(found)
+    }
+
+    /// The adapter and output of a display, for a capture that keeps frames on the GPU.
+    pub(crate) fn open_output(
+        target_id: Option<&str>,
+    ) -> Result<(IDXGIAdapter1, IDXGIOutput, OutputInfo), String> {
+        find_output(target_id).map(|found| (found.adapter, found.output, found.info))
+    }
+
+    /// Size and refresh rate of a display's current mode.
+    pub(crate) fn current_mode(target_id: Option<&str>) -> Option<(u32, u32, u32)> {
+        display_mode(target_id)
+    }
+
+    /// Copies a display through GDI into top-down BGRA of the given size.
+    pub(crate) fn grab_display(
+        target_id: Option<&str>,
+        width: u32,
+        height: u32,
+        buffer: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        capture_bgra_gdi(width as i32, height as i32, target_id, buffer)
     }
 
     /// Every display attached to the desktop.

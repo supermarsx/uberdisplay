@@ -244,6 +244,160 @@ pub fn plan(
     }
 }
 
+/// What the stream layer does with each picture: which part of the source it takes (`crop`)
+/// and where that part goes in the encoded frame (`content`); the rest of the frame is black.
+/// The GPU scaler and the CPU fallback both work from this, and it is what the stream status
+/// reports, so the picture and the pointer mapping cannot disagree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    /// Size of the source picture as captured.
+    pub source_width: u32,
+    pub source_height: u32,
+    /// The part of the source that is shown, in source pixels.
+    pub crop: PixelRect,
+    /// Size of the encoded frame; even.
+    pub frame_width: u32,
+    pub frame_height: u32,
+    /// Where the crop goes in the frame, in frame pixels.
+    pub content: PixelRect,
+    /// The crop fills a content rectangle of another shape.
+    pub stretched: bool,
+    /// The content does not cover the whole frame.
+    pub letterboxed: bool,
+}
+
+impl Default for PixelRect {
+    fn default() -> Self {
+        Self::whole(0, 0)
+    }
+}
+
+impl Placement {
+    fn finish(source: (u32, u32), crop: PixelRect, frame: (u32, u32), content: PixelRect) -> Self {
+        let shape_differs = (crop.width as u64 * content.height as u64)
+            .abs_diff(crop.height as u64 * content.width as u64)
+            > (crop.width.max(crop.height) as u64) * 3;
+        Self {
+            source_width: source.0,
+            source_height: source.1,
+            crop,
+            frame_width: frame.0,
+            frame_height: frame.1,
+            content,
+            stretched: shape_differs,
+            letterboxed: content != PixelRect::whole(frame.0, frame.1),
+        }
+    }
+
+    /// The whole source scaled to the whole frame, whatever their shapes (a size set by hand).
+    pub fn whole(source: (u32, u32), frame: (u32, u32)) -> Self {
+        let source = (source.0.max(1), source.1.max(1));
+        let frame = (even(frame.0 as f64), even(frame.1 as f64));
+        Self::finish(source, PixelRect::whole(source.0, source.1), frame, PixelRect::whole(frame.0, frame.1))
+    }
+
+    /// `crop` (cut to the source; `None` is all of it) into a frame of `frame` pixels. Without
+    /// `stretch` the crop keeps its shape and is centred with black bars; a difference of up
+    /// to two pixels from even rounding is absorbed instead of shown as a hairline bar.
+    pub fn with_crop(source: (u32, u32), crop: Option<PixelRect>, frame: (u32, u32), stretch: bool) -> Self {
+        let source = (source.0.max(1), source.1.max(1));
+        let frame = (even(frame.0 as f64), even(frame.1 as f64));
+        let crop = crop
+            .map(|crop| {
+                let left = crop.left.min(source.0 - 1);
+                let top = crop.top.min(source.1 - 1);
+                PixelRect { left, top, width: crop.width.min(source.0 - left), height: crop.height.min(source.1 - top) }
+            })
+            .filter(|crop| crop.width > 0 && crop.height > 0)
+            .unwrap_or(PixelRect::whole(source.0, source.1));
+        let (cw, ch) = (crop.width as u64, crop.height as u64);
+        let (fw, fh) = (frame.0 as u64, frame.1 as u64);
+        let content = if stretch || cw * fh == ch * fw {
+            PixelRect::whole(frame.0, frame.1)
+        } else {
+            let (mut width, mut height) =
+                if cw * fh > ch * fw { (fw, (ch * fw + cw / 2) / cw) } else { ((cw * fh + ch / 2) / ch, fh) };
+            width = (width & !1).clamp(2, fw);
+            height = (height & !1).clamp(2, fh);
+            if fw - width <= 2 {
+                width = fw;
+            }
+            if fh - height <= 2 {
+                height = fh;
+            }
+            PixelRect {
+                left: (((fw - width) / 2) & !1) as u32,
+                top: (((fh - height) / 2) & !1) as u32,
+                width: width as u32,
+                height: height as u32,
+            }
+        };
+        Self::finish(source, crop, frame, content)
+    }
+
+    /// What a `plan` asks of the stream, for a source that is captured at `captured` pixels.
+    /// When the capture's size differs from the one the plan was made for (a mode or DPI
+    /// change since), the crop is scaled to the captured size; the second value says so.
+    pub fn from_plan(plan: &Plan, captured: (u32, u32)) -> (Self, Option<String>) {
+        let planned = (plan.source_width.max(1), plan.source_height.max(1));
+        let captured = (captured.0.max(1), captured.1.max(1));
+        let frame = (plan.frame_width, plan.frame_height);
+        let mut note = None;
+        let crop = if planned == captured {
+            plan.crop
+        } else {
+            note = Some(format!(
+                "the display is {}x{} now, the plan was made for {}x{}: its crop was scaled",
+                captured.0, captured.1, planned.0, planned.1
+            ));
+            let sx = captured.0 as f64 / planned.0 as f64;
+            let sy = captured.1 as f64 / planned.1 as f64;
+            let left = ((plan.crop.left as f64 * sx).round() as u32).min(captured.0 - 1);
+            let top = ((plan.crop.top as f64 * sy).round() as u32).min(captured.1 - 1);
+            PixelRect {
+                left,
+                top,
+                width: ((plan.crop.width as f64 * sx).round() as u32).clamp(1, captured.0 - left),
+                height: ((plan.crop.height as f64 * sy).round() as u32).clamp(1, captured.1 - top),
+            }
+        };
+        let content = plan.content;
+        let fits = content.width > 0
+            && content.height > 0
+            && content.left + content.width <= frame.0
+            && content.top + content.height <= frame.1;
+        if !fits {
+            return (Self::with_crop(captured, Some(crop), frame, false), note);
+        }
+        (Self::finish(captured, crop, frame, content), note)
+    }
+
+    pub fn frame_size(&self) -> (u32, u32) {
+        (self.frame_width, self.frame_height)
+    }
+
+    /// `"crop 97,0 1726x1080 -> 2800x1752"`, `"1:1 in 2800x1752"` and so on, for logs.
+    pub fn describe(&self) -> String {
+        let (crop, content) = (self.crop, self.content);
+        let mut text = if (crop.width, crop.height) == (content.width, content.height) {
+            "1:1".to_string()
+        } else {
+            format!("{}x{} -> {}x{}", crop.width, crop.height, content.width, content.height)
+        };
+        if crop != PixelRect::whole(self.source_width, self.source_height) {
+            text = format!("crop {},{} {text}", crop.left, crop.top);
+        }
+        if self.letterboxed {
+            text.push_str(&format!(" in {}x{}", self.frame_width, self.frame_height));
+        }
+        if self.stretched {
+            text.push_str(" stretched");
+        }
+        text
+    }
+}
+
 /// A rectangle as fractions of something else, each value 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

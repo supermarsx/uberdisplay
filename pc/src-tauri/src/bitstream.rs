@@ -66,12 +66,16 @@ fn nal_kind(codec: CodecId, nal: &[u8]) -> NalKind {
 pub fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     let mut starts = Vec::new();
     let mut i = 0;
+    // A start code ends in a 1, so the byte two ahead tells how far it is safe to jump: this
+    // looks at about every third byte of the payload.
     while i + 3 <= data.len() {
-        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            starts.push((i, i + 3));
-            i += 3;
-        } else {
-            i += 1;
+        match data[i + 2] {
+            1 if data[i] == 0 && data[i + 1] == 0 => {
+                starts.push((i, i + 3));
+                i += 3;
+            }
+            0 => i += 1,
+            _ => i += 3,
         }
     }
     let mut units = Vec::with_capacity(starts.len());

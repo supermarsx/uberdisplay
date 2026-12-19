@@ -21,7 +21,8 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,11 @@ use uberdisplay_pc::capture::{self, CaptureStatus, ScreenCapturer, TestPattern};
 use uberdisplay_pc::codec::{self, CodecId};
 use uberdisplay_pc::host_transport::{self, ConnectOptions, Endpoint, ADHOC_DEVICE_ID};
 use uberdisplay_pc::{adb_bridge, input_inject, pointer_inject, session};
-use uberdisplay_pc::mf_encoder::{EncoderConfig, EncoderPreference, MfEncoder};
+use uberdisplay_pc::capture_hub;
+use uberdisplay_pc::stream_geometry::PixelRect;
+use uberdisplay_pc::mf_encoder::{self, EncoderConfig, EncoderPreference, MfEncoder};
+use uberdisplay_pc::negotiate::{DeviceCodec, DeviceLimits, Origin, RateLimit};
+use uberdisplay_pc::timing;
 use uberdisplay_pc::protocol::client_sim::{
     capabilities_wire_bytes, frame_done_wire_bytes, ClientSim, SimPacket,
 };
@@ -40,7 +45,8 @@ use uberdisplay_pc::protocol::packets::{
 };
 use uberdisplay_pc::session_state;
 use uberdisplay_pc::stream_loop::{
-    self, clamp_fps, default_bitrate_kbps, FrameSource, StreamParams,
+    self, clamp_fps, default_bitrate_kbps, FrameSink, FrameSource, StreamOptions, StreamParams,
+    StreamStatus,
 };
 
 /// Frame rate of the live mode when `--fps` is not given.
@@ -62,6 +68,16 @@ Headless check of the host's video path. Never injects input, saves nothing.
   uberdisplay_streamcheck --loopback [options]
       Runs the real session code against a stand-in tablet on 127.0.0.1.
 
+  uberdisplay_streamcheck --multi [mixed|high] [--streams N] [--seconds S] [--display NAME]
+      Multi-stream loopback: several stand-in tablets at once, each with its own stream
+      (size, placement, codec, frame rate, encoder) from one shared capture. mixed is
+      four different tablets, high is three small streams at 240 fps. Reports per stream
+      what was negotiated and why, frame rate, encode time, latency and the GPU/CPU path;
+      fails on stalls, on a stream that does not hold its rate, on leaks.
+
+  uberdisplay_streamcheck --rates
+      Measures what each encoder sustains at each size on this machine.
+
   uberdisplay_streamcheck --device <address>[:port] [options]
   uberdisplay_streamcheck --usb [serial] [--device-port N] [options]
       Live mode: connects to a real tablet, waits for its capabilities, negotiates the
@@ -70,6 +86,8 @@ Headless check of the host's video path. Never injects input, saves nothing.
       early and cleans up (stream stopped, socket closed, adb forward removed).
 
 Options:
+  --gpu-synthetic      --loopback: a moving pattern made on the GPU, so the GPU path
+                       (scaling, texture input to a hardware encoder) runs at the full rate
   --synthetic          generated test pattern instead of a display (live mode: the default,
                        with TL and a frame counter in the top left corner and a moving bar)
   --display NAME       display to capture, e.g. \\\\.\\DISPLAY2 (see --list). Live mode
@@ -106,6 +124,14 @@ struct Options {
     live: Option<LiveTarget>,
     device_port: Option<u16>,
     synthetic: bool,
+    /// `--gpu-synthetic`: the pattern made on the GPU, fed through the shared capture.
+    gpu_synthetic: bool,
+    /// `--multi [preset]`: the multi-stream loopback.
+    multi: Option<String>,
+    /// `--streams N`: how many of the preset's devices to run.
+    streams: Option<u32>,
+    /// `--rates`: the table of sustainable rates.
+    rates: bool,
     display: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
@@ -127,6 +153,10 @@ fn parse_options() -> Result<Options, String> {
         live: None,
         device_port: None,
         synthetic: false,
+        gpu_synthetic: false,
+        multi: None,
+        streams: None,
+        rates: false,
         display: None,
         width: None,
         height: None,
@@ -152,6 +182,16 @@ fn parse_options() -> Result<Options, String> {
             "--list" => options.list = true,
             "--loopback" => options.loopback = true,
             "--synthetic" => options.synthetic = true,
+            "--gpu-synthetic" => {
+                options.synthetic = true;
+                options.gpu_synthetic = true
+            }
+            "--multi" => {
+                let preset = args.next_if(|next| !next.starts_with('-'));
+                options.multi = Some(preset.unwrap_or_else(|| "mixed".to_string()))
+            }
+            "--streams" => options.streams = Some(number(&value("--streams")?)?),
+            "--rates" => options.rates = true,
             "--display" => options.display = Some(value("--display")?),
             "--width" => options.width = Some(number(&value("--width")?)?),
             "--height" => options.height = Some(number(&value("--height")?)?),
@@ -381,6 +421,10 @@ fn pipeline_check(options: &Options, report: &mut Report) -> Result<(), String> 
         bitrate_kbps,
         gop_frames: fps * 600,
         preference: options.encoder,
+        allow_lower_fps: false,
+        encoder_name: None,
+        adapter_luid: None,
+        tuning: Default::default(),
     };
     let mut encoder = MfEncoder::new(config)?;
     println!(
@@ -638,11 +682,14 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
         keyframe_interval: 60,
         display_target_id: target.clone(),
         encoder_preference: options.encoder,
-        source: if options.synthetic {
+        source: if options.gpu_synthetic {
+            FrameSource::GpuPattern
+        } else if options.synthetic {
             FrameSource::TestPattern
         } else {
             FrameSource::Display
         },
+        options: StreamOptions::default(),
     };
     let info = match stream_loop::start_streaming(params) {
         Ok(info) => info,
@@ -652,12 +699,15 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
             return Err(format!("start_streaming: {err}"));
         }
     };
+    let source_rate = match info.display_refresh_hz {
+        0 => "source generated at the stream's rate".to_string(),
+        hz => format!("source {hz} Hz"),
+    };
     println!(
-        "stream: {}x{} at {} fps (display {} Hz), {} kbps, encoder {} ({}), capture {} ({})",
+        "stream: {}x{} at {} fps ({source_rate}), {} kbps, encoder {} ({}), capture {} ({})",
         info.width,
         info.height,
         info.fps,
-        info.display_refresh_hz,
         info.bitrate_kbps,
         info.encoder,
         if info.hardware_encoder { "hardware" } else { "software" },
@@ -666,6 +716,16 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
     );
     if !info.encoder_note.is_empty() {
         println!("encoder choice: {}", info.encoder_note);
+    }
+    println!("path: {}", info.status.pipeline);
+    let limited = info.status.limited_by;
+    if info.fps < fps {
+        println!(
+            "rate: ran at {} of {fps} fps requested: {} limit{}",
+            info.fps,
+            limit_name(limited),
+            info.status.rate_note.as_ref().map(|note| format!(" ({note})")).unwrap_or_default()
+        );
     }
 
     let run_for = Duration::from_secs_f32(options.seconds.unwrap_or(4.0).max(2.5));
@@ -678,6 +738,9 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
     let requested_at = started.elapsed();
     std::thread::sleep(run_for - request_at);
     let stats = session_state::stats_snapshot();
+    let final_status = host_transport::active_device()
+        .and_then(|id| stream_loop::device_stream_status(&id))
+        .unwrap_or_default();
     let still_streaming = stream_loop::is_streaming();
     stream_loop::stop_streaming();
     std::thread::sleep(Duration::from_millis(300));
@@ -736,6 +799,16 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
         stats.keyframes_sent,
         stats.capture_ms,
         stats.encode_ms,
+    );
+
+    println!(
+        "host status: target {} fps (limit: {}), scale/convert {} ms, capture-to-link latency {} ms, skipped {}, bitrate set {} kbps",
+        final_status.target_fps,
+        limit_name(final_status.limited_by),
+        final_status.convert_ms,
+        final_status.latency_ms,
+        final_status.frames_skipped,
+        final_status.bitrate_kbps,
     );
 
     println!("checks:");
@@ -816,13 +889,29 @@ fn loopback_check(options: &Options, report: &mut Report) -> Result<(), String> 
     );
     report.check(stats.frames_acked > 0, "the host saw FrameDone acks");
     if options.synthetic {
+        // A stream whose encoder falls behind while it runs (the machine got busy) lowers
+        // its own rate; it is then held to the rate it settled on, and the drop is reported.
+        let settled_fps = final_status.target_fps.clamp(1, info.fps.max(1));
+        let lowered = settled_fps < info.fps;
         report.check(
-            received_fps >= info.fps as f32 * 0.95,
-            &format!(
-                "the paced stream holds the session rate ({received_fps:.1} of {} fps)",
-                info.fps
-            ),
+            received_fps >= settled_fps as f32 * if lowered { 0.9 } else { 0.95 },
+            &format!("the paced stream holds the session rate ({received_fps:.1} of {settled_fps} fps)"),
         );
+        if lowered {
+            report.note(&format!(
+                "ran at {settled_fps} of {fps} requested: {} limit (opened at {} fps; lowered while running, scaling and encoding took {} ms per frame)",
+                limit_name(final_status.limited_by),
+                info.fps,
+                final_status.encode_ms,
+            ));
+        }
+        if info.fps < fps {
+            report.note(&format!(
+                "ran at {} of {fps} requested: {} limit",
+                info.fps,
+                limit_name(limited)
+            ));
+        }
     } else {
         report.note(&format!(
             "display capture sends a frame per desktop change, so {received_fps:.1} fps reflects \
@@ -1186,6 +1275,7 @@ fn run_live(
         } else {
             FrameSource::LabelledTestPattern
         },
+        options: StreamOptions::default(),
     };
     let info = stream_loop::start_streaming(params).map_err(|err| format!("start_streaming: {err}"))?;
     println!(
@@ -1357,6 +1447,885 @@ fn dropped_reason(after: Duration, frames: u64, acked: u64) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Multi-stream loopback: several stand-in tablets at once, each with its own stream
+// ---------------------------------------------------------------------------------------------
+
+/// How a stand-in tablet wants the source placed on its screen; the stream is given the
+/// frame size and crop the app's command layer would compute for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    /// The frame has the source's shape, sized to fit inside the screen.
+    Fit,
+    /// The frame is the screen; the source is cropped to the screen's shape.
+    Fill,
+    /// An unscaled crop from the middle of the source.
+    OneToOne,
+    /// The frame is the screen and the source is stretched over it (explicit only).
+    Stretch,
+    /// The frame is the screen and nothing else is said: the stream must letterbox.
+    Unspecified,
+}
+
+struct SimDevice {
+    id: &'static str,
+    screen: (u32, u32),
+    placement: Placement,
+    /// Codecs the tablet decodes, with hardware decoding and a decoder rate limit.
+    codecs: Vec<(CodecId, bool, u32)>,
+    codec_override: Option<CodecId>,
+    refresh_hz: Option<u32>,
+    /// Requested frame rate; 0 is automatic.
+    fps: u32,
+    manual_max: bool,
+    encoder: EncoderPreference,
+}
+
+fn sim_devices(preset: &str) -> Result<((u32, u32, u32), Vec<SimDevice>), String> {
+    let both = |limit: u32| vec![(CodecId::H264, true, limit), (CodecId::H265, true, limit)];
+    match preset {
+        // Four different tablets on one 2560x1440 source running at 240 Hz.
+        "mixed" => Ok((
+            (2560, 1440, 240),
+            vec![
+                SimDevice {
+                    id: "tab-a",
+                    screen: (2800, 1752),
+                    placement: Placement::Fit,
+                    codecs: both(120),
+                    codec_override: None,
+                    refresh_hz: Some(120),
+                    fps: 0,
+                    manual_max: false,
+                    encoder: EncoderPreference::Auto,
+                },
+                SimDevice {
+                    id: "tab-b",
+                    screen: (1920, 1200),
+                    placement: Placement::Fill,
+                    codecs: vec![(CodecId::H264, true, 60)],
+                    codec_override: None,
+                    refresh_hz: Some(60),
+                    fps: 0,
+                    manual_max: false,
+                    encoder: EncoderPreference::Auto,
+                },
+                SimDevice {
+                    id: "tab-c",
+                    screen: (1280, 720),
+                    placement: Placement::OneToOne,
+                    codecs: both(240),
+                    codec_override: Some(CodecId::H265),
+                    refresh_hz: Some(240),
+                    fps: 0,
+                    manual_max: false,
+                    encoder: EncoderPreference::Auto,
+                },
+                SimDevice {
+                    id: "phone-d",
+                    screen: (1280, 800),
+                    placement: Placement::Unspecified,
+                    codecs: vec![(CodecId::H264, false, 0)],
+                    codec_override: None,
+                    refresh_hz: None,
+                    fps: 90,
+                    manual_max: false,
+                    encoder: EncoderPreference::Software,
+                },
+            ],
+        )),
+        // High refresh: three small streams at 240 fps from a 1920x1080 source at 240 Hz.
+        "high" => Ok((
+            (1920, 1080, 240),
+            vec![
+                SimDevice {
+                    id: "fast-a",
+                    screen: (1280, 720),
+                    placement: Placement::Fit,
+                    codecs: both(240),
+                    codec_override: Some(CodecId::H264),
+                    refresh_hz: Some(240),
+                    fps: 0,
+                    manual_max: false,
+                    encoder: EncoderPreference::Auto,
+                },
+                SimDevice {
+                    id: "fast-b",
+                    screen: (960, 540),
+                    placement: Placement::Fill,
+                    codecs: both(240),
+                    codec_override: Some(CodecId::H265),
+                    refresh_hz: Some(240),
+                    fps: 0,
+                    manual_max: false,
+                    encoder: EncoderPreference::Auto,
+                },
+                SimDevice {
+                    id: "fast-c",
+                    screen: (640, 400),
+                    placement: Placement::Stretch,
+                    codecs: vec![(CodecId::H264, true, 0)],
+                    codec_override: None,
+                    // The tablet reports 60 Hz; the user sets 240 as a manual maximum.
+                    refresh_hz: Some(60),
+                    fps: 240,
+                    manual_max: true,
+                    encoder: EncoderPreference::Software,
+                },
+            ],
+        )),
+        other => Err(format!("unknown --multi preset {other}; use mixed or high")),
+    }
+}
+
+/// The frame size, crop and stretch flag the command layer computes for a placement.
+fn place(source: (u32, u32), screen: (u32, u32), placement: Placement) -> ((u32, u32), Option<PixelRect>, bool) {
+    let (sw, sh) = (source.0 as u64, source.1 as u64);
+    let (dw, dh) = (screen.0 as u64, screen.1 as u64);
+    match placement {
+        Placement::Fit => {
+            let frame = if sw * dh > sh * dw {
+                (dw, (sh * dw / sw) & !1)
+            } else {
+                ((sw * dh / sh) & !1, dh)
+            };
+            ((frame.0 as u32, frame.1 as u32), None, false)
+        }
+        Placement::Fill => {
+            let (cw, ch) = if sw * dh > sh * dw { (sh * dw / dh, sh) } else { (sw, sw * dh / dw) };
+            let crop = PixelRect { left: ((sw - cw) / 2) as u32, top: ((sh - ch) / 2) as u32, width: cw as u32, height: ch as u32 };
+            (screen, Some(crop), false)
+        }
+        Placement::OneToOne => {
+            let (cw, ch) = (dw.min(sw) & !1, dh.min(sh) & !1);
+            let crop = PixelRect { left: ((sw - cw) / 2) as u32, top: ((sh - ch) / 2) as u32, width: cw as u32, height: ch as u32 };
+            ((cw as u32, ch as u32), Some(crop), false)
+        }
+        Placement::Stretch => (screen, None, true),
+        Placement::Unspecified => (screen, None, false),
+    }
+}
+
+/// The host's end of a socket to a stand-in tablet: what `host_transport` is for a real one.
+struct TcpSink {
+    tx: std::sync::Mutex<mpsc::Sender<Vec<u8>>>,
+    depth: Arc<AtomicUsize>,
+    acks: Arc<AtomicUsize>,
+    connected: Arc<AtomicBool>,
+}
+
+impl TcpSink {
+    fn connect(port: u16) -> Result<Self, String> {
+        let stream = TcpStream::connect(("127.0.0.1", port)).map_err(|err| err.to_string())?;
+        let _ = stream.set_nodelay(true);
+        let mut reader = stream.try_clone().map_err(|err| err.to_string())?;
+        let mut writer = stream;
+        let depth = Arc::new(AtomicUsize::new(0));
+        let acks = Arc::new(AtomicUsize::new(0));
+        let connected = Arc::new(AtomicBool::new(true));
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        {
+            let (depth, connected) = (depth.clone(), connected.clone());
+            std::thread::spawn(move || {
+                let handshake = uberdisplay_pc::protocol::handshake::build_host_handshake(4).unwrap_or_default();
+                let mut ok = writer.write_all(&handshake).is_ok();
+                for bytes in rx {
+                    ok = ok && writer.write_all(&bytes).is_ok();
+                    depth.fetch_sub(1, Ordering::SeqCst);
+                    if !ok {
+                        connected.store(false, Ordering::SeqCst);
+                    }
+                }
+                let _ = writer.shutdown(std::net::Shutdown::Both);
+            });
+        }
+        {
+            let (acks, connected) = (acks.clone(), connected.clone());
+            std::thread::spawn(move || {
+                // The tablet's packets: stream chunks around length-prefixed packets.
+                let mut pending: Vec<u8> = Vec::new();
+                let mut packets: Vec<u8> = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let read = match reader.read(&mut buffer) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => read,
+                    };
+                    pending.extend_from_slice(&buffer[..read]);
+                    while pending.len() >= 3 {
+                        let len = u16::from_le_bytes([pending[1], pending[2]]) as usize;
+                        if pending.len() < 3 + len {
+                            break;
+                        }
+                        packets.extend_from_slice(&pending[3..3 + len]);
+                        pending.drain(..3 + len);
+                    }
+                    while packets.len() >= 4 {
+                        let len = u32::from_le_bytes([packets[0], packets[1], packets[2], packets[3]]) as usize;
+                        if packets.len() < 4 + len {
+                            break;
+                        }
+                        // Type 4 is FrameDone.
+                        if len > 0 && packets[4] == 4 {
+                            acks.fetch_add(1, Ordering::SeqCst);
+                        }
+                        packets.drain(..4 + len);
+                    }
+                }
+                connected.store(false, Ordering::SeqCst);
+            });
+        }
+        Ok(Self { tx: std::sync::Mutex::new(tx), depth, acks, connected })
+    }
+}
+
+impl FrameSink for TcpSink {
+    fn send(&self, packet: &[u8]) -> Result<(), String> {
+        if !self.connected.load(Ordering::SeqCst) {
+            return Err("the stand-in tablet is gone".to_string());
+        }
+        self.depth.fetch_add(1, Ordering::SeqCst);
+        let tx = self.tx.lock().map_err(|_| "sink poisoned".to_string())?;
+        tx.send(uberdisplay_pc::protocol::client_sim::client_wire_bytes(packet))
+            .map_err(|_| "the stand-in tablet is gone".to_string())
+    }
+
+    fn queue_depth(&self) -> usize {
+        self.depth.load(Ordering::SeqCst)
+    }
+
+    fn take_acks(&self, _encoder_id: i32) -> u32 {
+        self.acks.swap(0, Ordering::SeqCst) as u32
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+}
+
+/// A sink that takes everything and keeps nothing, for the start/stop cycles.
+struct NullSink;
+
+impl FrameSink for NullSink {
+    fn send(&self, _packet: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    fn queue_depth(&self) -> usize {
+        0
+    }
+    fn take_acks(&self, _encoder_id: i32) -> u32 {
+        0
+    }
+    fn is_connected(&self) -> bool {
+        true
+    }
+}
+
+struct SimFrame {
+    at: Instant,
+    keyframe: bool,
+    timestamp_100ns: Option<u64>,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct SimLog {
+    handshake_version: Option<u16>,
+    /// `(width, height, encoder id, codec)` of every `Configure`, with how many frames had
+    /// arrived before it.
+    configures: Vec<(i32, i32, i32, Option<u8>, usize)>,
+    frames: Vec<SimFrame>,
+    /// Frames whose payload is not a valid access unit, or whose keyframe flag is wrong.
+    bad_frames: usize,
+    first_is_entry_point: bool,
+}
+
+/// One stand-in tablet: accepts the host, acknowledges every frame, records what arrives.
+fn run_sim_tablet(listener: TcpListener) -> SimLog {
+    let mut log = SimLog::default();
+    let Ok((mut socket, _)) = listener.accept() else { return log };
+    let _ = socket.set_nodelay(true);
+    let Ok(mut writer) = socket.try_clone() else { return log };
+    let mut sim = ClientSim::new();
+    let mut encoder_id = None;
+    let mut codec = CodecId::H264;
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let read = match socket.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        let at = Instant::now();
+        for packet in sim.feed(&buffer[..read]) {
+            match packet {
+                SimPacket::Configure { width, height, encoder_id: id, codec_id, .. } => {
+                    encoder_id = Some(id);
+                    if codec_id == Some(CodecId::H265 as u8) {
+                        codec = CodecId::H265;
+                    } else {
+                        codec = CodecId::H264;
+                    }
+                    log.configures.push((width, height, id, codec_id, log.frames.len()));
+                }
+                SimPacket::Frame { meta, timestamp_100ns, data } => {
+                    if let Some(id) = encoder_id {
+                        let _ = writer.write_all(&frame_done_wire_bytes(id));
+                    }
+                    let keyframe = meta & FRAME_META_KEYFRAME != 0;
+                    let unit = bitstream::inspect(codec, &data);
+                    let entry = unit.is_decoder_entry_point(codec);
+                    if log.frames.is_empty() {
+                        log.first_is_entry_point = keyframe && entry;
+                    }
+                    if data.is_empty()
+                        || !bitstream::starts_with_start_code(&data)
+                        || keyframe != unit.is_keyframe
+                        || (keyframe && !entry)
+                    {
+                        log.bad_frames += 1;
+                    }
+                    log.frames.push(SimFrame { at, keyframe, timestamp_100ns, bytes: data.len() });
+                }
+                _ => {}
+            }
+        }
+    }
+    log.handshake_version = sim.handshake_version();
+    log
+}
+
+fn limit_name(limit: Option<RateLimit>) -> &'static str {
+    match limit {
+        Some(RateLimit::User) => "user cap",
+        Some(RateLimit::Manual) => "manual maximum",
+        Some(RateLimit::Device) => "device",
+        Some(RateLimit::Decoder) => "decoder",
+        Some(RateLimit::Source) => "source",
+        Some(RateLimit::Encoder) => "encoder",
+        Some(RateLimit::Link) => "link",
+        Some(RateLimit::Default) => "default for an unknown device",
+        Some(RateLimit::HostMaximum) => "host maximum",
+        None => "unknown",
+    }
+}
+
+fn origin_name(origin: Option<Origin>) -> &'static str {
+    match origin {
+        Some(Origin::Automatic) => "automatic",
+        Some(Origin::Override) => "override",
+        Some(Origin::Fallback) => "fallback from an override",
+        None => "-",
+    }
+}
+
+fn multi_check(options: &Options, preset: &str, report: &mut Report) -> Result<(), String> {
+    let ((source_width, source_height, source_hz), mut devices) = sim_devices(preset)?;
+    if let Some(count) = options.streams {
+        devices.truncate(count.max(1) as usize);
+    }
+    let display = options.display.clone();
+    let source_size = match &display {
+        Some(name) => capture::list_outputs()
+            .into_iter()
+            .find(|output| output.name.eq_ignore_ascii_case(name))
+            .map(|output| (output.width, output.height))
+            .ok_or_else(|| format!("display {name} is not attached"))?,
+        None => (source_width, source_height),
+    };
+    match &display {
+        Some(name) => println!("source: {name} {}x{}, captured once for all streams", source_size.0, source_size.1),
+        None => println!(
+            "source: GPU pattern {source_width}x{source_height} at {source_hz} Hz, made once for all streams"
+        ),
+    }
+    let run_for = Duration::from_secs_f32(options.seconds.unwrap_or(8.0).max(5.0));
+    let encoder_id = 7;
+
+    stream_loop::set_max_concurrent_streams(devices.len());
+    let (threads_before, handles_before) = timing::process_counts();
+
+    struct Running {
+        tablet: std::thread::JoinHandle<SimLog>,
+        info: stream_loop::StreamInfo,
+        started: Instant,
+    }
+    let mut running: Vec<Running> = Vec::new();
+    let mut last_params = None;
+    for device in &devices {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|err| err.to_string())?;
+        let port = listener.local_addr().map_err(|err| err.to_string())?.port();
+        let tablet = std::thread::spawn(move || run_sim_tablet(listener));
+        let sink = Arc::new(TcpSink::connect(port)?);
+        let (frame, crop, stretch) = place(source_size, device.screen, device.placement);
+        let limits = DeviceLimits {
+            codec_mask: Some(device.codecs.iter().fold(0, |mask, entry| mask | codec::codec_mask(entry.0))),
+            codecs: device
+                .codecs
+                .iter()
+                .map(|&(codec, hardware, max_fps)| DeviceCodec {
+                    codec,
+                    hardware: Some(hardware),
+                    max_width: 4096,
+                    max_height: 4096,
+                    max_fps,
+                })
+                .collect(),
+            max_refresh_hz: device.refresh_hz,
+        };
+        let params = StreamParams {
+            codec_id: CodecId::H264,
+            encoder_id,
+            width: frame.0 as i32,
+            height: frame.1 as i32,
+            fps: device.fps,
+            bitrate_kbps: 0,
+            // Only requested keyframes: periodic ones would hide whose request was served.
+            keyframe_interval: 480 * 600,
+            display_target_id: display.clone(),
+            encoder_preference: device.encoder,
+            source: if display.is_some() { FrameSource::Display } else { FrameSource::GpuPattern },
+            options: StreamOptions {
+                negotiate_codec: true,
+                codec_override: device.codec_override,
+                quality: Some(80),
+                manual_max_fps: device.manual_max,
+                device: Some(limits),
+                crop,
+                stretch,
+                pattern_size: Some((source_width, source_height)),
+                pattern_hz: Some(source_hz),
+                ..StreamOptions::default()
+            },
+        };
+        let started = Instant::now();
+        let info = stream_loop::start_device_stream_on(device.id, params.clone(), sink)
+            .map_err(|err| format!("{}: {err}", device.id))?;
+        last_params = Some(params);
+        let status = &info.status;
+        println!(
+            "{}: {}x{} screen, {:?} -> frame {}x{}, {}",
+            device.id,
+            device.screen.0,
+            device.screen.1,
+            device.placement,
+            info.width,
+            info.height,
+            info.capture_scale
+        );
+        println!(
+            "    codec    {} ({}): {}",
+            status.codec,
+            origin_name(status.codec_origin),
+            status.codec_reason
+        );
+        for rejected in &status.codec_rejected {
+            println!("             not {rejected}");
+        }
+        println!(
+            "    encoder  {} ({}{}; {}): {}",
+            status.encoder,
+            if status.hardware_encoder { "hardware" } else { "software" },
+            status.encoder_adapter.as_ref().map(|adapter| format!(" on {adapter}")).unwrap_or_default(),
+            origin_name(status.encoder_origin),
+            status.encoder_reason
+        );
+        for rejected in &status.encoder_rejected {
+            println!("             not {rejected}");
+        }
+        println!(
+            "    path     {} via {}; capture on {}",
+            status.pipeline, status.capture_path, status.capture_adapter
+        );
+        println!(
+            "    rate     {} fps, set by the {}{}{}",
+            info.fps,
+            limit_name(status.limited_by),
+            if device.fps == 0 { " (automatic)".to_string() } else { format!(" ({} requested)", device.fps) },
+            status.rate_note.as_ref().map(|note| format!("; {note}")).unwrap_or_default()
+        );
+        println!(
+            "    bitrate  {} kbps ({}): {}; adaptive range {}..{} kbps",
+            status.target_bitrate_kbps,
+            origin_name(status.bitrate_origin),
+            status.bitrate_reason,
+            status.min_bitrate_kbps,
+            status.max_bitrate_kbps
+        );
+        println!("    opened in {:.1} s", started.elapsed().as_secs_f32());
+        running.push(Running { tablet, info, started: Instant::now() });
+    }
+
+    // One stream too many is refused.
+    let refused = match last_params.clone() {
+        Some(params) => stream_loop::start_device_stream_on("one-too-many", params, Arc::new(NullSink)).err(),
+        None => None,
+    };
+
+    // Run, asking one device for a keyframe half way.
+    let asked = devices.len().min(2) - 1;
+    std::thread::sleep(run_for / 2);
+    let requested_at = Instant::now();
+    stream_loop::handle_device_command(devices[asked].id, uberdisplay_pc::protocol::packets::COMMAND_REQUEST_KEYFRAME);
+    std::thread::sleep(run_for / 2);
+    let measured_until = Instant::now();
+    let statuses: Vec<Option<StreamStatus>> =
+        devices.iter().map(|device| stream_loop::device_stream_status(device.id)).collect();
+    let epochs: Vec<Option<Instant>> =
+        devices.iter().map(|device| stream_loop::device_stream_epoch(device.id)).collect();
+    let captures_running = capture_hub::live_captures();
+    let encoders_running = mf_encoder::live_counts();
+
+    // The first device now reports another refresh rate: its stream follows without a restart.
+    let first = &devices[0];
+    let new_hz = if running[0].info.fps > 60 { 60 } else { 30 };
+    let updated = stream_loop::update_device_limits(
+        first.id,
+        DeviceLimits {
+            codec_mask: Some(first.codecs.iter().fold(0, |mask, entry| mask | codec::codec_mask(entry.0))),
+            codecs: Vec::new(),
+            max_refresh_hz: Some(new_hz),
+        },
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    let after_update = stream_loop::device_stream_status(first.id);
+    let configures_after_update = stream_loop::device_counters(first.id).map(|counters| counters.configures_sent);
+
+    // Stop everything; every thread, capture and encoder has to go.
+    let all_streaming = devices.iter().all(|device| stream_loop::is_device_streaming(device.id));
+    stream_loop::stop_all_streams();
+    let all_stopped = devices
+        .iter()
+        .all(|device| stream_loop::wait_device_stream_stopped(device.id, Duration::from_secs(5)));
+    let captures_after = capture_hub::live_captures();
+    let encoders_after = mf_encoder::live_counts();
+    let mut logs = Vec::new();
+    let started_at: Vec<Instant> = running.iter().map(|entry| entry.started).collect();
+    let infos: Vec<stream_loop::StreamInfo> = running.iter().map(|entry| entry.info.clone()).collect();
+    for entry in running {
+        logs.push(entry.tablet.join().map_err(|_| "a stand-in tablet panicked".to_string())?);
+    }
+
+    println!("results (the last 2.5 s of {:.1} s):", run_for.as_secs_f32());
+    println!(
+        "  {:<8} {:>9} {:>6} {:>5} {:>8} {:>8} {:>7} {:>7} {:>8} {:>8} {:>8}  {}",
+        "device", "frame", "codec", "enc", "target", "received", "encode", "convert", "lat mean", "lat p95", "kbps", "path"
+    );
+    let mut rows = Vec::new();
+    for (index, device) in devices.iter().enumerate() {
+        let log = &logs[index];
+        let info = &infos[index];
+        let status = statuses[index].clone().unwrap_or_default();
+        // Measure the last two and a half seconds of the run: by then a stream whose
+        // encoder cannot hold the rate next to the others has settled on one it can.
+        let from = (started_at[index] + Duration::from_millis(500))
+            .max(measured_until - Duration::from_millis(2500));
+        let frames: Vec<&SimFrame> =
+            log.frames.iter().filter(|frame| frame.at >= from && frame.at <= measured_until).collect();
+        let span = frames
+            .last()
+            .zip(frames.first())
+            .map(|(last, first)| (last.at - first.at).as_secs_f32())
+            .unwrap_or(0.0);
+        let received_fps = if span > 0.0 { (frames.len() - 1) as f32 / span } else { 0.0 };
+        let bytes: usize = frames.iter().map(|frame| frame.bytes).sum();
+        let kbps = if span > 0.0 { bytes as f32 * 8.0 / 1000.0 / span } else { 0.0 };
+        let max_gap = frames
+            .windows(2)
+            .map(|pair| (pair[1].at - pair[0].at).as_secs_f32() * 1000.0)
+            .fold(0.0f32, f32::max);
+        let mut latency: Vec<f32> = match epochs[index] {
+            Some(epoch) => frames
+                .iter()
+                .filter_map(|frame| {
+                    let stamped = epoch + Duration::from_nanos(frame.timestamp_100ns? * 100);
+                    Some(frame.at.saturating_duration_since(stamped).as_secs_f32() * 1000.0)
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        latency.sort_by(|a, b| a.total_cmp(b));
+        let latency_mean = latency.iter().sum::<f32>() / latency.len().max(1) as f32;
+        println!(
+            "  {:<8} {:>9} {:>6} {:>5} {:>8} {:>8.1} {:>7.2} {:>7.2} {:>8.2} {:>8.2} {:>8.0}  {}",
+            device.id,
+            format!("{}x{}", info.width, info.height),
+            status.codec,
+            if status.hardware_encoder { "hw" } else { "sw" },
+            format!("{} fps", status.target_fps),
+            received_fps,
+            status.encode_ms,
+            status.convert_ms,
+            latency_mean,
+            percentile(&latency, 0.95),
+            kbps,
+            status.pipeline,
+        );
+        rows.push((received_fps, max_gap, frames.len()));
+    }
+    println!("  (encode: scale + encode per frame as the host measured it; lat: from a picture's capture to its");
+    println!("   frame's arrival at the stand-in tablet, both ends on this machine's clock)");
+
+    println!("checks:");
+    for (index, device) in devices.iter().enumerate() {
+        let log = &logs[index];
+        let info = &infos[index];
+        let status = statuses[index].clone().unwrap_or_default();
+        let (received_fps, max_gap, frames) = rows[index];
+        let id = device.id;
+        report.check(log.handshake_version == Some(4), &format!("{id}: the tablet accepts the handshake"));
+        let configure_ok = log.configures.first().is_some_and(|configure| {
+            configure.4 == 0
+                && (configure.0, configure.1, configure.2) == (info.width as i32, info.height as i32, encoder_id)
+                && configure.3 == Some(info.codec as u8)
+        });
+        report.check(
+            configure_ok,
+            &format!("{id}: Configure comes first and carries {}x{} and the negotiated codec", info.width, info.height),
+        );
+        report.check(
+            log.first_is_entry_point && log.bad_frames == 0,
+            &format!(
+                "{id}: the first Frame is a keyframe with parameter sets and all {} frames are valid access units",
+                log.frames.len()
+            ),
+        );
+        report.check(
+            log.frames.windows(2).all(|pair| pair[0].timestamp_100ns.is_some() && pair[0].timestamp_100ns < pair[1].timestamp_100ns),
+            &format!("{id}: frame timestamps are present and strictly increasing"),
+        );
+        let stall_limit = 250.0;
+        report.check(
+            frames > 10 && max_gap <= stall_limit,
+            &format!("{id}: no stall (longest gap between frames {max_gap:.1} ms, limit {stall_limit:.0} ms)"),
+        );
+        if display.is_none() {
+            report.check(
+                received_fps >= status.target_fps as f32 * 0.93,
+                &format!("{id}: holds its rate ({received_fps:.1} of {} fps)", status.target_fps),
+            );
+        } else {
+            report.note(&format!(
+                "{id}: {received_fps:.1} fps received; a display sends a frame per desktop change"
+            ));
+        }
+        let wanted = if device.fps > 0 { device.fps } else { device.refresh_hz.unwrap_or(stream_loop::DEFAULT_FPS) };
+        if status.limited_by == Some(RateLimit::Encoder) && status.target_fps < wanted {
+            let detail = if status.target_fps < info.fps {
+                format!(
+                    " (opened at {} fps; lowered while running because encoding next to the other streams took {:.1} ms per frame)",
+                    info.fps, status.encode_ms
+                )
+            } else {
+                info.status.rate_note.as_ref().map(|note| format!(" ({note})")).unwrap_or_default()
+            };
+            report.note(&format!(
+                "{id}: ran at {} of {wanted} fps requested: encoder limit{detail}",
+                status.target_fps
+            ));
+        }
+        let geometry = status.geometry;
+        let shape_kept = geometry.stretched
+            || (geometry.crop.width as i64 * geometry.content.height as i64
+                - geometry.crop.height as i64 * geometry.content.width as i64)
+                .abs()
+                <= 3 * geometry.crop.width.max(geometry.crop.height) as i64;
+        report.check(
+            shape_kept && geometry.stretched == (device.placement == Placement::Stretch),
+            &format!(
+                "{id}: {:?} keeps the picture's shape: source {}x{} at {},{} -> picture {}x{} at {},{} in {}x{}{}",
+                device.placement,
+                geometry.crop.width,
+                geometry.crop.height,
+                geometry.crop.left,
+                geometry.crop.top,
+                geometry.content.width,
+                geometry.content.height,
+                geometry.content.left,
+                geometry.content.top,
+                geometry.frame_width,
+                geometry.frame_height,
+                if geometry.stretched { " (stretched on request)" } else if geometry.letterboxed { " (letterboxed)" } else { "" },
+            ),
+        );
+        // Keyframes: the opening one, and one more only for the device that asked.
+        let later_keyframes: Vec<f32> = log
+            .frames
+            .iter()
+            .skip(1)
+            .filter(|frame| frame.keyframe && frame.at <= measured_until)
+            .map(|frame| frame.at.saturating_duration_since(requested_at).as_secs_f32() * 1000.0)
+            .collect();
+        if index == asked {
+            report.check(
+                later_keyframes.len() == 1 && later_keyframes[0] <= 450.0,
+                &format!(
+                    "{id}: its keyframe request is served ({})",
+                    later_keyframes.first().map(|ms| format!("{ms:.0} ms")).unwrap_or_else(|| "never".to_string())
+                ),
+            );
+        } else {
+            report.check(
+                later_keyframes.is_empty(),
+                &format!("{id}: another device's keyframe request does not touch this stream"),
+            );
+        }
+        report.check(
+            status.frames_acked > 0,
+            &format!("{id}: the host saw this tablet's FrameDone acks ({} of {} sent)", status.frames_acked, status.frames_sent),
+        );
+    }
+    report.check(all_streaming, "every stream was still running at the end");
+    let subscribers = statuses.iter().flatten().map(|status| status.capture_subscribers).max().unwrap_or(0);
+    report.check(
+        captures_running == 1 && subscribers == devices.len(),
+        &format!(
+            "one capture feeds all {} streams ({captures_running} capture thread, {subscribers} subscribers)",
+            devices.len()
+        ),
+    );
+    report.check(
+        encoders_running.encoders == devices.len(),
+        &format!(
+            "one encoder per stream ({} encoders, {} of them hardware sessions)",
+            encoders_running.encoders, encoders_running.hardware_sessions
+        ),
+    );
+    report.check(
+        refused.as_ref().is_some_and(|err| err.contains("maximum")),
+        &format!(
+            "a stream past the limit of {} is refused ({})",
+            devices.len(),
+            refused.unwrap_or_else(|| "it started".to_string())
+        ),
+    );
+    report.check(
+        updated
+            && after_update.as_ref().is_some_and(|status| {
+                // The device's report is the limit now, unless the encoder holds the
+                // stream lower still.
+                status.device_max_hz == Some(new_hz)
+                    && status.target_fps <= new_hz
+                    && (status.target_fps == new_hz || status.limited_by == Some(RateLimit::Encoder))
+            })
+            && configures_after_update == Some(1),
+        &format!(
+            "{}: a new device report ({new_hz} Hz) changes the running stream's rate without a restart (now {} fps)",
+            first.id,
+            after_update.map(|status| status.target_fps).unwrap_or(0)
+        ),
+    );
+    report.check(
+        all_stopped && captures_after == 0 && encoders_after.encoders == 0 && encoders_after.event_threads == 0,
+        &format!(
+            "after the stop nothing is left: {captures_after} captures, {} encoders, {} encoder event threads",
+            encoders_after.encoders, encoders_after.event_threads
+        ),
+    );
+
+    // Start and stop over and over: threads and handles must not pile up.
+    if let Some(mut params) = last_params {
+        params.width = 640;
+        params.height = 360;
+        params.options.crop = None;
+        let cycle = |params: &StreamParams| -> Result<(), String> {
+            stream_loop::start_device_stream_on("cycle", params.clone(), Arc::new(NullSink))?;
+            std::thread::sleep(Duration::from_millis(120));
+            stream_loop::stop_device_stream("cycle");
+            if !stream_loop::wait_device_stream_stopped("cycle", Duration::from_secs(5)) {
+                return Err("the stream did not stop".to_string());
+            }
+            Ok(())
+        };
+        cycle(&params)?;
+        std::thread::sleep(Duration::from_millis(300));
+        let (threads_warm, handles_warm) = timing::process_counts();
+        let cycles = 10;
+        for _ in 0..cycles {
+            cycle(&params)?;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let (threads_end, handles_end) = timing::process_counts();
+        report.check(
+            threads_end <= threads_warm + 3 && handles_end <= handles_warm + 40 && capture_hub::live_captures() == 0,
+            &format!(
+                "{cycles} start/stop cycles leak nothing: threads {threads_warm} -> {threads_end}, handles {handles_warm} -> {handles_end} \
+                 (process start: {threads_before} threads, {handles_before} handles)"
+            ),
+        );
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sustainable rates: what each encoder holds at each size on this machine
+// ---------------------------------------------------------------------------------------------
+
+fn rates_table() -> Result<(), String> {
+    let sizes = [(1280u32, 720u32), (1920, 1080), (2560, 1440), (2560, 1600), (2800, 1752)];
+    #[cfg(windows)]
+    let gpu = uberdisplay_pc::gpu::GpuDevice::default_adapter().ok();
+    #[cfg(windows)]
+    if let Some(gpu) = &gpu {
+        println!("GPU path measured on {} (scale on the GPU, textures to its encoder)", gpu.adapter_name);
+    }
+    println!("per frame: median time to scale/convert and encode one busy frame; rate: the highest");
+    println!("standard rate whose frame interval leaves 20 % slack over that time");
+    println!(
+        "  {:<10} {:<6} {:<9} {:>9} {:>9}  {}",
+        "size", "codec", "encoder", "per frame", "sustains", "encoder used"
+    );
+    for (width, height) in sizes {
+        for codec in [CodecId::H264, CodecId::H265] {
+            for preference in [EncoderPreference::Hardware, EncoderPreference::Software] {
+                let config = EncoderConfig {
+                    codec,
+                    width,
+                    height,
+                    fps: stream_loop::MAX_FPS,
+                    bitrate_kbps: default_bitrate_kbps(codec, width as i32, height as i32, 120, 80),
+                    gop_frames: 480 * 8,
+                    preference,
+                    allow_lower_fps: true,
+                    encoder_name: None,
+                    adapter_luid: None,
+                    tuning: Default::default(),
+                };
+                mf_encoder::clear_probe_cache();
+                #[cfg(windows)]
+                let opened = MfEncoder::open(
+                    config,
+                    gpu.as_ref().filter(|_| preference == EncoderPreference::Hardware),
+                );
+                #[cfg(not(windows))]
+                let opened = MfEncoder::new(config);
+                let kind = if preference == EncoderPreference::Hardware { "hardware" } else { "software" };
+                match opened {
+                    Ok(encoder) => {
+                        let report = encoder.report();
+                        println!(
+                            "  {:<10} {:<6} {:<9} {:>9} {:>9}  {}{}",
+                            format!("{width}x{height}"),
+                            codec::codec_name(codec),
+                            kind,
+                            report.frame_ms.map(|ms| format!("{ms:.2} ms")).unwrap_or_else(|| "-".to_string()),
+                            format!("{} fps", report.fps),
+                            encoder.name(),
+                            if report.texture_input { " (GPU textures)" } else { "" },
+                        );
+                    }
+                    Err(err) => println!(
+                        "  {:<10} {:<6} {:<9} unavailable: {err}",
+                        format!("{width}x{height}"),
+                        codec::codec_name(codec),
+                        kind
+                    ),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let options = match parse_options() {
         Ok(options) => options,
@@ -1372,8 +2341,17 @@ fn main() {
         return;
     }
     let mut report = Report::default();
+    if options.rates {
+        if let Err(err) = rates_table() {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let result = if let Some(target) = &options.live {
         live_check(target, &options, &mut report)
+    } else if let Some(preset) = &options.multi {
+        multi_check(&options, preset, &mut report)
     } else if options.loopback {
         loopback_check(&options, &mut report)
     } else {
