@@ -1,0 +1,166 @@
+/* Pairing dialog, first-run guide and the opening splash. Tokens and motion are the app's
+   own (globals.css); nothing here restyles an existing control. */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 13px;
+  transition: opacity 240ms ease, visibility 240ms ease;
+}
+
+.splash.done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pair-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  gap: var(--s5);
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .pair-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pair-code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.pair-qr {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: var(--s3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  /* Always dark on light: scanners need the contrast whatever the theme. */
+  background: #ffffff;
+  color: #0b0b0c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: view-in 220ms ease both;
+}
+
+.pair-qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pair-qr.idle {
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.pair-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.pair-link {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+
+.pair-link .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.pair-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pair-steps li {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.pair-steps li.now {
+  color: var(--text);
+}
+
+.pair-steps li.done {
+  color: var(--ok);
+}
+
+.pair-steps li.failed {
+  color: var(--danger-text);
+}
+
+.guide-dots {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  margin-right: auto;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  animation: view-in 220ms ease both;
+}
+
+.guide-step p {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.guide-step dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s2) var(--s4);
+  margin: 0;
+  font-size: 13px;
+}
+
+.guide-step dt {
+  color: var(--text);
+}
+
+.guide-step dd {
+  margin: 0;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash,
+  .pair-qr,
+  .guide-step {
+    animation: none;
+    transition: none;
+  }
+}
