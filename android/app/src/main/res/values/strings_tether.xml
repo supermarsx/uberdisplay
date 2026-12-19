@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home connection status while the PC is connected over USB tethering. -->
+    <string name="tether_connected">Connected through USB tethering</string>
+    <string name="tether_connected_to">Connected through USB tethering to %1$s</string>
+
+    <!-- Settings → Connection, USB tethering. -->
+    <string name="tether_announce_note_title">Found by the PC over USB tethering</string>
+    <string name="tether_announce_note_summary">While USB tethering is the USB path in use, this device tells the PC on the cable its name, id and port (UDP port 1446, on the tethered link only), so the PC connects without typing an address. This happens even when “Announce this device on the network” is off: the tethered link reaches only the PC on the cable, never Wi-Fi or Ethernet.</string>
+    <string name="tether_announce_on">Announcing to the PC on the cable (%1$s).</string>
+    <string name="tether_announce_off">Not announcing: USB tethering is off or no screen is listening.</string>
+    <string name="tether_root_on_title">Turn on USB tethering</string>
+    <string name="tether_root_on_summary">Uses the root module to switch USB tethering on. Only offered when “Use root module” is on and the module supports it.</string>
+    <string name="tether_root_done">USB tethering was switched on.</string>
+    <string name="tether_root_failed">The root module could not switch USB tethering on: %1$s</string>
+</resources>

@@ -106,6 +106,11 @@ pub fn scan(
             usb_product_id: attr("idProduct").and_then(|p| hex(&p)),
             usb_serial: attr("serial").and_then(|p| read(&p)),
             platform_id: Some(interface_dir.display().to_string()),
+            link_speed_bps: read(&entry.path().join("speed"))
+                .and_then(|mbps| mbps.trim().parse::<u64>().ok())
+                .filter(|mbps| *mbps > 0 && *mbps < 1_000_000)
+                .map(|mbps| mbps * 1_000_000),
+            adapter_id: None,
             interface: name,
         });
     }

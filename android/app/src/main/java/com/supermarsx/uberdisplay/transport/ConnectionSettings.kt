@@ -43,6 +43,25 @@ data class ConnectionSettings(
             else -> USB_AUTO
         }
 
+        /**
+         * Which version of the USB mode setting the stored value was written under. Below
+         * [USB_KIND_VERSION] a stored `adb` is the old default (written by the settings screen
+         * or by the first-run migration), not a choice.
+         */
+        const val KEY_USB_KIND_VERSION = "connection_usb_mode_version"
+        const val USB_KIND_VERSION = 2
+
+        /**
+         * The USB mode to keep after reading [stored] under [version]: `null` means remove the
+         * value (Automatic). Version [USB_KIND_VERSION] and later keep every value: they were
+         * chosen by the person. Older `adb` becomes Automatic; other older choices stay.
+         */
+        fun migrateUsbKind(stored: String?, version: Int): String? = when {
+            version >= USB_KIND_VERSION -> stored
+            stored == null || stored == USB_ADB || stored == USB_AUTO -> null
+            else -> usbKind(stored)
+        }
+
         const val DEFAULT_SEND_POLL_MS = 4
         const val MIN_PORT = 1024
         const val MAX_PORT = 65535

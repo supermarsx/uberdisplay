@@ -133,21 +133,32 @@ fn adb_candidates(
     candidates
 }
 
+/// The platform tools folder the app downloaded into its data folder (`usb_components`), set
+/// only after Windows confirmed Google signed its adb. Searched after every other place.
+static APP_PLATFORM_TOOLS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_app_platform_tools(dir: Option<PathBuf>) {
+    *APP_PLATFORM_TOOLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = dir;
+}
+
 /// Finds the adb executable.
 pub fn find_adb() -> Result<PathBuf, String> {
     let var = |name: &str| std::env::var(name).ok();
-    let candidates = adb_candidates(
+    let mut candidates = adb_candidates(
         var("PATH").as_deref(),
         var("ANDROID_HOME").as_deref(),
         var("ANDROID_SDK_ROOT").as_deref(),
         var("LOCALAPPDATA").as_deref(),
     );
+    if let Some(dir) = APP_PLATFORM_TOOLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
+        candidates.push(dir.join(ADB_EXE));
+    }
     candidates
         .into_iter()
         .find(|candidate| candidate.is_file())
         .ok_or_else(|| {
-            "adb was not found. Install Android SDK Platform-Tools and add it to PATH, or set \
-             ANDROID_HOME to the SDK folder."
+            "adb was not found. Install Android SDK Platform-Tools and add it to PATH, set \
+             ANDROID_HOME to the SDK folder, or download it on the Driver view."
                 .to_string()
         })
 }

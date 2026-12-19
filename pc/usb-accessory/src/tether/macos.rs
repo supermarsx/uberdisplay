@@ -148,6 +148,8 @@ pub fn build(
                 usb_product_id: n.product_id,
                 usb_serial: n.serial,
                 platform_id: None,
+                link_speed_bps: None,
+                adapter_id: None,
             }
         })
         .collect()

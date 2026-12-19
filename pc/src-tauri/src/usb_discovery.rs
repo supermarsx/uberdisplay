@@ -91,7 +91,15 @@ pub struct UsbSettings {
     /// the default), `adb`, `accessory` or `tether`.
     #[serde(default)]
     pub default_mode: UsbMode,
+    /// Which version of this file wrote it (`SETTINGS_VERSION`); 0 for files from before it
+    /// was written. Files before version 2 may hold `adb` as the old default rather than as a
+    /// choice, so `migrate` turns that into Automatic.
+    #[serde(default)]
+    pub version: u32,
 }
+
+/// The current version of `usb_settings.json`.
+pub const SETTINGS_VERSION: u32 = 2;
 
 impl Default for UsbSettings {
     fn default() -> Self {
@@ -99,8 +107,23 @@ impl Default for UsbSettings {
             auto_connect: true,
             auto_connect_new: false,
             default_mode: UsbMode::Auto,
+            version: SETTINGS_VERSION,
         }
     }
+}
+
+/// Brings settings read from an older file up to date. Before version 2, `adb` was the
+/// default that was written whether or not it was chosen; it becomes Automatic. A file of
+/// version 2 or later keeps every choice. Answers whether anything changed.
+pub fn migrate(mut settings: UsbSettings) -> (UsbSettings, bool) {
+    if settings.version >= SETTINGS_VERSION {
+        return (settings, false);
+    }
+    if settings.default_mode == UsbMode::Adb {
+        settings.default_mode = UsbMode::Auto;
+    }
+    settings.version = SETTINGS_VERSION;
+    (settings, true)
 }
 
 struct SettingsState {
@@ -125,7 +148,9 @@ pub fn settings() -> UsbSettings {
 }
 
 /// Saves the host's USB settings and applies them from the next plug-in on.
-pub fn set_settings(settings: UsbSettings) -> Result<UsbSettings, String> {
+pub fn set_settings(mut settings: UsbSettings) -> Result<UsbSettings, String> {
+    // A choice made now is explicit, whatever it is.
+    settings.version = SETTINGS_VERSION;
     let path = with_settings(|state| {
         state.settings = settings.clone();
         state.path.clone()
@@ -140,7 +165,16 @@ pub fn set_settings(settings: UsbSettings) -> Result<UsbSettings, String> {
 fn load_settings(dir: &Path) {
     let path = dir.join(SETTINGS_FILE);
     let saved = match crate::store_io::read_json::<UsbSettings>(&path) {
-        crate::store_io::Loaded::Value(saved) => Some(saved),
+        crate::store_io::Loaded::Value(saved) => {
+            let (saved, changed) = migrate(saved);
+            if changed {
+                // Written back so the version marker is there next time; a failure only means
+                // the same migration runs again.
+                let _ = crate::store_io::save_json(&path, &saved);
+                crate::event_log::info(None, "usb.settings.migrated", format!("USB settings brought to version {SETTINGS_VERSION}; default USB mode: {:?}.", saved.default_mode));
+            }
+            Some(saved)
+        }
         crate::store_io::Loaded::Missing => None,
         crate::store_io::Loaded::Recovered { reason, backup } => {
             crate::store_io::note_recovered("USB settings", &path, &reason, backup.as_deref());
@@ -227,6 +261,12 @@ pub struct UsbStatus {
     pub modes: Vec<UsbModeInfo>,
     /// Forwards left behind by an earlier run that were removed when this one started.
     pub stale_forwards_cleared: usize,
+    /// Devices on the cable that adb does not list (USB debugging off) or that answered over
+    /// USB tethering, not saved yet, with the modes that can reach them. De-duplicated by
+    /// serial with `devices`.
+    pub cable_only: Vec<crate::usb_cable::CableOnlyView>,
+    /// Every USB tethering adapter with what was heard on it.
+    pub tethers: Vec<crate::tether_beacon::TetherPeer>,
 }
 
 /// What the registry knows about an attached serial.
@@ -505,6 +545,8 @@ pub fn start(data_dir: &Path) {
     }
     with_state(|state| state.adb = AdbStatus::new("starting"));
     NOTIFICATIONS.store(notifications::register(), Ordering::SeqCst);
+    // Devices on USB tethering are found by their announcement, without adb.
+    crate::tether_beacon::start();
     let data_dir = data_dir.to_path_buf();
     let spawned = thread::Builder::new()
         .name("usb-discovery".to_string())
@@ -752,7 +794,24 @@ pub fn status() -> UsbStatus {
         settings: settings(),
         modes: usb_transport::modes(),
         stale_forwards_cleared: cleared,
+        cable_only: cable_only(),
+        tethers: crate::tether_beacon::peers(),
     }
+}
+
+/// `UsbStatus::cable_only` from the last look at the bus and what was heard over tethering.
+fn cable_only() -> Vec<crate::usb_cable::CableOnlyView> {
+    let Some(facts) = crate::usb_cable::facts_cached() else {
+        return Vec::new();
+    };
+    let adb_serials: Vec<String> = with_state(|state| state.seen.iter().map(|entry| entry.device.serial.clone()).collect());
+    let saved = |serial: Option<&str>, uid: Option<&str>| {
+        crate::device_store::with(|registry| {
+            serial.is_some_and(|serial| registry.find_by_serial(serial).is_some())
+                || uid.is_some_and(|uid| registry.find_by_uid(uid).is_some())
+        })
+    };
+    crate::usb_cable::cable_only_views(&facts, &crate::usb_cable::tether_heard(), &adb_serials, saved)
 }
 
 /// Whether the device with that serial is attached and usable by adb (`None` serial: any
@@ -1057,9 +1116,29 @@ mod tests {
         assert_eq!(json["autoConnect"], true);
         assert_eq!(json["autoConnectNew"], false);
         assert_eq!(json["defaultMode"], "auto");
-        // A file that names a mode keeps it.
+        // A file that names a mode keeps it as read.
         let explicit: UsbSettings = serde_json::from_str(r#"{"defaultMode":"adb"}"#).unwrap();
         assert_eq!(explicit.default_mode, UsbMode::Adb);
+        assert_eq!(json["version"], SETTINGS_VERSION);
+    }
+
+    #[test]
+    fn an_old_adb_default_becomes_automatic_but_a_chosen_one_stays() {
+        // Before the version marker `adb` was written as the default, chosen or not.
+        let old: UsbSettings = serde_json::from_str(r#"{"autoConnect":true,"defaultMode":"adb"}"#).unwrap();
+        assert_eq!(old.version, 0);
+        let (migrated, changed) = migrate(old);
+        assert!(changed);
+        assert_eq!(migrated.default_mode, UsbMode::Auto);
+        assert_eq!(migrated.version, SETTINGS_VERSION);
+        // Another old choice is kept; only the version is added.
+        let (accessory, changed) = migrate(serde_json::from_str(r#"{"defaultMode":"accessory"}"#).unwrap());
+        assert!(changed && accessory.default_mode == UsbMode::Accessory);
+        // A file written with the marker keeps adb: it was chosen.
+        let chosen: UsbSettings = serde_json::from_str(r#"{"defaultMode":"adb","version":2}"#).unwrap();
+        let (kept, changed) = migrate(chosen);
+        assert!(!changed);
+        assert_eq!(kept.default_mode, UsbMode::Adb);
     }
 
     #[test]

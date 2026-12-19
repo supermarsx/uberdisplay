@@ -398,6 +398,45 @@ pub fn mode_in_use(owner: &str) -> Option<UsbMode> {
         .find(|mode| transport_for(*mode).route_of(owner).is_some())
 }
 
+/// The route a device holds, as the device page shows it ("Route in use").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbRouteView {
+    pub mode: UsbMode,
+    pub label: &'static str,
+    /// Where the host dials: the device's address on the tethering adapter, or a loopback
+    /// address and port for the debugging bridge and the accessory link.
+    pub address: String,
+    pub device_port: u16,
+    /// For tethering: the adapter's name and the speed it reports.
+    pub interface: Option<String>,
+    pub link_speed_bps: Option<u64>,
+}
+
+/// The route `owner` holds right now, if any, for the views. Never blocks.
+pub fn route_view(owner: &str) -> Option<UsbRouteView> {
+    let mode = mode_in_use(owner)?;
+    let route = transport_for(mode).route_of(owner)?;
+    let link = (mode == UsbMode::Tether)
+        .then(crate::usb_cable::facts_cached)
+        .flatten()
+        .and_then(|facts| {
+            facts
+                .tethers
+                .iter()
+                .find(|link| link.peer.is_some_and(|(ip, _)| ip == route.local_addr.ip()))
+                .map(|link| (link.interface.clone(), link.link_speed_bps))
+        });
+    Some(UsbRouteView {
+        mode,
+        label: mode.label(),
+        address: route.local_addr.to_string(),
+        device_port: route.device_port,
+        interface: link.as_ref().map(|(name, _)| name.clone()),
+        link_speed_bps: link.and_then(|(_, speed)| speed),
+    })
+}
+
 /// One mode `Auto` tried and why it did not work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedAttempt {
@@ -516,6 +555,41 @@ pub fn connect_auto<T, E>(
                 fatal: true,
             }))
         }
+    }
+}
+
+/// The error for a mode the owner chose explicitly that cannot be used now: final, so the
+/// device is not redialed with a mode that cannot work ("Mode unavailable: <reason>").
+pub fn mode_unavailable(mode: UsbMode, note: &str) -> UsbRouteError {
+    let note = note.trim().trim_end_matches('.');
+    UsbRouteError {
+        message: format!(
+            "Mode unavailable: {} cannot be used now ({}). Choose Automatic or another USB mode, or fix this and connect again.",
+            mode.label(),
+            if note.is_empty() { "no reason given" } else { note }
+        ),
+        code: REASON_MODE_UNAVAILABLE,
+        fatal: true,
+    }
+}
+
+/// Before dialing with a mode the owner chose (not Automatic): its transport's own report for
+/// the device. `Ok` when it is available, else the final "mode unavailable" error. Takes a
+/// fresh look at the bus and the adapters first.
+pub fn check_explicit(mode: UsbMode, serial: Option<&str>) -> Result<(), UsbRouteError> {
+    if mode == UsbMode::Auto {
+        return Ok(());
+    }
+    crate::usb_cable::facts_now();
+    explicit_verdict(mode, &transport_for(mode).availability(serial))
+}
+
+/// `check_explicit` on a report that is already there.
+pub fn explicit_verdict(mode: UsbMode, report: &ModeAvailability) -> Result<(), UsbRouteError> {
+    if report.available {
+        Ok(())
+    } else {
+        Err(mode_unavailable(mode, &report.note))
     }
 }
 

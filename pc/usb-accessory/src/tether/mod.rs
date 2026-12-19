@@ -78,6 +78,44 @@ pub struct TetherLink {
     pub usb_serial: Option<String>,
     /// The platform's name for the adapter's device node.
     pub platform_id: Option<String>,
+    /// The link speed the system reports for the adapter, in bits per second. RNDIS and NCM
+    /// report a nominal figure, not a measured one.
+    pub link_speed_bps: Option<u64>,
+    /// The system's id of the network adapter (on Windows the adapter GUID, `{...}`), to
+    /// look the adapter up elsewhere (its network category, for example).
+    pub adapter_id: Option<String>,
+}
+
+/// A USB network function of a tablet that has no working driver on this machine, so no
+/// adapter exists for it (on Windows: device manager problem code 28, "drivers not
+/// installed", or another problem code).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnboundTether {
+    /// The device node's instance id.
+    pub instance_id: String,
+    pub kind: TetherKind,
+    /// The device manager problem code (28: no driver installed).
+    pub problem: u32,
+    /// The tablet's USB serial number, when the node or its parent has one.
+    pub usb_serial: Option<String>,
+    pub usb_vendor_id: Option<u16>,
+    pub usb_product_id: Option<u16>,
+}
+
+/// Device manager problem code "the drivers for this device are not installed".
+pub const PROBLEM_NO_DRIVER: u32 = 28;
+
+/// Tethering functions that are on the bus without a working driver. Read-only. Empty on
+/// systems where this cannot happen or cannot be seen.
+pub fn detect_unbound() -> Vec<UnboundTether> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::detect_unbound()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
 }
 
 impl TetherLink {
@@ -195,6 +233,8 @@ mod tests {
             usb_product_id: Some(0x6863),
             usb_serial: None,
             platform_id: None,
+            link_speed_bps: None,
+            adapter_id: None,
         };
         assert_eq!(
             link.dial_target(DEFAULT_PORT),

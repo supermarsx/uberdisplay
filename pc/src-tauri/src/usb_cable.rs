@@ -37,7 +37,7 @@ use usb_accessory::switcher::kernel_filter::{
     self, DriverControl, FilterConfig, FilterDevice, FilterMode, LogLevel, PreferredMode, ALLOW_LIST_MAX,
 };
 use usb_accessory::switcher::{self, Availability};
-use usb_accessory::tether::{self, TetherLink};
+use usb_accessory::tether::{self, TetherLink, UnboundTether};
 use usb_accessory::usb::{self, SystemUsb};
 
 use crate::event_log;
@@ -81,6 +81,8 @@ pub struct Facts {
     pub switchers: Vec<Vec<(&'static str, Availability)>>,
     pub report: DriverReport,
     pub tethers: Vec<TetherLink>,
+    /// Tethering functions on the bus with no working driver (Code 28 and the like).
+    pub unbound_tethers: Vec<UnboundTether>,
 }
 
 fn gather() -> Facts {
@@ -99,6 +101,7 @@ fn gather() -> Facts {
         switchers,
         report: driver_check::check(),
         tethers: tether::detect().unwrap_or_default(),
+        unbound_tethers: tether::detect_unbound(),
     }
 }
 
@@ -135,6 +138,7 @@ pub fn facts_cached() -> Option<Arc<Facts>> {
                     || before.switchers != after.switchers
                     || before.report != after.report
                     || before.tethers != after.tethers
+                    || before.unbound_tethers != after.unbound_tethers
             });
             if changed {
                 crate::host_transport::notify_changed();
@@ -707,30 +711,115 @@ pub fn close_accessory(owner: &str) -> bool {
 
 pub const NO_TETHER: &str = "No USB tethering adapter is up. Switch USB tethering on on the device.";
 
-/// Where to dial a device over USB tethering: the adapter that belongs to it (by USB serial,
-/// when the system reports one) or the only adapter that is up with a known device address.
-pub fn tether_target(links: &[TetherLink], serial: Option<&str>, port: u16) -> Result<(SocketAddr, String), String> {
-    let usable: Vec<(&TetherLink, SocketAddr)> =
-        links.iter().filter_map(|link| link.dial_target(port).map(|target| (link, target))).collect();
+/// What is known about the device on a tethering adapter, for matching it to a saved device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// The device id it announced (32 hex digits).
+    pub device_id: String,
+    /// The TCP port it announced.
+    pub port: u16,
+}
+
+/// Where to dial a device over USB tethering, from the adapters and what was heard on each
+/// (`heard`, per link). In this order: the adapter whose USB serial is the device's; the
+/// adapter on which the device with `device_uid` answered; the only adapter that is up, when
+/// the system cannot say whose it is and nothing heard on it says it is another device. The
+/// port is the one the device announced on that adapter, else `port`. Answers the address
+/// and the device's serial (or the adapter's name when no serial is known).
+pub fn tether_target_for(
+    links: &[TetherLink],
+    heard: impl Fn(&TetherLink) -> Option<Heard>,
+    serial: Option<&str>,
+    device_uid: Option<&str>,
+    port: u16,
+) -> Result<(SocketAddr, String), String> {
+    let usable: Vec<(&TetherLink, SocketAddr, Option<Heard>)> = links
+        .iter()
+        .filter_map(|link| link.dial_target(port).map(|target| (link, target, heard(link))))
+        .collect();
     if usable.is_empty() {
         return Err(NO_TETHER.to_string());
     }
     let serial = serial.map(str::trim).filter(|serial| !serial.is_empty());
+    let uid = device_uid.map(str::trim).filter(|uid| !uid.is_empty());
+    let at = |target: &SocketAddr, heard: &Option<Heard>| match heard {
+        Some(heard) if heard.port != 0 => SocketAddr::new(target.ip(), heard.port),
+        _ => *target,
+    };
     let named = |link: &TetherLink| link.usb_serial.clone().unwrap_or_else(|| link.interface.clone());
     if let Some(serial) = serial {
-        if let Some((link, target)) = usable.iter().find(|(link, _)| link.usb_serial.as_deref() == Some(serial)) {
-            return Ok((*target, named(link)));
+        if let Some((_, target, heard)) = usable.iter().find(|(link, _, _)| link.usb_serial.as_deref() == Some(serial)) {
+            return Ok((at(target, heard), serial.to_string()));
         }
+    }
+    if let Some(uid) = uid {
+        let mine = |heard: &Option<Heard>| heard.as_ref().is_some_and(|heard| heard.device_id.eq_ignore_ascii_case(uid));
+        if let Some((link, target, heard)) = usable.iter().find(|(_, _, heard)| mine(heard)) {
+            return Ok((at(target, heard), serial.map(str::to_string).unwrap_or_else(|| named(link))));
+        }
+    }
+    // Another device answered on it: never dial it for this one.
+    let someone_else = |heard: &Option<Heard>| match (heard, uid) {
+        (Some(heard), Some(uid)) => !heard.device_id.eq_ignore_ascii_case(uid),
+        _ => false,
+    };
+    if let Some(serial) = serial {
         // The system did not say whose adapter it is: take it only when it is the only one.
-        let unnamed: Vec<_> = usable.iter().filter(|(link, _)| link.usb_serial.is_none()).collect();
-        return match (unnamed.len(), usable.len()) {
-            (1, 1) => Ok((unnamed[0].1, serial.to_string())),
+        let unnamed: Vec<_> = usable.iter().filter(|(link, _, _)| link.usb_serial.is_none()).collect();
+        return match (unnamed.as_slice(), usable.len()) {
+            ([(_, target, heard)], 1) if !someone_else(heard) => Ok((at(target, heard), serial.to_string())),
             _ => Err(format!("No USB tethering adapter belongs to the device {serial}.")),
         };
     }
     match usable.as_slice() {
-        [(link, target)] => Ok((*target, named(link))),
+        [(_, _, heard)] if someone_else(heard) => Err("The device on the USB tethering adapter is another device.".to_string()),
+        [(link, target, heard)] => Ok((at(target, heard), named(link))),
         _ => Err("Several USB tethering adapters are up; choose the device by its serial.".to_string()),
+    }
+}
+
+/// `tether_target_for` without anything heard: the adapter by serial, else the only one.
+pub fn tether_target(links: &[TetherLink], serial: Option<&str>, port: u16) -> Result<(SocketAddr, String), String> {
+    tether_target_for(links, |_| None, serial, None, port)
+}
+
+/// What the device announced on that link, from the announcement watch.
+fn heard_on(link: &TetherLink) -> Option<Heard> {
+    crate::tether_beacon::heard_on(link).map(|announcement| Heard { device_id: announcement.device_id, port: announcement.port })
+}
+
+/// "No USB tethering adapter is up" made precise when the device's tethering function is on
+/// the bus without a driver (Code 28): that is the reason, and the Driver view has the fix.
+pub fn unbound_note(unbound: &[UnboundTether], serial: Option<&str>) -> Option<String> {
+    let serial = serial.map(str::trim).filter(|serial| !serial.is_empty());
+    let hit = unbound.iter().find(|entry| match (serial, entry.usb_serial.as_deref()) {
+        (Some(wanted), Some(found)) => wanted == found,
+        _ => true,
+    })?;
+    Some(if hit.problem == tether::PROBLEM_NO_DRIVER {
+        format!(
+            "USB tethering is on, but Windows has no driver for the device's {} network function (Code 28). \
+             Install it from the Driver view, then this mode works.",
+            hit.kind
+        )
+    } else {
+        format!(
+            "USB tethering is on, but the device's {} network function does not work on this PC (device manager code {}). \
+             See the Driver view.",
+            hit.kind, hit.problem
+        )
+    })
+}
+
+/// "1.5 Gbit/s", "480 Mbit/s".
+pub fn speed_text(bps: u64) -> String {
+    if bps >= 1_000_000_000 {
+        let tenths = bps / 100_000_000;
+        if tenths % 10 == 0 { format!("{} Gbit/s", tenths / 10) } else { format!("{}.{} Gbit/s", tenths / 10, tenths % 10) }
+    } else if bps >= 1_000_000 {
+        format!("{} Mbit/s", bps / 1_000_000)
+    } else {
+        format!("{} kbit/s", (bps / 1_000).max(1))
     }
 }
 
@@ -739,13 +828,219 @@ pub fn tether_availability_for(serial: Option<&str>, port: u16) -> ModeAvailabil
     let Some(facts) = facts_cached() else {
         return ModeAvailability { available: false, note: "Checking the network adapters.".to_string() };
     };
-    match tether_target(&facts.tethers, serial, port) {
-        Ok((target, _)) => ModeAvailability {
-            available: true,
-            note: format!("A USB tethering adapter is up; the device answers at {}.", target.ip()),
+    match tether_target_for(&facts.tethers, heard_on, serial, None, port) {
+        Ok((target, _)) => {
+            let link = facts.tethers.iter().find(|link| link.dial_target(port).is_some_and(|at| at.ip() == target.ip()));
+            let speed = link.and_then(|link| link.link_speed_bps).map(|bps| format!(", link {}", speed_text(bps))).unwrap_or_default();
+            let who = link.and_then(|link| crate::tether_beacon::heard_on(link)).map(|heard| {
+                if heard.name.is_empty() { " and the device answered".to_string() } else { format!(" and {} answered", heard.name) }
+            });
+            ModeAvailability {
+                available: true,
+                note: format!(
+                    "A USB tethering adapter is up{}; the device is at {}, port {}{speed}.",
+                    who.unwrap_or_default(),
+                    target.ip(),
+                    target.port()
+                ),
+            }
+        }
+        Err(why) if why == NO_TETHER => ModeAvailability {
+            available: false,
+            note: unbound_note(&facts.unbound_tethers, serial).unwrap_or(why),
         },
         Err(why) => ModeAvailability { available: false, note: why },
     }
+}
+
+/// Whether a USB mode other than the debugging bridge can reach the device with that serial
+/// right now: its tethering adapter is up, or the accessory mode is available for it. From the
+/// last look, without waiting. A device on the cable that nothing can reach (debugging off, no
+/// tethering, no accessory way) does not count, so a device that is only charging keeps its
+/// Wi-Fi route.
+pub fn reachable_on_cable(serial: &str) -> bool {
+    let Some(facts) = facts_cached() else { return false };
+    reachable_in(&facts, serial)
+}
+
+fn reachable_in(facts: &Facts, serial: &str) -> bool {
+    let tethered = facts.tethers.iter().any(|link| link.usb_serial.as_deref() == Some(serial) && link.dial_target(1).is_some());
+    tethered || (facts.devices.iter().any(|device| device.serial() == Some(serial)) && accessory_availability_in(facts, Some(serial)).available)
+}
+
+/// How one USB mode can reach a device listed under Available devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModeReach {
+    pub mode: UsbMode,
+    pub label: &'static str,
+    pub available: bool,
+    pub note: String,
+}
+
+/// A device on the cable that adb does not list (USB debugging off, or adb missing), or that
+/// answered over USB tethering, and is not saved yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CableOnlyView {
+    /// `cable:<serial>`, or `tether:<device id>` when the system gave no serial.
+    pub id: String,
+    /// The USB serial: what Add saves, as the debugging bridge would.
+    pub serial: Option<String>,
+    pub name: String,
+    /// `04e8:6860`, when the device is seen on the bus.
+    pub usb_id: Option<String>,
+    /// `normal`, `normalDebugging`, `accessory` or `accessoryDebugging`, when on the bus.
+    pub usb_state: Option<&'static str>,
+    /// The device id it announced over tethering, when it did.
+    pub announced_device_id: Option<String>,
+    /// Where it answered over tethering.
+    pub tether_address: Option<String>,
+    pub tether_port: Option<u16>,
+    pub link_speed_bps: Option<u64>,
+    /// Accessory, tethering, debugging bridge: which can reach it now and why not.
+    pub modes: Vec<ModeReach>,
+    /// One plain line: which modes can reach it.
+    pub status: String,
+    /// At least one mode can reach it now.
+    pub reachable: bool,
+}
+
+/// One announcement heard over tethering, as `cable_only_views` needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TetherHeard {
+    pub serial: Option<String>,
+    pub device_id: String,
+    pub name: String,
+    pub address: String,
+    pub port: u16,
+    pub link_speed_bps: Option<u64>,
+}
+
+fn reach_status(modes: &[ModeReach]) -> String {
+    let can: Vec<&str> = modes.iter().filter(|mode| mode.available).map(|mode| mode.label).collect();
+    if can.is_empty() {
+        "No USB mode can reach it yet: switch on USB tethering or USB debugging on the device, or set up the direct accessory mode in the Driver view.".to_string()
+    } else {
+        format!("Can connect with: {}.", can.join(", "))
+    }
+}
+
+/// The devices to offer under Available devices that adb does not list. `adb_serials` are
+/// the serials adb lists (offered by the debugging bridge's own rows); `saved` says whether a
+/// serial or a device id belongs to a saved device (not offered again). Pure.
+pub fn cable_only_views(
+    facts: &Facts,
+    heard: &[TetherHeard],
+    adb_serials: &[String],
+    saved: impl Fn(Option<&str>, Option<&str>) -> bool,
+) -> Vec<CableOnlyView> {
+    let mut views: Vec<CableOnlyView> = Vec::new();
+    let adb_note = "USB debugging is off, or adb does not list the device.".to_string();
+    for (index, device) in facts.devices.iter().enumerate() {
+        let Some(serial) = device.serial() else { continue };
+        if adb_serials.iter().any(|listed| listed == serial) {
+            continue;
+        }
+        let heard_here = heard.iter().find(|entry| entry.serial.as_deref() == Some(serial));
+        if saved(Some(serial), heard_here.map(|entry| entry.device_id.as_str())) {
+            continue;
+        }
+        let accessory = accessory_availability(
+            Some(device),
+            facts.switchers.get(index).map_or(&[][..], Vec::as_slice),
+            &facts.report.accessory,
+            &facts.report.adb_server_pids,
+        );
+        let tether = match tether_target_for(&facts.tethers, |_| None, Some(serial), None, 1445) {
+            Ok((target, _)) if facts.tethers.iter().any(|link| link.usb_serial.as_deref() == Some(serial)) => ModeAvailability {
+                available: true,
+                note: format!("The device's tethering adapter is up; it is at {}.", target.ip()),
+            },
+            _ => ModeAvailability {
+                available: false,
+                note: unbound_note(&facts.unbound_tethers, Some(serial)).unwrap_or_else(|| "USB tethering is off on the device.".to_string()),
+            },
+        };
+        let modes = vec![
+            ModeReach { mode: UsbMode::Accessory, label: UsbMode::Accessory.label(), available: accessory.available, note: accessory.note },
+            ModeReach { mode: UsbMode::Tether, label: UsbMode::Tether.label(), available: tether.available, note: tether.note },
+            ModeReach { mode: UsbMode::Adb, label: UsbMode::Adb.label(), available: false, note: adb_note.clone() },
+        ];
+        let name = heard_here
+            .map(|entry| entry.name.clone())
+            .filter(|name| !name.is_empty())
+            .or_else(|| device.device.product.clone())
+            .or_else(|| device.device.manufacturer.clone())
+            .unwrap_or_else(|| format!("Device {serial}"));
+        views.push(CableOnlyView {
+            id: format!("cable:{serial}"),
+            serial: Some(serial.to_string()),
+            name,
+            usb_id: Some(format!("{:04x}:{:04x}", device.device.vendor_id, device.device.product_id)),
+            usb_state: Some(mode_names(device.mode).0),
+            announced_device_id: heard_here.map(|entry| entry.device_id.clone()),
+            tether_address: heard_here.map(|entry| entry.address.clone()),
+            tether_port: heard_here.map(|entry| entry.port),
+            link_speed_bps: heard_here.and_then(|entry| entry.link_speed_bps),
+            status: reach_status(&modes),
+            reachable: modes.iter().any(|mode| mode.available),
+            modes,
+        });
+    }
+    // Answered over tethering but not seen on the bus as an Android device (another vendor
+    // id, or a serial the system did not give).
+    for entry in heard {
+        let known = entry.serial.as_deref().is_some_and(|serial| {
+            adb_serials.iter().any(|listed| listed == serial) || views.iter().any(|view| view.serial.as_deref() == Some(serial))
+        });
+        if known || saved(entry.serial.as_deref(), Some(&entry.device_id)) {
+            continue;
+        }
+        let modes = vec![
+            ModeReach { mode: UsbMode::Accessory, label: UsbMode::Accessory.label(), available: false, note: "The device is not seen on the USB bus.".to_string() },
+            ModeReach {
+                mode: UsbMode::Tether,
+                label: UsbMode::Tether.label(),
+                available: true,
+                note: format!("The device answered over USB tethering at {}, port {}.", entry.address, entry.port),
+            },
+            ModeReach { mode: UsbMode::Adb, label: UsbMode::Adb.label(), available: false, note: adb_note.clone() },
+        ];
+        views.push(CableOnlyView {
+            id: entry.serial.as_ref().map_or_else(|| format!("tether:{}", entry.device_id), |serial| format!("cable:{serial}")),
+            serial: entry.serial.clone(),
+            name: if entry.name.is_empty() { "Device on USB tethering".to_string() } else { entry.name.clone() },
+            usb_id: None,
+            usb_state: None,
+            announced_device_id: Some(entry.device_id.clone()),
+            tether_address: Some(entry.address.clone()),
+            tether_port: Some(entry.port),
+            link_speed_bps: entry.link_speed_bps,
+            status: reach_status(&modes),
+            reachable: true,
+            modes,
+        });
+    }
+    views
+}
+
+/// What was heard over tethering right now, for `cable_only_views`.
+pub fn tether_heard() -> Vec<TetherHeard> {
+    crate::tether_beacon::peers()
+        .into_iter()
+        .filter_map(|peer| {
+            let announcement = peer.announcement?;
+            Some(TetherHeard {
+                serial: peer.usb_serial,
+                device_id: announcement.device_id,
+                name: announcement.name,
+                address: peer.device_address?,
+                port: announcement.port,
+                link_speed_bps: peer.link_speed_bps,
+            })
+        })
+        .collect()
 }
 
 static TETHER_ROUTES: Mutex<Option<HashMap<String, UsbRoute>>> = Mutex::new(None);
@@ -759,11 +1054,18 @@ fn with_tether_routes<T>(action: impl FnOnce(&mut HashMap<String, UsbRoute>) -> 
 /// simply where the connection manager dials.
 pub fn open_tether(owner: &str, serial: Option<&str>, device_port: u16) -> Result<UsbRoute, UsbRouteError> {
     let facts = facts_now();
-    let (target, serial) = tether_target(&facts.tethers, serial, device_port).map_err(|why| {
+    // The device's own id, so the adapter it answered on is found without a serial.
+    let uid = crate::device_store::get(owner).and_then(|record| record.device_uid);
+    let (target, serial) = tether_target_for(&facts.tethers, heard_on, serial, uid.as_deref(), device_port).map_err(|why| {
         with_tether_routes(|routes| routes.remove(owner));
-        unreachable(why)
+        if why == NO_TETHER {
+            unreachable(unbound_note(&facts.unbound_tethers, serial).unwrap_or(why))
+        } else {
+            unreachable(why)
+        }
     })?;
-    let route = UsbRoute { mode: UsbMode::Tether, serial, local_addr: target, device_port };
+    // The port the device announced on the adapter is where it listens.
+    let route = UsbRoute { mode: UsbMode::Tether, serial, local_addr: target, device_port: target.port() };
     with_tether_routes(|routes| routes.insert(owner.to_string(), route.clone()));
     Ok(route)
 }
@@ -855,6 +1157,20 @@ pub struct TetherView {
     pub up: bool,
     pub device_address: Option<String>,
     pub usb_serial: Option<String>,
+    /// The link speed the adapter reports, in bits per second.
+    pub link_speed_bps: Option<u64>,
+}
+
+/// A tethering function on the bus without a working driver, for the Driver view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnboundTetherView {
+    pub instance_id: String,
+    pub kind: String,
+    /// Device manager problem code; 28 is "no driver installed".
+    pub problem: u32,
+    pub usb_serial: Option<String>,
+    pub message: String,
 }
 
 /// `usb_driver_status`.
@@ -870,6 +1186,8 @@ pub struct UsbDriverStatus {
     pub config: Option<DriverConfigView>,
     pub config_error: Option<String>,
     pub tethers: Vec<TetherView>,
+    /// Tethering functions with no driver: the Driver view offers to install one.
+    pub unbound_tethers: Vec<UnboundTetherView>,
     pub bus_error: Option<String>,
     pub install_note: &'static str,
     pub switch_note: &'static str,
@@ -1033,6 +1351,18 @@ pub fn driver_status_from(
                 up: link.up,
                 device_address: link.peer.map(|(address, _)| address.to_string()),
                 usb_serial: link.usb_serial.clone(),
+                link_speed_bps: link.link_speed_bps,
+            })
+            .collect(),
+        unbound_tethers: facts
+            .unbound_tethers
+            .iter()
+            .map(|entry| UnboundTetherView {
+                instance_id: entry.instance_id.clone(),
+                kind: entry.kind.to_string(),
+                problem: entry.problem,
+                usb_serial: entry.usb_serial.clone(),
+                message: unbound_note(std::slice::from_ref(entry), None).unwrap_or_default(),
             })
             .collect(),
         bus_error: facts.enumerate_error.clone(),
@@ -1487,6 +1817,8 @@ mod tests {
             usb_product_id: None,
             usb_serial: serial.map(str::to_string),
             platform_id: None,
+            link_speed_bps: None,
+            adapter_id: None,
         }
     }
 
@@ -1511,6 +1843,120 @@ mod tests {
         let unnamed = [tether("Ethernet 5", true, Some("192.168.42.129"), None)];
         assert_eq!(tether_target(&unnamed, Some("S1"), 1445).unwrap().0.to_string(), "192.168.42.129:1445");
         assert_eq!(tether_target(&unnamed, None, 1445).unwrap().1, "Ethernet 5");
+    }
+
+    #[test]
+    fn the_device_that_answered_on_an_adapter_is_matched_by_its_id_and_port() {
+        let uid = "00112233445566778899aabbccddeeff";
+        let other = "ffeeddccbbaa99887766554433221100";
+        let heard_by = |map: Vec<(&'static str, &'static str, u16)>| {
+            move |link: &TetherLink| {
+                map.iter()
+                    .find(|(interface, _, _)| *interface == link.interface)
+                    .map(|(_, id, port)| Heard { device_id: id.to_string(), port: *port })
+            }
+        };
+        let links = [
+            tether("Ethernet 5", true, Some("192.168.42.129"), None),
+            tether("Ethernet 6", true, Some("192.168.43.129"), None),
+        ];
+        // No serial from the system: the adapter the device answered on, at its announced port.
+        let (target, name) = tether_target_for(&links, heard_by(vec![("Ethernet 6", uid, 1500)]), None, Some(uid), 1445).unwrap();
+        assert_eq!(target.to_string(), "192.168.43.129:1500");
+        assert_eq!(name, "Ethernet 6");
+        // With the serial of the saved device it is kept.
+        let (_, serial) = tether_target_for(&links, heard_by(vec![("Ethernet 6", uid, 1500)]), Some("S1"), Some(uid), 1445).unwrap();
+        assert_eq!(serial, "S1");
+        // The serial wins over what was heard; the announced port still applies.
+        let named = [tether("usb0", true, Some("192.168.42.129"), Some("S1"))];
+        let (target, _) = tether_target_for(&named, heard_by(vec![("usb0", uid, 1600)]), Some("S1"), None, 1445).unwrap();
+        assert_eq!(target.port(), 1600);
+        // The only adapter, but another device answered on it: not dialed for this one.
+        let only = [tether("Ethernet 5", true, Some("192.168.42.129"), None)];
+        assert!(tether_target_for(&only, heard_by(vec![("Ethernet 5", other, 1445)]), Some("S1"), Some(uid), 1445).is_err());
+        assert!(tether_target_for(&only, heard_by(vec![("Ethernet 5", other, 1445)]), None, Some(uid), 1445)
+            .unwrap_err()
+            .contains("another device"));
+        // Nothing heard: the only adapter is still taken, at the saved port.
+        assert_eq!(tether_target_for(&only, |_| None, None, Some(uid), 1445).unwrap().0.port(), 1445);
+    }
+
+    #[test]
+    fn tethering_without_a_driver_says_so_and_points_to_the_driver_view() {
+        let unbound = |serial: Option<&str>, problem: u32| UnboundTether {
+            instance_id: "USB\\VID_04E8&PID_6863&MI_00\\7&1&0&0000".into(),
+            kind: TetherKind::Rndis,
+            problem,
+            usb_serial: serial.map(str::to_string),
+            usb_vendor_id: Some(0x04E8),
+            usb_product_id: Some(0x6863),
+        };
+        let note = unbound_note(&[unbound(Some("S1"), 28)], Some("S1")).unwrap();
+        assert!(note.contains("Code 28") && note.contains("Driver view"), "{note}");
+        assert!(unbound_note(&[unbound(Some("S1"), 10)], Some("S1")).unwrap().contains("code 10"));
+        // Another device's function is not this device's reason.
+        assert_eq!(unbound_note(&[unbound(Some("S2"), 28)], Some("S1")), None);
+        // Unknown serial on either side: it is the likely reason.
+        assert!(unbound_note(&[unbound(None, 28)], Some("S1")).is_some());
+        assert_eq!(unbound_note(&[], Some("S1")), None);
+    }
+
+    #[test]
+    fn devices_adb_does_not_list_are_offered_with_the_modes_that_reach_them() {
+        let facts = Facts {
+            devices: vec![android(Some("ADB1"), true), android(Some("OFF1"), false), android(Some("SAVED"), false)],
+            enumerate_error: None,
+            switchers: vec![Vec::new(), Vec::new(), Vec::new()],
+            report: DriverReport {
+                accessory: AccessoryDriver::Unknown,
+                accessory_nodes: Vec::new(),
+                filter: driver_check::FilterDriver {
+                    service: FilterService::NotInstalled,
+                    control: Err("not installed".into()),
+                    filtered_nodes: Vec::new(),
+                },
+                adb_server_pids: Vec::new(),
+                udev_rule_installed: None,
+            },
+            tethers: vec![tether("Ethernet 5", true, Some("192.168.42.129"), Some("OFF1"))],
+            unbound_tethers: Vec::new(),
+        };
+        let heard = vec![
+            TetherHeard { serial: Some("OFF1".into()), device_id: "ab".repeat(16), name: "Studio tab".into(), address: "192.168.42.129".into(), port: 1445, link_speed_bps: Some(425_984_000) },
+            TetherHeard { serial: None, device_id: "cd".repeat(16), name: String::new(), address: "192.168.44.1".into(), port: 1500, link_speed_bps: None },
+        ];
+        let views = cable_only_views(&facts, &heard, &["ADB1".to_string()], |serial, _| serial == Some("SAVED"));
+        // adb's own row covers ADB1; SAVED is saved: neither is offered here.
+        assert_eq!(views.iter().map(|view| view.id.as_str()).collect::<Vec<_>>(), vec!["cable:OFF1", &format!("tether:{}", "cd".repeat(16))]);
+        let off = &views[0];
+        assert_eq!(off.name, "Studio tab");
+        assert!(off.reachable);
+        assert_eq!(off.status, "Can connect with: USB tethering.");
+        assert!(!off.modes.iter().find(|mode| mode.mode == UsbMode::Adb).unwrap().available);
+        assert_eq!(off.tether_port, Some(1445));
+        let far = &views[1];
+        assert_eq!(far.serial, None);
+        assert_eq!(far.name, "Device on USB tethering");
+        assert_eq!(far.tether_port, Some(1500));
+        // Nothing reaches a device that is only charging; it is listed with what to do.
+        let mut charging = facts.clone();
+        charging.tethers.clear();
+        let views = cable_only_views(&charging, &[], &["ADB1".to_string()], |serial, _| serial == Some("SAVED"));
+        assert_eq!(views.len(), 1);
+        assert!(!views[0].reachable && views[0].status.starts_with("No USB mode"));
+        assert!(!reachable_in(&charging, "OFF1"));
+        assert!(reachable_in(&facts, "OFF1"));
+        // A saved device found by its announced id is not offered either.
+        let by_id = cable_only_views(&facts, &heard, &["ADB1".to_string()], |serial, id| serial == Some("SAVED") || id == Some(&*"cd".repeat(16)));
+        assert_eq!(by_id.len(), 1);
+    }
+
+    #[test]
+    fn link_speeds_read_naturally() {
+        assert_eq!(speed_text(425_984_000), "425 Mbit/s");
+        assert_eq!(speed_text(1_000_000_000), "1 Gbit/s");
+        assert_eq!(speed_text(1_500_000_000), "1.5 Gbit/s");
+        assert_eq!(speed_text(9_600), "9 kbit/s");
     }
 
     /// A software filter driver.
@@ -1661,6 +2107,7 @@ mod tests {
                 udev_rule_installed: None,
             },
             tethers: vec![tether("usb0", true, Some("192.168.42.129"), Some("S1"))],
+            unbound_tethers: Vec::new(),
         };
         // Without the driver: status and explanation only, nothing to edit or to return.
         let status = driver_status_from(&facts, None, &[]);

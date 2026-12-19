@@ -17,6 +17,8 @@
         <Preference android:key="usb_check" android:title="@string/usb_check_title" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="usb_developer_options" android:title="@string/usb_open_developer" android:summary="@string/usb_open_developer_summary" app:iconSpaceReserved="false" />
         <Preference android:key="usb_tether_settings" android:title="@string/usb_action_tether" android:summary="@string/usb_action_tether_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="usb_tether_root_on" android:title="@string/tether_root_on_title" android:summary="@string/tether_root_on_summary" app:isPreferenceVisible="false" app:iconSpaceReserved="false" />
+        <Preference android:key="tether_announce_note" android:title="@string/tether_announce_note_title" android:summary="@string/tether_announce_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="usb_accessory_connect" android:title="@string/usb_action_connect" android:summary="@string/usb_action_connect_summary" app:iconSpaceReserved="false" />
         <ListPreference android:key="connection_network" android:title="@string/pref_conn_network"
             android:entries="@array/connection_network_entries" android:entryValues="@array/connection_network_values"

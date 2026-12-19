@@ -8,7 +8,7 @@ use windows_sys::Win32::NetworkManagement::IpHelper::*;
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKET_ADDRESS};
 
-use super::{kind_from_class, PeerSource, TetherError, TetherKind, TetherLink};
+use super::{kind_from_class, PeerSource, TetherError, TetherKind, TetherLink, UnboundTether};
 use crate::win::{self, DevNode};
 
 const NETWORK_CLASS_KEY: &str =
@@ -166,6 +166,8 @@ pub fn detect() -> Result<Vec<TetherLink>, TetherError> {
             });
             let ids = win::parse_vid_pid(&instance_id);
             links.push(TetherLink {
+                link_speed_bps: known_speed(adapter.TransmitLinkSpeed),
+                adapter_id: Some(guid.clone()),
                 interface: pwstr(adapter.FriendlyName).unwrap_or(guid),
                 description: pwstr(adapter.Description),
                 kind,
@@ -180,6 +182,48 @@ pub fn detect() -> Result<Vec<TetherLink>, TetherError> {
         }
     }
     Ok(links)
+}
+
+/// A link speed as `GetAdaptersAddresses` reports it: `u64::MAX` and 0 mean unknown.
+fn known_speed(bps: u64) -> Option<u64> {
+    (bps != 0 && bps != u64::MAX).then_some(bps)
+}
+
+/// USB tethering functions (RNDIS, NCM, ECM by class) that are present with a device
+/// manager problem, so Windows made no network adapter for them. Read-only.
+pub fn detect_unbound() -> Vec<UnboundTether> {
+    let mut found = Vec::new();
+    for instance_id in win::instance_ids("USB") {
+        // Present devices only: a node that was seen once and is unplugged has no status.
+        let Some(node) = DevNode::locate(&instance_id, false) else {
+            continue;
+        };
+        let Some((_, problem)) = node.status() else {
+            continue;
+        };
+        if problem == 0 {
+            continue;
+        }
+        let Some(kind) = kind_from_compatible_ids(&node.compatible_ids()) else {
+            continue;
+        };
+        let usb_serial = win::serial_from_instance_id(&instance_id).or_else(|| {
+            node.parent()
+                .and_then(|p| p.instance_id())
+                .filter(|id| id.to_ascii_uppercase().starts_with(r"USB\VID_"))
+                .and_then(|id| win::serial_from_instance_id(&id))
+        });
+        let ids = win::parse_vid_pid(&instance_id);
+        found.push(UnboundTether {
+            instance_id,
+            kind,
+            problem,
+            usb_serial,
+            usb_vendor_id: ids.map(|i| i.0),
+            usb_product_id: ids.map(|i| i.1),
+        });
+    }
+    found
 }
 
 #[cfg(test)]
@@ -201,5 +245,21 @@ mod tests {
         assert_eq!(kind_from_service("usbrndis6"), Some(TetherKind::Rndis));
         assert_eq!(kind_from_service("UsbNcm"), Some(TetherKind::Ncm));
         assert_eq!(kind_from_service("rtux64w10"), None);
+    }
+
+    #[test]
+    fn unknown_link_speeds_are_left_out() {
+        assert_eq!(known_speed(u64::MAX), None);
+        assert_eq!(known_speed(0), None);
+        assert_eq!(known_speed(425_984_000), Some(425_984_000));
+    }
+
+    #[test]
+    fn looking_for_unbound_tethers_is_read_only_and_does_not_fail() {
+        // Whatever this machine has attached: the call only reads the device tree.
+        for unbound in detect_unbound() {
+            assert_ne!(unbound.problem, 0);
+            assert!(unbound.instance_id.to_ascii_uppercase().starts_with(r"USB\"));
+        }
     }
 }
