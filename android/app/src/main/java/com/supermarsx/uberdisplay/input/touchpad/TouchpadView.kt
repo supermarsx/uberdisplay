@@ -17,6 +17,11 @@ import android.view.View
 import androidx.preference.PreferenceManager
 import com.supermarsx.uberdisplay.R
 import com.supermarsx.uberdisplay.input.Macro
+import com.supermarsx.uberdisplay.input.MacroRepository
+import com.supermarsx.uberdisplay.input.gestures.GestureAction
+import com.supermarsx.uberdisplay.input.gestures.GestureDispatcher
+import com.supermarsx.uberdisplay.input.gestures.GestureSettings
+import com.supermarsx.uberdisplay.input.gestures.PrefsGestureReader
 import com.supermarsx.uberdisplay.input.PenButtonBits
 import com.supermarsx.uberdisplay.input.PenButtonMap
 import com.supermarsx.uberdisplay.input.PenHold
@@ -60,6 +65,55 @@ class TouchpadView @JvmOverloads constructor(
     private val engine = TouchpadEngine(this)
     private val coalescer = MouseCoalescer()
     private val points = ArrayList<TouchpadEngine.Point>(10)
+
+    // Fingers on the pad itself go to the shared gesture recogniser; the strips and the pen stay
+    // with the engine. The two hold buttons of their own, sent together.
+    private val gestures = TouchpadGestures(object : TouchpadGestures.Output {
+        override fun move(dx: Float, dy: Float) = this@TouchpadView.move(dx, dy)
+
+        override fun scroll(v: Float, h: Float, precise: Boolean) = this@TouchpadView.scroll(v, h, precise)
+
+        override fun buttons(mask: Int) {
+            gestureButtons = mask
+            sendButtons()
+        }
+
+        override fun zoom(active: Boolean) = this@TouchpadView.zoom(active)
+
+        override fun keys(text: String) {
+            Macro.run(text)
+        }
+
+        override fun macro(label: String) {
+            MacroRepository(context).load().firstOrNull { it.label == label }?.let { Macro.run(it.keys) }
+        }
+
+        override fun local(action: GestureAction) {
+            onLocalAction?.invoke(action)
+        }
+
+        override fun click() = this@TouchpadView.click()
+
+        override fun drag(state: GestureDispatcher.Drag) = invalidate()
+    })
+    private val padPoints = ArrayList<TouchpadEngine.Point>(10)
+
+    /** Pointers on the pad that the gesture recogniser has. */
+    private val padFingers = HashSet<Int>()
+    private var gestureSettings: GestureSettings? = null
+    private var engineButtons = 0
+    private var gestureButtons = 0
+    private val gestureTimer = Runnable {
+        gestures.tick(SystemClock.uptimeMillis())
+        scheduleGestures()
+        schedule()
+    }
+
+    /**
+     * Gestures set to show the keyboard, open the session menu or switch touch or pen input:
+     * for the screen that shows the pad to do. Nothing happens without one.
+     */
+    var onLocalAction: ((GestureAction) -> Unit)? = null
 
     private var haptics = true
     private var strip = PadLayout.Strip.HIDDEN
@@ -194,12 +248,18 @@ class TouchpadView @JvmOverloads constructor(
             dragLock = prefs.getBoolean("touchpad_drag_lock", false),
             scroll = prefs.getBoolean("touchpad_scroll", true),
             scrollHorizontal = prefs.getBoolean("touchpad_scroll_horizontal", true),
-            naturalScroll = prefs.getBoolean("touchpad_scroll_natural", true),
-            scrollSpeed = prefs.getInt("touchpad_scroll_speed", 100) / 100f,
-            inertiaMs = TouchpadConfig.inertiaMs(prefs.getString("touchpad_scroll_inertia", "normal")),
             pinchZoom = prefs.getBoolean("touchpad_pinch_zoom", true),
             palmSize = prefs.getBoolean("touchpad_palm_size", true),
             palmPen = prefs.getBoolean("touchpad_palm_pen", true)
+        )
+        // The pad's fingers follow the Touch gestures settings, always as in Pointer mode; the
+        // scroll strip and edge scrolling scroll as the gestures do.
+        val shared = GestureSettings.loadPointer(PrefsGestureReader(prefs), mouse = true)
+        gestureSettings = shared
+        engine.config = engine.config.copy(
+            naturalScroll = shared.bindings.naturalScroll,
+            scrollSpeed = shared.bindings.scrollSpeed,
+            inertiaMs = shared.bindings.inertiaMs
         )
         haptics = prefs.getBoolean("touchpad_haptics", true)
         strip = PadLayout.Strip.of(prefs.getString("touchpad_buttons", "hidden"))
@@ -252,16 +312,23 @@ class TouchpadView @JvmOverloads constructor(
         // Only the pointer's speed follows the pad's size, and only when asked to.
         val factor = PadGeometry.movementScale(scaleWithSize, w, h, rect.width, rect.height)
         engine.config = engine.config.copy(speed = baseSpeed * factor)
+        gestures.pad = computed.pad
+        gestureSettings?.let { gestures.apply(it, engine.config.palmSize, engine.config.palmMajorDp, baseSpeed * factor) }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updateLayout()
+        // Swipes from the side edges are the touchpad's, not Android's back gesture.
+        com.supermarsx.uberdisplay.input.gestures.SystemGestures.exclude(this)
     }
 
     /** Lets go of every button and key held on the PC; call when the screen stops. */
     fun release() {
         removeCallbacks(penLeave)
+        removeCallbacks(gestureTimer)
+        padFingers.clear()
+        gestures.reset()
         engine.reset()
         setPenKey(0)
         coalescer.reset()
@@ -271,6 +338,10 @@ class TouchpadView @JvmOverloads constructor(
     fun linkLost() {
         ctrlHeld = false
         penKey = 0
+        removeCallbacks(gestureTimer)
+        padFingers.clear()
+        gestures.forget()
+        gestureButtons = 0
         engine.reset()
         coalescer.reset()
     }
@@ -288,7 +359,10 @@ class TouchpadView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) ignored.clear()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    ignored.clear()
+                    padFingers.clear()
+                }
                 if (!accepts(event.getX(i), event.getY(i))) {
                     // Beside the pad: nothing happens. Over the Second screen a first touch
                     // there is left for the picture underneath.
@@ -301,46 +375,70 @@ class TouchpadView @JvmOverloads constructor(
                         ignored.add(event.getPointerId(i))
                         return true
                     }
-                    engine.down(
-                        now, event.getPointerId(i), event.getX(i) / density, event.getY(i) / density,
-                        event.getTouchMajor(i) / density
-                    )
+                    val id = event.getPointerId(i)
+                    val x = event.getX(i) / density
+                    val y = event.getY(i) / density
+                    val major = event.getTouchMajor(i) / density
+                    when {
+                        // The strips and the scroll edge are the engine's.
+                        engine.layout.zoneAt(x, y) != PadLayout.Zone.PAD -> engine.down(now, id, x, y, major)
+                        // The hand holding the pen rests on the pad.
+                        engine.fingersBlocked(now) -> ignored.add(id)
+                        else -> {
+                            padFingers.add(id)
+                            gestures.down(now, id, x, y, major)
+                        }
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 points.clear()
+                padPoints.clear()
                 for (i in 0 until event.pointerCount) {
-                    if (event.getPointerId(i) in ignored) continue
+                    val id = event.getPointerId(i)
+                    if (id in ignored) continue
                     if (isPen(event, i)) pen(event, i, tip = true) else {
-                        points.add(
-                            TouchpadEngine.Point(
-                                event.getPointerId(i), event.getX(i) / density, event.getY(i) / density,
-                                event.getTouchMajor(i) / density
-                            )
+                        val point = TouchpadEngine.Point(
+                            id, event.getX(i) / density, event.getY(i) / density, event.getTouchMajor(i) / density
                         )
+                        if (id in padFingers) padPoints.add(point) else points.add(point)
                     }
                 }
                 if (points.isNotEmpty()) engine.move(now, points)
+                if (padPoints.isNotEmpty()) gestures.move(now, padPoints)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = event.actionIndex
-                if (ignored.remove(event.getPointerId(i))) return true
+                val id = event.getPointerId(i)
+                if (ignored.remove(id)) return true
                 if (isPen(event, i)) {
                     pen(event, i, tip = false)
                     postDelayed(penLeave, PEN_LEAVE_MS)
+                } else if (padFingers.remove(id)) {
+                    gestures.up(now, id)
                 } else {
-                    engine.up(now, event.getPointerId(i))
+                    engine.up(now, id)
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
                 ignored.clear()
+                padFingers.clear()
+                gestures.cancel(now)
                 engine.cancel(now)
                 removeCallbacks(penLeave)
                 penLeave.run()
             }
         }
+        scheduleGestures()
         schedule()
         return true
+    }
+
+    /** Runs the gesture timers when they are due: a tap waiting for the next, a long press, a click's release. */
+    private fun scheduleGestures() {
+        removeCallbacks(gestureTimer)
+        val at = gestures.deadline ?: return
+        postDelayed(gestureTimer, (at - SystemClock.uptimeMillis()).coerceAtLeast(0L))
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
@@ -366,6 +464,12 @@ class TouchpadView @JvmOverloads constructor(
 
     private fun pen(event: MotionEvent, index: Int, tip: Boolean) {
         removeCallbacks(penLeave)
+        // The hand holding the pen is on the glass: what the fingers on the pad were doing ends.
+        if (engine.config.palmPen && padFingers.isNotEmpty()) {
+            ignored.addAll(padFingers)
+            padFingers.clear()
+            gestures.cancel(event.eventTime)
+        }
         val side = PenButtonBits.side(event.buttonState)
         engine.pen(
             event.eventTime, event.getX(index) / density, event.getY(index) / density,
@@ -390,6 +494,13 @@ class TouchpadView @JvmOverloads constructor(
     override fun scroll(v: Float, h: Float, precise: Boolean) = coalescer.addScroll(v, h, precise)
 
     override fun buttons(mask: Int) {
+        engineButtons = mask
+        sendButtons()
+    }
+
+    /** The buttons of the strips and the pen and those of the gestures, as one state. */
+    private fun sendButtons() {
+        val mask = engineButtons or gestureButtons
         val packet = coalescer.setButtons(mask)
         if (packet != null && TouchpadLink.ready()) TouchpadLink.send(packet)
         onButtons?.invoke(mask)
@@ -432,18 +543,21 @@ class TouchpadView @JvmOverloads constructor(
 
     override fun doFrame(frameTimeNanos: Long) {
         frameScheduled = false
-        engine.tick(SystemClock.uptimeMillis())
+        val now = SystemClock.uptimeMillis()
+        engine.tick(now)
+        gestures.tick(now)
         if (!TouchpadLink.ready()) {
             // Nothing is kept for a PC that is not there or cannot take it.
             coalescer.clear()
         } else if (!TouchpadLink.backedUp()) {
             coalescer.frame(frameTimeNanos)?.let(TouchpadLink::send)
         }
-        if (engine.busy || coalescer.pending) schedule()
+        if (engine.busy || gestures.busy || coalescer.pending) schedule()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        removeCallbacks(gestureTimer)
         Choreographer.getInstance().removeFrameCallback(this)
         frameScheduled = false
         release()
@@ -540,7 +654,19 @@ class TouchpadView @JvmOverloads constructor(
             }
         }
 
-        val held = engine.buttons
+        val held = engine.buttons or gestures.buttons
+        // Drag lock: a padlock in the pad's top corner while the button stays held with no finger down.
+        if (gestures.dragLatched) {
+            val size = 8f * density
+            val lx = regionBox.right - inset - size * 2f
+            val ly = regionBox.top + inset + size * 2f
+            box.set(lx - size, ly, lx + size, ly + size * 1.4f)
+            canvas.drawRoundRect(box, size / 4f, size / 4f, pressed)
+            line.alpha = 200
+            canvas.drawRoundRect(box, size / 4f, size / 4f, line)
+            box.set(lx - size * 0.6f, ly - size * 0.9f, lx + size * 0.6f, ly + size * 0.6f)
+            canvas.drawArc(box, 180f, 180f, false, line)
+        }
         val gap = 5f * density
         for ((zone, rect) in layout.buttons) {
             box.set(

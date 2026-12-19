@@ -79,6 +79,12 @@ class GestureActionsTest {
         override fun unavailable(gesture: Gesture, action: GestureAction) {
             unavailable.add(action)
         }
+
+        val drags = ArrayList<GestureDispatcher.Drag>()
+
+        override fun drag(state: GestureDispatcher.Drag) {
+            drags.add(state)
+        }
     }
 
     private fun dispatcher(
@@ -151,7 +157,10 @@ class GestureActionsTest {
             assertEquals(gesture, Gesture.ofKey(gesture.key))
             // Gestures that last have an action that lasts, or none.
             if (gesture.kind != GestureKind.DISCRETE) {
-                assertTrue(gesture.name, action in setOf(GestureAction.Drag, GestureAction.Scroll, GestureAction.Zoom, GestureAction.None))
+                val lasting = setOf(
+                    GestureAction.Drag, GestureAction.DragRight, GestureAction.Scroll, GestureAction.Zoom, GestureAction.None
+                )
+                assertTrue(gesture.name, action in lasting)
             }
         }
         assertNull(Gesture.ofKey("gesture_tap_ms"))
@@ -235,11 +244,46 @@ class GestureActionsTest {
 
     @Test
     fun pointerModeActsOnEveryGestureThatHasAnAction() {
-        val claimed = load("gesture_mode" to "pointer").config.claimed
-        // The defaults: rotate, the hold and the edges have no action.
-        val none = setOf(Gesture.ROTATE, Gesture.THREE_HOLD) + Gesture.EDGES
-        // A double-click double-tap on a left-click tap is simply two taps.
-        assertEquals(Gesture.values().toSet() - none - Gesture.DOUBLE_TAP, claimed)
+        val settings = load("gesture_mode" to "pointer")
+        val claimed = settings.config.claimed
+        // The defaults: rotate, the three-finger double tap, hold and drag and the edges have no action.
+        val none = setOf(Gesture.ROTATE, Gesture.THREE_DOUBLE_TAP, Gesture.THREE_HOLD, Gesture.THREE_DRAG) + Gesture.EDGES
+        assertEquals(Gesture.values().toSet() - none, claimed)
+        // A double-click double-tap and a triple-click triple-tap on a left-click tap are each
+        // one more click: the taps are reported as they happen and none waits for the next.
+        assertTrue(settings.config.eager)
+        assertTrue(settings.bindings.chained)
+        assertFalse(load("gesture_mode" to "pointer", "gesture_double_tap" to "keys:Enter").config.eager)
+        assertFalse(load("gesture_mode" to "pointer", "gesture_triple_tap" to "middle_click").config.eager)
+    }
+
+    @Test
+    fun aThreeFingerDragTakesThePlaceOfTheThreeFingerSwipes() {
+        val claimed = load("gesture_mode" to "pointer", "gesture_three_drag" to "drag").config.claimed
+        assertTrue(Gesture.THREE_DRAG in claimed)
+        for (swipe in Gesture.SWIPES3) assertFalse(swipe.name, swipe in claimed)
+        for (swipe in Gesture.SWIPES4) assertTrue(swipe.name, swipe in claimed)
+    }
+
+    @Test
+    fun theNewDefaultsAreTheOnesAsked() {
+        val actions = load().bindings.actions
+        assertEquals(GestureAction.TripleClick, actions[Gesture.TRIPLE_TAP])
+        assertEquals(GestureAction.Drag, actions[Gesture.TAP_DRAG])
+        assertEquals(GestureAction.DragRight, actions[Gesture.TWO_TAP_DRAG])
+        assertEquals(GestureAction.None, actions[Gesture.THREE_DOUBLE_TAP])
+        assertEquals(GestureAction.None, actions[Gesture.THREE_DRAG])
+        assertEquals(GestureAction.ShowDesktop, actions[Gesture.SWIPE3_DOWN])
+        assertEquals(GestureAction.SwitchApp, actions[Gesture.SWIPE3_LEFT])
+        assertEquals(GestureAction.SwitchAppPrev, actions[Gesture.SWIPE3_RIGHT])
+        assertEquals(GestureAction.Notifications, actions[Gesture.FOUR_TAP])
+        assertEquals(GestureAction.DesktopPrev, actions[Gesture.SWIPE4_RIGHT])
+        val settings = load()
+        assertEquals(180L, settings.config.tapDragMs)
+        assertFalse(settings.bindings.dragLock)
+        assertEquals(5000L, settings.bindings.dragLockMs)
+        assertTrue(settings.bindings.edgePush)
+        assertEquals(0L, load("gesture_drag_lock_seconds" to 0).bindings.dragLockMs)
     }
 
     @Test
@@ -255,8 +299,11 @@ class GestureActionsTest {
         val claimed = settings.config.claimed
         assertFalse(settings.config.pointer)
         for (gesture in Gesture.ALWAYS_TOUCH + Gesture.WINDOWS_NATIVE) assertFalse(gesture.name, gesture in claimed)
+        // Windows has no two-finger tap-and-drag or four-finger tap of its own: they are the
+        // device's, the drag only right after a two-finger tap the device already took.
         assertEquals(
-            setOf(Gesture.TWO_TAP, Gesture.THREE_TAP) + Gesture.SWIPES3 + Gesture.SWIPES4,
+            setOf(Gesture.TWO_TAP, Gesture.TWO_TAP_DRAG, Gesture.THREE_TAP, Gesture.FOUR_TAP) +
+                Gesture.SWIPES3 + Gesture.SWIPES4,
             claimed
         )
         assertEquals(
@@ -504,6 +551,155 @@ class GestureActionsTest {
     }
 
     @Test
+    fun aLockedDragLetsGoWhenItsTimeIsUp() {
+        val effects = Effects()
+        val d = GestureDispatcher(effects)
+        d.bindings = GestureBindings(
+            actions = mapOf(Gesture.TAP_DRAG to GestureAction.Drag), dragLock = true, dragLockMs = 5000,
+            accel = PointerAccel.OFF, mouse = true
+        )
+        d.begin(0, Gesture.TAP_DRAG)
+        d.change(100, Gesture.TAP_DRAG, 10f, 0f, 0f, 10f)
+        d.end(200, Gesture.TAP_DRAG)
+        assertTrue(d.dragLatched)
+        assertEquals(5200L, d.deadline)
+        // Moving the pointer with the button locked starts the time again.
+        d.pointer(1000, 5f, 0f, 10f)
+        assertEquals(6000L, d.deadline)
+        d.tick(5999)
+        assertTrue(d.dragLatched)
+        assertEquals(listOf(1), effects.buttons)
+        d.tick(6000)
+        assertFalse(d.dragLatched)
+        assertEquals(listOf(1, 0), effects.buttons)
+        assertNull(d.deadline)
+        // The overlay is told: held, locked, let go.
+        assertEquals(
+            listOf(GestureDispatcher.Drag.HELD, GestureDispatcher.Drag.LOCKED, GestureDispatcher.Drag.NONE), effects.drags
+        )
+    }
+
+    @Test
+    fun aLockedDragWithoutATimeoutWaitsForTheTap() {
+        val effects = Effects()
+        val d = GestureDispatcher(effects)
+        d.bindings = GestureBindings(
+            actions = mapOf(Gesture.LONG_PRESS_DRAG to GestureAction.Drag, Gesture.TAP to GestureAction.LeftClick),
+            dragLock = true, dragLockMs = 0, mouse = true
+        )
+        d.begin(0, Gesture.LONG_PRESS_DRAG)
+        d.end(100, Gesture.LONG_PRESS_DRAG)
+        assertNull(d.deadline)
+        d.tick(1_000_000)
+        assertTrue(d.dragLatched)
+        d.gesture(1_000_100, Gesture.TAP)
+        assertFalse(d.dragLatched)
+        assertEquals(listOf(1, 0), effects.buttons)
+    }
+
+    @Test
+    fun aTapAndAHalfKeepsTheTapsButtonDownForTheDrag() {
+        val effects = Effects()
+        val d = GestureDispatcher(effects)
+        d.bindings = GestureBindings(
+            actions = mapOf(Gesture.TAP to GestureAction.LeftClick, Gesture.TAP_DRAG to GestureAction.Drag),
+            chained = true, tapHoldMs = 180, accel = PointerAccel.OFF, mouse = true
+        )
+        d.gesture(0, Gesture.TAP)
+        assertEquals(listOf(1), effects.buttons)
+        // The button of the tap stays down for the drag window, not just a click.
+        assertEquals(180L, d.deadline)
+        d.follow(100, true)
+        assertNull(d.deadline)
+        d.begin(400, Gesture.TAP_DRAG)
+        d.change(420, Gesture.TAP_DRAG, 10f, 0f, 0f, 10f)
+        d.end(500, Gesture.TAP_DRAG)
+        // One press for tap and drag: the PC sees no double-click.
+        assertEquals(listOf(1, 0), effects.buttons)
+
+        // A touch that turns out not to drag lets the button go at once.
+        d.gesture(1000, Gesture.TAP)
+        d.follow(1050, true)
+        d.follow(1100, false)
+        assertEquals(listOf(1, 0, 1, 0), effects.buttons)
+    }
+
+    @Test
+    fun eagerDoubleAndTripleTapsAreOneMoreClickEach() {
+        val effects = Effects()
+        val d = GestureDispatcher(effects)
+        d.bindings = GestureBindings(
+            actions = mapOf(
+                Gesture.TAP to GestureAction.LeftClick, Gesture.DOUBLE_TAP to GestureAction.DoubleClick,
+                Gesture.TRIPLE_TAP to GestureAction.TripleClick
+            ),
+            chained = true, mouse = true
+        )
+        d.gesture(0, Gesture.TAP)
+        d.tick(150)
+        d.gesture(150, Gesture.DOUBLE_TAP)
+        d.tick(300)
+        d.gesture(300, Gesture.TRIPLE_TAP)
+        d.tick(1000)
+        assertEquals(listOf(1, 0, 1, 0, 1, 0), effects.buttons)
+
+        // Reported after waiting, the same actions make the whole click count themselves.
+        val (waiting, fx) = dispatcher(Gesture.TRIPLE_TAP to GestureAction.TripleClick)
+        waiting.gesture(0, Gesture.TRIPLE_TAP)
+        waiting.tick(5000)
+        assertEquals(listOf(1, 0, 1, 0, 1, 0), fx.buttons)
+    }
+
+    @Test
+    fun aTwoFingerTapDragHoldsTheRightButton() {
+        val (d, fx) = dispatcher(Gesture.TWO_TAP_DRAG to GestureAction.DragRight)
+        d.begin(0, Gesture.TWO_TAP_DRAG)
+        assertEquals(listOf(2), fx.buttons)
+        d.change(10, Gesture.TWO_TAP_DRAG, 10f, 0f, 0f, 10f)
+        assertEquals(15f, fx.moveX, 0.001f)
+        d.end(20, Gesture.TWO_TAP_DRAG)
+        assertEquals(listOf(2, 0), fx.buttons)
+    }
+
+    @Test
+    fun aHeldButtonAtTheEdgeKeepsThePointerMoving() {
+        val (d, fx) = dispatcher(Gesture.LONG_PRESS_DRAG to GestureAction.Drag)
+        d.begin(0, Gesture.LONG_PRESS_DRAG)
+        d.edgeAt(0, 795f, 300f, 800f, 600f)
+        assertTrue(d.busy)
+        d.tick(100)
+        // 320 dp per second for 100 ms, 1.5 counts per dp.
+        assertEquals(48f, fx.moveX, 0.01f)
+        assertEquals(0f, fx.moveY, 0f)
+        d.edgeAt(100, 400f, 300f, 800f, 600f)
+        assertFalse(d.busy)
+        d.end(200, Gesture.LONG_PRESS_DRAG)
+
+        // Switched off, or with no button held: nothing.
+        val effects = Effects()
+        val off = GestureDispatcher(effects)
+        off.bindings = GestureBindings(actions = mapOf(Gesture.LONG_PRESS_DRAG to GestureAction.Drag), edgePush = false)
+        off.begin(0, Gesture.LONG_PRESS_DRAG)
+        off.edgeAt(0, 795f, 300f, 800f, 600f)
+        assertFalse(off.busy)
+        val (idle, _) = dispatcher()
+        idle.edgeAt(0, 795f, 300f, 800f, 600f)
+        assertFalse(idle.busy)
+    }
+
+    @Test
+    fun theNewWindowsActionsPlayTheirKeys() {
+        val (d, fx) = dispatcher(
+            Gesture.SWIPE3_RIGHT to GestureAction.SwitchAppPrev, Gesture.FOUR_TAP to GestureAction.Notifications,
+            Gesture.THREE_DOUBLE_TAP to GestureAction.ActionCenter
+        )
+        d.gesture(0, Gesture.SWIPE3_RIGHT)
+        d.gesture(0, Gesture.FOUR_TAP)
+        d.gesture(0, Gesture.THREE_DOUBLE_TAP)
+        assertEquals(listOf("Alt+Shift+Tab", "Win+N", "Win+A"), fx.keys)
+    }
+
+    @Test
     fun dragOnAGestureThatHappensOnceLatchesAndUnlatches() {
         val (d, fx) = dispatcher(Gesture.THREE_TAP to GestureAction.Drag)
         d.gesture(0, Gesture.THREE_TAP)
@@ -685,6 +881,8 @@ class GestureActionsTest {
             GestureSettings.KEY_TAP_MS to settings.config.tapMs.toInt(),
             GestureSettings.KEY_TAP_SLOP to settings.config.tapSlopDp.toInt(),
             GestureSettings.KEY_DOUBLE_TAP_MS to settings.config.doubleTapMs.toInt(),
+            GestureSettings.KEY_TAP_DRAG_MS to settings.config.tapDragMs.toInt(),
+            GestureSettings.KEY_DRAG_LOCK_SECONDS to (settings.bindings.dragLockMs / 1000).toInt(),
             GestureSettings.KEY_LONG_PRESS_MS to settings.config.longPressMs.toInt(),
             GestureSettings.KEY_SCROLL_SLOP to settings.config.scrollSlopDp.toInt(),
             GestureSettings.KEY_PINCH_SLOP to settings.config.pinchSlopDp.toInt(),
@@ -699,6 +897,7 @@ class GestureActionsTest {
         }
         assertEquals("false", attribute(xml, GestureSettings.KEY_DIRECT_OVERRIDE, "android:defaultValue"))
         assertEquals("false", attribute(xml, GestureSettings.KEY_DRAG_LOCK, "android:defaultValue"))
+        assertEquals("true", attribute(xml, GestureSettings.KEY_DRAG_EDGE, "android:defaultValue"))
         assertEquals("false", attribute(xml, GestureSettings.KEY_PALM, "android:defaultValue"))
         assertEquals("true", attribute(xml, GestureSettings.KEY_SCROLL_NATURAL, "android:defaultValue"))
         assertEquals("true", attribute(xml, GestureSettings.KEY_HAPTICS, "android:defaultValue"))

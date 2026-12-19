@@ -402,6 +402,12 @@ class TouchpadEngine(private val out: Output) {
 
     private fun isPalm(major: Float): Boolean = config.palmSize && major > config.palmMajorDp
 
+    /**
+     * True while fingers are to be ignored because the pen is near or has just left, for the
+     * fingers the view hands to the gesture recogniser instead of this engine.
+     */
+    fun fingersBlocked(now: Long): Boolean = penBlocks(now)
+
     private fun penBlocks(now: Long): Boolean =
         config.palmPen && (penNear || (penLeftAt != NEVER && now - penLeftAt < config.palmPenMs))
 

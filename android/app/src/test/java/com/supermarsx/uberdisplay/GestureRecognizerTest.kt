@@ -75,7 +75,12 @@ class GestureRecognizerTest {
         }
     }
 
-    private val all = Gesture.values().toSet()
+    /**
+     * Every gesture with an action, as [com.supermarsx.uberdisplay.input.gestures.GestureSettings.claims]
+     * can hand them over: three fingers either drag or swipe, never both, so the three-finger
+     * drag is left out here and tested on its own.
+     */
+    private val all = Gesture.values().toSet() - Gesture.THREE_DRAG
 
     /** Pointer mode with [claimed] as the gestures that have an action. */
     private fun pointer(claimed: Set<Gesture>, palm: Boolean = false): Pair<GestureRecognizer, Recorder> =
@@ -253,6 +258,164 @@ class GestureRecognizerTest {
 
     // endregion
 
+    // region taps in a row, and drags that follow a tap
+
+    private val taps = setOf(Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.TRIPLE_TAP)
+
+    private fun GestureRecognizer.tap(at: Long, x: Float = 100f, y: Float = 100f) {
+        down(at, 1, x, y)
+        up(at + 40, 1)
+    }
+
+    @Test
+    fun tapDoubleAndTripleTapWaitForTheNextWhenTheyHaveActionsOfTheirOwn() {
+        val (one, oneOut) = pointer(taps)
+        one.tap(0)
+        assertTrue(oneOut.events.isEmpty())
+        one.tick(2000)
+        assertEquals(listOf("TAP"), oneOut.events)
+
+        val (two, twoOut) = pointer(taps)
+        two.tap(0)
+        two.tap(150)
+        // A third may still follow.
+        assertTrue(twoOut.events.isEmpty())
+        assertEquals(490L, two.deadline)
+        two.tick(490)
+        assertEquals(listOf("DOUBLE_TAP"), twoOut.events)
+
+        val (three, threeOut) = pointer(taps)
+        three.tap(0)
+        three.tap(150)
+        three.tap(300)
+        // The last of a row needs no waiting.
+        assertEquals(listOf("TRIPLE_TAP"), threeOut.events)
+        assertNull(three.deadline)
+        // The next tap starts a new row.
+        three.tap(1000)
+        three.tick(3000)
+        assertEquals(listOf("TRIPLE_TAP", "TAP"), threeOut.events)
+    }
+
+    @Test
+    fun eagerTapsAreReportedAsTheyHappen() {
+        val (r, out) = build(GestureConfig(claimed = taps, pointer = true, eager = true))
+        r.tap(0)
+        assertEquals(listOf("TAP"), out.events)
+        r.tap(150)
+        assertEquals(listOf("TAP", "DOUBLE_TAP"), out.events)
+        r.tap(300)
+        assertEquals(listOf("TAP", "DOUBLE_TAP", "TRIPLE_TAP"), out.events)
+        r.tap(450)
+        assertEquals(listOf("TAP", "DOUBLE_TAP", "TRIPLE_TAP", "TAP"), out.events)
+    }
+
+    @Test
+    fun tapsTooFarApartInTimeOrPlaceAreSingleTaps() {
+        val (r, out) = pointer(taps)
+        r.tap(0)
+        r.tap(500)
+        r.tap(1000, 400f, 400f)
+        r.tap(1150, 100f, 100f)
+        r.tick(5000)
+        assertEquals(listOf("TAP", "TAP", "TAP", "TAP"), out.events)
+    }
+
+    @Test
+    fun aTapThenATouchThatStaysDownAndMovesIsATapAndAHalfDrag() {
+        val (r, out) = pointer(setOf(Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.TAP_DRAG, Gesture.LONG_PRESS))
+        r.tap(0)
+        val rings = out.holds
+        r.down(120, 1, 102f, 100f)
+        // No long-press ring while the touch may be a drag.
+        assertEquals(rings, out.holds)
+        r.move(150, p(1, 140f, 100f))
+        // The tap was the start of the drag, not a tap of its own.
+        assertEquals(listOf("begin TAP_DRAG"), out.events)
+        r.move(170, p(1, 160f, 110f))
+        assertEquals(20f, out.dx, 0.001f)
+        assertEquals(10f, out.dy, 0.001f)
+        r.up(200, 1)
+        r.tick(2000)
+        assertEquals(listOf("begin TAP_DRAG", "end TAP_DRAG"), out.events)
+        assertEquals(0, out.pointerMoves)
+    }
+
+    @Test
+    fun aTapThenATouchThatStaysDownDragsOnceATapWouldHaveLifted() {
+        val (r, out) = pointer(setOf(Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.TAP_DRAG))
+        r.tap(0)
+        r.down(120, 1, 100f, 100f)
+        assertEquals(421L, r.deadline)
+        r.tick(420)
+        assertTrue(out.events.isEmpty())
+        r.tick(421)
+        assertEquals(listOf("begin TAP_DRAG"), out.events)
+        r.up(600, 1)
+        assertEquals(listOf("begin TAP_DRAG", "end TAP_DRAG"), out.events)
+    }
+
+    @Test
+    fun aTapThenAQuickTapIsADoubleTapNotADrag() {
+        val (r, out) = pointer(setOf(Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.TAP_DRAG))
+        r.tap(0)
+        r.tap(120)
+        r.tick(2000)
+        assertEquals(listOf("DOUBLE_TAP"), out.events)
+    }
+
+    @Test
+    fun aTouchTooLongAfterTheTapDoesNotDrag() {
+        val (r, out) = pointer(setOf(Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.TAP_DRAG))
+        r.tap(0)
+        // Past the drag window (180 ms) but inside the double-tap interval: moving it moves the pointer.
+        r.down(250, 1, 100f, 100f)
+        r.move(280, p(1, 140f, 100f))
+        r.move(300, p(1, 150f, 100f))
+        assertEquals(listOf("TAP"), out.events)
+        assertEquals(10f, out.pointerX, 0.001f)
+    }
+
+    @Test
+    fun aTwoFingerTapThenTwoFingersThatMoveIsATwoFingerDrag() {
+        val (r, out) = pointer(setOf(Gesture.TWO_TAP, Gesture.TWO_TAP_DRAG, Gesture.TWO_DRAG))
+        r.down(0, 1, 100f, 100f)
+        r.down(10, 2, 200f, 100f)
+        r.up(60, 1)
+        r.up(70, 2)
+        assertEquals(listOf("TWO_TAP"), out.events)
+        r.down(150, 1, 100f, 100f)
+        r.down(158, 2, 200f, 100f)
+        r.move(180, p(1, 100f, 130f), p(2, 200f, 130f))
+        // Not the two-finger scroll: the drag after the tap.
+        assertEquals(listOf("TWO_TAP", "begin TWO_TAP_DRAG"), out.events)
+        r.move(200, p(1, 100f, 150f), p(2, 200f, 150f))
+        assertEquals(20f, out.dy, 0.001f)
+        r.up(220, 1)
+        r.up(230, 2)
+        assertEquals(listOf("TWO_TAP", "begin TWO_TAP_DRAG", "end TWO_TAP_DRAG"), out.events)
+
+        // Without the tap before, two fingers that move scroll.
+        r.down(2000, 1, 100f, 100f)
+        r.down(2008, 2, 200f, 100f)
+        r.move(2030, p(1, 100f, 130f), p(2, 200f, 130f))
+        assertEquals("begin TWO_DRAG", out.events.last())
+    }
+
+    @Test
+    fun fourFingersTappingIsAFourFingerTap() {
+        val (r, out) = pointer(all)
+        three(r)
+        r.down(30, 4, 400f, 300f)
+        r.up(90, 1)
+        r.up(92, 2)
+        r.up(94, 3)
+        r.up(96, 4)
+        assertEquals(listOf("FOUR_TAP"), out.events)
+    }
+
+    // endregion
+
     // region two fingers
 
     @Test
@@ -420,7 +583,81 @@ class GestureRecognizerTest {
         r.up(80, 1)
         r.up(90, 2)
         r.up(100, 3)
+        // The three-finger double tap has an action: the tap waits to see whether another follows.
+        assertTrue(out.events.isEmpty())
+        assertEquals(400L, r.deadline)
+        r.tick(2000)
         assertEquals(listOf("THREE_TAP"), out.events)
+    }
+
+    @Test
+    fun aThreeFingerTapIsAtOnceWhileTheDoubleTapHasNoAction() {
+        val (r, out) = pointer(all - Gesture.THREE_DOUBLE_TAP)
+        three(r)
+        r.up(80, 1)
+        r.up(90, 2)
+        r.up(100, 3)
+        assertEquals(listOf("THREE_TAP"), out.events)
+        assertNull(r.deadline)
+    }
+
+    @Test
+    fun twoThreeFingerTapsAreAThreeFingerDoubleTap() {
+        val (r, out) = pointer(all)
+        three(r)
+        r.up(80, 1)
+        r.up(90, 2)
+        r.up(100, 3)
+        three(r, 250)
+        r.up(320, 1)
+        r.up(330, 2)
+        r.up(340, 3)
+        r.tick(2000)
+        assertEquals(listOf("THREE_DOUBLE_TAP"), out.events)
+    }
+
+    @Test
+    fun threeFingersLandingAFewMsApartAreThreeNotTwo() {
+        val (r, out) = pointer(all)
+        r.down(0, 1, 100f, 300f)
+        r.down(8, 2, 200f, 300f)
+        r.down(16, 3, 300f, 300f)
+        r.up(90, 2)
+        r.up(95, 1)
+        r.up(99, 3)
+        r.tick(2000)
+        assertEquals(listOf("THREE_TAP"), out.events)
+
+        // Direct touch: the first two are held back until the third has had time to land.
+        val (d, dout) = direct(Gesture.TWO_TAP, Gesture.THREE_TAP)
+        d.down(0, 1, 100f, 300f)
+        d.down(8, 2, 200f, 300f)
+        d.tick(20)
+        d.down(24, 3, 300f, 300f)
+        d.up(90, 1)
+        d.up(95, 2)
+        d.up(99, 3)
+        assertEquals(listOf("THREE_TAP"), dout.events)
+        assertEquals(0, dout.releases)
+    }
+
+    @Test
+    fun threeFingersDragWhenTheThreeFingerDragHasAnAction() {
+        // The swipes are left out while the drag has an action (GestureSettings.claims).
+        val (r, out) = pointer(all - Gesture.SWIPES3 + Gesture.THREE_DRAG)
+        three(r)
+        r.move(40, p(1, 100f, 290f), p(2, 200f, 290f), p(3, 300f, 290f))
+        assertEquals(listOf("begin THREE_DRAG"), out.events)
+        r.move(60, p(1, 120f, 230f), p(2, 220f, 230f), p(3, 320f, 230f))
+        assertEquals(20f, out.dx, 0.001f)
+        assertEquals(-60f, out.dy, 0.001f)
+        // A finger lifting does not end it; the last one does.
+        r.up(70, 1)
+        r.move(80, p(2, 230f, 230f), p(3, 330f, 230f))
+        assertEquals(30f, out.dx, 0.001f)
+        r.up(90, 2)
+        r.up(95, 3)
+        assertEquals(listOf("begin THREE_DRAG", "end THREE_DRAG"), out.events)
     }
 
     @Test
@@ -890,6 +1127,19 @@ class GestureRecognizerTest {
         assertEquals(1f, HoldRing.fraction(9000, 0, 500), 0f)
         // A hold time shorter than the quiet start never divides by nothing.
         assertEquals(1f, HoldRing.fraction(110, 0, 100), 0f)
+    }
+
+    @Test
+    fun theSideEdgesAreKeptFromAndroidWithinItsLimit() {
+        // 2000 x 1200 px at density 2: 200 dp is 400 px, 48 dp is 96 px.
+        val bands = com.supermarsx.uberdisplay.input.gestures.SystemGestures.bands(2000, 1200, 2f)
+        assertEquals(2, bands.size)
+        assertEquals(listOf(0, 400, 96, 800), bands[0].toList())
+        assertEquals(listOf(1904, 400, 2000, 800), bands[1].toList())
+        // A short surface: the whole height.
+        val short = com.supermarsx.uberdisplay.input.gestures.SystemGestures.bands(600, 300, 2f)
+        assertEquals(listOf(0, 0, 96, 300), short[0].toList())
+        assertTrue(com.supermarsx.uberdisplay.input.gestures.SystemGestures.bands(0, 300, 2f).isEmpty())
     }
 
     @Test

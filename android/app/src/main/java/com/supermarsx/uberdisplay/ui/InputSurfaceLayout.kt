@@ -23,6 +23,12 @@ class InputSurfaceLayout @JvmOverloads constructor(
     /** "Local zoom": takes two-finger gestures for the picture before they reach the router. */
     var pictureGestures: PictureGestures? = null
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Swipes from the side edges are for the PC and the gestures, not Android's back gesture.
+        if (changed) com.supermarsx.uberdisplay.input.gestures.SystemGestures.exclude(this)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val router = router ?: return super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {

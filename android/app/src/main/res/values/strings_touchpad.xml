@@ -31,13 +31,15 @@
     <string name="pref_touchpad_tap_drag_summary">Tap, then touch again at once and move to drag. Lifting the finger ends the drag. Needs tap to click.</string>
     <string name="pref_touchpad_drag_lock">Drag lock</string>
     <string name="pref_touchpad_drag_lock_summary">A drag stays on after the finger lifts, until the next tap. Needs tap and drag.</string>
+    <string name="pref_touchpad_gestures_note">Taps, drags, scrolling, pinch and swipes</string>
+    <string name="pref_touchpad_gestures_note_summary">Fingers on the pad use the Touch gestures settings, as in Pointer mode on the Second screen: tap, double and triple tap, tap and drag, drag lock, two-finger scrolling and tap, pinch, three- and four-finger taps and swipes, each with the action chosen there. The settings here cover the pointer, the strips and the pen.</string>
     <string name="pref_touchpad_haptics">Vibrate on click</string>
     <string name="pref_touchpad_haptics_summary">A short tick when a tap, a strip button or the pen presses a mouse button.</string>
     <string name="pref_touchpad_left_handed">Left-handed layout</string>
     <string name="pref_touchpad_left_handed_summary">Swaps the left and right buttons of the button strip and moves the scroll strip and the scrolling edge to the left side. Taps stay a left click.</string>
 
     <!-- Settings: scrolling and zoom -->
-    <string name="settings_category_touchpad_scroll">Touchpad: scrolling and zoom</string>
+    <string name="settings_category_touchpad_scroll">Touchpad: scroll strip and edge</string>
     <string name="pref_touchpad_scroll">Two-finger scrolling</string>
     <string name="pref_touchpad_scroll_summary">Two fingers moving together scroll up and down.</string>
     <string name="pref_touchpad_scroll_horizontal">Horizontal scrolling</string>

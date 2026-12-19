@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Settings, Input: the Touch gestures sections. -->
-    <string name="gesture_category">Touch gestures</string>
-    <string name="gesture_category_fingers">Touch gestures: two and three fingers</string>
+    <string name="gesture_category">Touch gestures: Second screen, Touchpad, Keyboard and touchpad</string>
+    <string name="gesture_category_fingers">Touch gestures: two, three and four fingers</string>
     <string name="gesture_category_swipes">Touch gestures: swipes</string>
     <string name="gesture_category_scroll">Touch gestures: scrolling</string>
     <string name="gesture_category_thresholds">Touch gestures: thresholds</string>
@@ -22,8 +22,17 @@
     <string name="gesture_long_press">Long press</string>
     <string name="gesture_long_press_drag">Long press, then drag</string>
     <string name="gesture_drag_lock">Drag lock</string>
-    <string name="gesture_drag_lock_summary">After a long-press drag the left button stays held until the next tap.</string>
-    <string name="gesture_drag_lock_unused">Only used while Long press, then drag is set to drag with the left button.</string>
+    <string name="gesture_drag_lock_summary">After a drag (double tap then hold, long press then move, two-finger tap then hold, three-finger drag) the button stays held when the fingers lift, until the next tap or until the time below runs out. A lock mark shows on the touch feedback overlay meanwhile.</string>
+    <string name="gesture_drag_lock_unused">Not used: no drag gesture is set to drag with a button.</string>
+    <string name="gesture_drag_lock_seconds">Drag lock timeout (seconds)</string>
+    <string name="gesture_drag_lock_seconds_summary">A locked drag lets go by itself after this long without movement. 0 keeps it until the next tap.</string>
+    <string name="gesture_drag_lock_seconds_unused">Only used while Drag lock is on.</string>
+    <string name="gesture_drag_edge">Keep moving at the edge while dragging</string>
+    <string name="gesture_drag_edge_summary">While a drag holds a button and the finger rests at the edge of the screen or the touchpad, the pointer keeps moving that way, so a drag does not have to end where the surface does.</string>
+    <string name="gesture_move_note">One-finger move on the Second screen</string>
+    <string name="gesture_move_note_summary">In Direct touch a finger that moves stays a touch drag when the PC injects touch, and becomes a left-button drag where the PC emulates a mouse from touch. In Pointer mode, on the Touchpad and in Keyboard and touchpad, it moves the pointer.</string>
+    <string name="gesture_system_note">Android system gestures</string>
+    <string name="gesture_system_note_summary">The session screen and the touchpad run full screen and ask Android to leave swipes from the side edges to the app, but Android caps that at part of each edge and always keeps the bottom navigation swipe. Some gestures cannot be blocked by an app: Samsung three-finger screenshot and palm swipe to capture (Settings, Advanced features, Motions and gestures), and three-finger screenshot or split-screen swipes on other brands. Turn those off in the system settings if three-finger gestures are taken by the tablet.</string>
     <string name="gesture_haptics">Vibrate on gestures</string>
     <string name="gesture_haptics_summary">A short tick when a long press is ready and when a gesture runs its action.</string>
     <string name="gesture_pointer_note">Pointer speed</string>
@@ -68,9 +77,12 @@
     <string name="gesture_tap_ms_summary">Longest touch that still counts as a tap, with any number of fingers.</string>
     <string name="gesture_tap_slop">Tap movement (dp)</string>
     <string name="gesture_tap_slop_summary">How far a finger may move and still count as tapping or holding.</string>
-    <string name="gesture_double_tap_ms">Double-tap interval (ms)</string>
-    <string name="gesture_double_tap_ms_summary">Longest pause between two taps that make a double-tap. A single tap waits this long when Double-tap has an action of its own.</string>
-    <string name="gesture_double_tap_ms_unused">Only used in Pointer mode.</string>
+    <string name="gesture_double_tap_ms">Double- and triple-tap interval (ms)</string>
+    <string name="gesture_double_tap_ms_summary">Longest pause between taps that make a double or triple tap, with one finger or three. A tap waits this long only when the next tap in the row has an action other than one more click.</string>
+    <string name="gesture_double_tap_ms_unused">Not used: in Direct touch one-finger taps go to the PC as touch and the three-finger double tap has no action.</string>
+    <string name="gesture_tap_drag_ms">Tap-and-drag window (ms)</string>
+    <string name="gesture_tap_drag_ms_unused">Not used: neither Double tap, then hold and drag nor Two-finger tap, then hold and drag has an action the device runs in this mode.</string>
+    <string name="gesture_tap_drag_ms_summary">How soon after a tap a touch has to land to carry on as a drag (double tap then hold, two-finger tap then hold). The button of the tap stays down this long meanwhile.</string>
     <string name="gesture_long_press_ms">Long-press time (ms)</string>
     <string name="gesture_long_press_ms_summary">How long fingers rest before a long press or a three-finger hold. A ring fills around the touch meanwhile.</string>
     <string name="gesture_scroll_slop">Two-finger drag threshold (dp)</string>
@@ -95,6 +107,7 @@
     <string name="gesture_summary_note">%1$s. %2$s</string>
     <string name="gesture_note_windows">Handled by Windows in Direct touch; turn on the override to use this action.</string>
     <string name="gesture_note_touch">Sent to the PC as touch in Direct touch.</string>
+    <string name="gesture_note_three_drag">Off while Three-finger drag has an action: three fingers that move then drag instead of swiping.</string>
     <string name="gesture_note_no_mouse">The connected PC does not accept mouse input, so this does nothing.</string>
     <string name="gesture_action_keys">Key combination: %1$s</string>
     <string name="gesture_action_macro">Macro pad button: %1$s</string>
@@ -143,14 +156,19 @@
         <item>Right-click</item>
         <item>Middle-click</item>
         <item>Double-click</item>
+        <item>Triple-click (select a line)</item>
         <item>Hold or release the left button</item>
+        <item>Hold or release the right button</item>
         <item>Back</item>
         <item>Forward</item>
-        <item>Task view</item>
-        <item>Show desktop</item>
-        <item>Switch app</item>
-        <item>Next desktop</item>
-        <item>Previous desktop</item>
+        <item>Task view (Win+Tab)</item>
+        <item>Show desktop (Win+D)</item>
+        <item>Switch app (Alt+Tab)</item>
+        <item>Switch app backwards (Alt+Shift+Tab)</item>
+        <item>Next virtual desktop (Ctrl+Win+Right)</item>
+        <item>Previous virtual desktop (Ctrl+Win+Left)</item>
+        <item>Notifications (Win+N)</item>
+        <item>Action Center or quick settings (Win+A)</item>
         <item>Show or hide the on-screen keyboard</item>
         <item>Show or hide the session menu</item>
         <item>Turn touch input on or off</item>
@@ -164,14 +182,19 @@
         <item>right_click</item>
         <item>middle_click</item>
         <item>double_click</item>
+        <item>triple_click</item>
         <item>drag</item>
+        <item>drag_right</item>
         <item>back</item>
         <item>forward</item>
         <item>task_view</item>
         <item>show_desktop</item>
         <item>switch_app</item>
+        <item>switch_app_prev</item>
         <item>desktop_next</item>
         <item>desktop_prev</item>
+        <item>notifications</item>
+        <item>action_center</item>
         <item>keyboard</item>
         <item>menu</item>
         <item>toggle_touch</item>
@@ -180,15 +203,17 @@
         <item>macro</item>
     </string-array>
 
-    <!-- Actions of the two drags. -->
+    <!-- Actions of the drags. -->
     <string-array name="gesture_motion_entries">
         <item>Scroll</item>
         <item>Drag with the left button</item>
+        <item>Drag with the right button</item>
         <item>None</item>
     </string-array>
     <string-array name="gesture_motion_values">
         <item>scroll</item>
         <item>drag</item>
+        <item>drag_right</item>
         <item>none</item>
     </string-array>
 

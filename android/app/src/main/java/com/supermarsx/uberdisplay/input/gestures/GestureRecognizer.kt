@@ -136,9 +136,6 @@ class GestureRecognizer(private val out: Output) {
     private var lastAngle = 0f
     private var lastMoveAt = 0L
 
-    /** When the two fingers that are down landed as a pair. */
-    private var pairSince = 0L
-
     // The taps so far that the next one may add to: how many fingers, how many taps, when and where.
     private var chainFingers = 0
     private var chainCount = 0
@@ -452,15 +449,11 @@ class GestureRecognizer(private val out: Output) {
             State.ONE, State.ARMED, State.POINTER, State.TWO, State.MULTI -> regroup(now)
             // A drag carries on with however many fingers are down.
             State.LONG_DRAG, State.TAP_DRAG, State.TWO_TAP_DRAG, State.THREE_DRAG -> relast(now)
-            State.TWO_DRAG, State.PINCH, State.ROTATE -> {
-                val late = now - pairSince > config.gatherMs
-                endActive(now)
-                // Three fingers that landed a moment apart are three fingers, whatever two of
-                // them seemed to begin meanwhile.
-                if (!late && touches.size <= 4) regroup(now)
-            }
             else -> {
-                // A finger joining a tap that is already lifting ends it.
+                // A finger joining a two-finger drag, pinch or turn that has begun, or a tap
+                // that is already lifting, ends it. Fingers that land a moment apart are
+                // regrouped above, while the first ones are still undecided.
+                endActive(now)
                 state = State.DONE
             }
         }
@@ -469,10 +462,7 @@ class GestureRecognizer(private val out: Output) {
     private fun regroup(now: Long) {
         rebase(now)
         when (touches.size) {
-            2 -> {
-                state = State.TWO
-                pairSince = now
-            }
+            2 -> state = State.TWO
             3, 4 -> {
                 state = State.MULTI
                 multiSince = now

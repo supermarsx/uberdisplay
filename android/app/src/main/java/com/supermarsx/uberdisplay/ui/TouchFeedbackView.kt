@@ -59,6 +59,15 @@ class TouchFeedbackView @JvmOverloads constructor(
     private var holdFireAt = 0L
     private val holdBox = android.graphics.RectF()
 
+    // A drag holding a mouse button: the finger marks change colour and carry a dot; with drag
+    // lock and no finger down, a lock stands where the last finger was.
+    private var dragHeld = false
+    private var dragLocked = false
+    private var lastFingerX = 0f
+    private var lastFingerY = 0f
+    private var lockX = 0f
+    private var lockY = 0f
+
     // Settings, read once in applyPrefs so no event has to look anything up.
     private var showTouch = true
     private var showPen = true
@@ -145,6 +154,19 @@ class TouchFeedbackView @JvmOverloads constructor(
     fun clear() {
         tracker.clear()
         holdActive = false
+        dragHeld = false
+        dragLocked = false
+        invalidate()
+    }
+
+    override fun showDrag(held: Boolean, locked: Boolean) {
+        if (locked && !dragLocked) {
+            lockX = lastFingerX
+            lockY = lastFingerY
+        }
+        if (held == dragHeld && locked == dragLocked) return
+        dragHeld = held
+        dragLocked = locked
         invalidate()
     }
 
@@ -183,6 +205,10 @@ class TouchFeedbackView @JvmOverloads constructor(
                     val slot = tracker.slotOf(id)
                     if (slot < 0) continue
                     val tool = toolOf(event, i)
+                    if (tool == TouchFeedbackTracker.TOOL_FINGER) {
+                        lastFingerX = event.getX(i)
+                        lastFingerY = event.getY(i)
+                    }
                     // Asked again on every move, as the link or the settings can change.
                     val sent = isSent.isSent(
                         tracker.startX(slot), tracker.startY(slot), TouchFeedbackTracker.kindOf(tool, false)
@@ -235,6 +261,10 @@ class TouchFeedbackView @JvmOverloads constructor(
         if (if (pen) !showPen else !showTouch) return
         val x = event.getX(index)
         val y = event.getY(index)
+        if (!pen) {
+            lastFingerX = x
+            lastFingerY = y
+        }
         tracker.down(
             event.getPointerId(index), tool, x, y, event.getPressure(index), sideButton(event, tool),
             isSent.isSent(x, y, TouchFeedbackTracker.kindOf(tool, false)), now
@@ -266,6 +296,7 @@ class TouchFeedbackView @JvmOverloads constructor(
             }
         }
         if (holdActive && showTouch && drawHold(canvas, now)) again = true
+        if (dragLocked && showTouch) drawLock(canvas, lockX, lockY)
         // Frames are only requested while something is fading or the hold ring is filling.
         if (again) postInvalidateOnAnimation()
     }
@@ -293,14 +324,45 @@ class TouchFeedbackView @JvmOverloads constructor(
         return filling
     }
 
+    /**
+     * Drag lock: a padlock where the last finger lifted, while the button stays held with no
+     * finger down. A tap lets go of it.
+     */
+    private fun drawLock(canvas: Canvas, x: Float, y: Float) {
+        val unit = density * scale
+        val alpha = opacity
+        val bodyW = LOCK_BODY_W_DP * unit
+        val bodyH = LOCK_BODY_H_DP * unit
+        val shackle = LOCK_SHACKLE_DP * unit
+        // The body sits just below the point, the shackle above it.
+        holdBox.set(x - bodyW / 2f, y, x + bodyW / 2f, y + bodyH)
+        shadowPaint.strokeWidth = SHADOW_EXTRA_DP * density * 2f
+        shadowPaint.alpha = to255(alpha * shadowStrength)
+        canvas.drawRoundRect(holdBox, 2f * unit, 2f * unit, shadowPaint)
+        fillPaint.color = COLOR_BUTTON
+        fillPaint.alpha = to255(alpha)
+        canvas.drawRoundRect(holdBox, 2f * unit, 2f * unit, fillPaint)
+        holdBox.set(x - shackle, y - shackle * 1.2f, x + shackle, y + shackle * 0.8f)
+        val width = STROKE_DP * density
+        shadowPaint.strokeWidth = width + SHADOW_EXTRA_DP * density
+        canvas.drawArc(holdBox, 180f, 180f, false, shadowPaint)
+        strokePaint.color = COLOR_BUTTON
+        strokePaint.alpha = to255(alpha)
+        strokePaint.strokeWidth = width
+        canvas.drawArc(holdBox, 180f, 180f, false, strokePaint)
+    }
+
     /** Returns true while this contact needs another frame beyond its release fade. */
     private fun drawFinger(canvas: Canvas, slot: Int, phase: Int, now: Long): Boolean {
         val x = tracker.x(slot)
         val y = tracker.y(slot)
         val sent = tracker.sent(slot)
-        val tint = if (sent) color else COLOR_MUTED
+        // A finger that holds a mouse button in a drag is drawn in the button colour.
+        val held = sent && dragHeld && phase != TouchFeedbackTracker.PHASE_RELEASED
+        val tint = if (!sent) COLOR_MUTED else if (held) COLOR_BUTTON else color
         val alpha = if (sent) opacity else opacity * MUTED_ALPHA
         val radius = FINGER_RADIUS_DP * density * scale
+        if (held) dot(canvas, x, y, radius * HELD_DOT_RATIO, tint, alpha)
         var again = false
         if (phase == TouchFeedbackTracker.PHASE_RELEASED) {
             val p = tracker.releaseProgress(slot, now)
@@ -474,6 +536,12 @@ class TouchFeedbackView @JvmOverloads constructor(
         /** The long-press ring sits outside the finger mark. */
         private const val HOLD_RADIUS = 1.45f
         private const val DOT_RATIO = 0.45f
+
+        /** The dot in a finger mark that holds a mouse button, and the drag lock's padlock. */
+        private const val HELD_DOT_RATIO = 0.3f
+        private const val LOCK_BODY_W_DP = 16f
+        private const val LOCK_BODY_H_DP = 12f
+        private const val LOCK_SHACKLE_DP = 5f
         private const val STROKE_DP = 2.5f
         private const val SHADOW_EXTRA_DP = 2f
         private const val SLASH_REACH = 0.7f

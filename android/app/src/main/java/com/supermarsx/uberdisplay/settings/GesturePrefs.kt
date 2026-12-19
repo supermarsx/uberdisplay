@@ -18,6 +18,7 @@ import com.supermarsx.uberdisplay.input.Macro
 import com.supermarsx.uberdisplay.input.MacroRepository
 import com.supermarsx.uberdisplay.input.gestures.Gesture
 import com.supermarsx.uberdisplay.input.gestures.GestureAction
+import com.supermarsx.uberdisplay.input.gestures.GestureKind
 import com.supermarsx.uberdisplay.input.gestures.GestureLabels
 import com.supermarsx.uberdisplay.input.gestures.GestureSettings
 import com.supermarsx.uberdisplay.input.gestures.PrefsGestureReader
@@ -93,6 +94,9 @@ object GesturePrefs {
 
         /** Why a gesture's action is not the device's to run in the mode in effect, or null. */
         fun blocked(current: GestureSettings, gesture: Gesture): Int? = when {
+            // Three fingers either drag or swipe: the swipes are off while the drag has an action.
+            gesture in Gesture.SWIPES3 && current.bindings.actionFor(Gesture.THREE_DRAG) != GestureAction.None ->
+                R.string.gesture_note_three_drag
             current.effective != TouchMode.DIRECT -> null
             gesture in Gesture.ALWAYS_TOUCH -> R.string.gesture_note_touch
             gesture in Gesture.WINDOWS_NATIVE && !current.directOverride -> R.string.gesture_note_windows
@@ -157,16 +161,31 @@ object GesturePrefs {
                 GestureSettings.KEY_DIRECT_OVERRIDE, direct,
                 context.getString(R.string.gesture_direct_override_summary), R.string.gesture_direct_override_unused
             )
-            val dragBlocked = blocked(current, Gesture.LONG_PRESS_DRAG)
+            // Drag lock, its timeout and the edge push apply to every drag that holds a button.
+            val drags = claimed.any {
+                it.kind == GestureKind.MOTION &&
+                    (actions[it] == GestureAction.Drag || actions[it] == GestureAction.DragRight)
+            }
             row(
-                GestureSettings.KEY_DRAG_LOCK,
-                dragBlocked == null && actions[Gesture.LONG_PRESS_DRAG] == GestureAction.Drag,
-                context.getString(R.string.gesture_drag_lock_summary),
-                dragBlocked ?: R.string.gesture_drag_lock_unused
+                GestureSettings.KEY_DRAG_LOCK, drags,
+                context.getString(R.string.gesture_drag_lock_summary), R.string.gesture_drag_lock_unused
             )
             row(
-                GestureSettings.KEY_DOUBLE_TAP_MS, !direct,
+                GestureSettings.KEY_DRAG_LOCK_SECONDS, drags && current.bindings.dragLock,
+                context.getString(R.string.gesture_drag_lock_seconds_summary),
+                if (drags) R.string.gesture_drag_lock_seconds_unused else R.string.gesture_drag_lock_unused
+            )
+            row(
+                GestureSettings.KEY_DRAG_EDGE, drags,
+                context.getString(R.string.gesture_drag_edge_summary), R.string.gesture_drag_lock_unused
+            )
+            row(
+                GestureSettings.KEY_DOUBLE_TAP_MS, !direct || Gesture.THREE_DOUBLE_TAP in claimed,
                 context.getString(R.string.gesture_double_tap_ms_summary), R.string.gesture_double_tap_ms_unused
+            )
+            row(
+                GestureSettings.KEY_TAP_DRAG_MS, Gesture.TAP_DRAG in claimed || Gesture.TWO_TAP_DRAG in claimed,
+                context.getString(R.string.gesture_tap_drag_ms_summary), R.string.gesture_tap_drag_ms_unused
             )
             val scrollers = actions.filterValues { it == GestureAction.Scroll }.keys
             val scrolls = scrollers.any { it in claimed }

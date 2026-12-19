@@ -153,6 +153,11 @@ class TouchpadActivity : AppCompatActivity() {
         if (keyboard.visibility == View.VISIBLE) frame.apply()
     }
 
+    override fun onPause() {
+        super.onPause()
+        releaseKeys()
+    }
+
     override fun onStop() {
         super.onStop()
         DeviceSync.removeAppliedListener(profileApplied)
@@ -176,6 +181,15 @@ class TouchpadActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) SessionUi.applyDisplayPrefs(this)
+        // A dialog, the notification shade or another window took the keys: the key-up of a
+        // key held now would go there, so everything is let go on the PC first.
+        else releaseKeys()
+    }
+
+    /** Lets go on the PC of every key held from this screen or a keyboard attached to the device. */
+    private fun releaseKeys() {
+        keyboard.releaseAll()
+        RemoteKeys.releaseAll()
     }
 
     private fun render(link: SessionUi.Link) {

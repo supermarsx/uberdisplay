@@ -74,7 +74,7 @@ enum class Gesture(val key: String, val kind: GestureKind, val default: String) 
     SWIPE3_DOWN("gesture_swipe3_down", GestureKind.DISCRETE, "show_desktop"),
     SWIPE3_LEFT("gesture_swipe3_left", GestureKind.DISCRETE, "switch_app"),
     SWIPE3_RIGHT("gesture_swipe3_right", GestureKind.DISCRETE, "switch_app_prev"),
-    FOUR_TAP("gesture_four_tap", GestureKind.DISCRETE, "action_center"),
+    FOUR_TAP("gesture_four_tap", GestureKind.DISCRETE, "notifications"),
     SWIPE4_UP("gesture_swipe4_up", GestureKind.DISCRETE, "task_view"),
     SWIPE4_DOWN("gesture_swipe4_down", GestureKind.DISCRETE, "show_desktop"),
     SWIPE4_LEFT("gesture_swipe4_left", GestureKind.DISCRETE, "desktop_next"),
@@ -491,6 +491,19 @@ class GestureSettings(
                 mouse = mouse
             )
             return GestureSettings(mode, effective, override, config, bindings, reader.bool(KEY_HAPTICS, true))
+        }
+
+        /**
+         * The same settings as the Touchpad and Keyboard and touchpad use them: always Pointer
+         * mode, whatever `gesture_mode` says for the Second screen, so every gesture with an
+         * action is the device's and one finger moves the pointer.
+         */
+        fun loadPointer(reader: Reader, mouse: Boolean): GestureSettings {
+            val pointer = object : Reader by reader {
+                override fun string(key: String): String? =
+                    if (key == TouchMode.KEY) TouchMode.POINTER.value else reader.string(key)
+            }
+            return load(pointer, hostTouchInjection = null, mouse = mouse)
         }
     }
 }

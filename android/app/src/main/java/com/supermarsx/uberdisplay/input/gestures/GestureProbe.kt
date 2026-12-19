@@ -108,7 +108,14 @@ class GestureProbe(private val context: Context) : GestureRecognizer.Output {
         this.prefs = prefs
         val loaded = GestureSettings.load(PrefsGestureReader(prefs), hostTouchInjection = null, mouse = true)
         settings = loaded
-        recognizer.config = loaded.config.copy(claimed = Gesture.values().toSet(), pointer = true)
+        // Three fingers either drag or swipe (GestureSettings.claims): the drag while it has
+        // an action, otherwise the swipes. Every other gesture is looked for.
+        val three = if (loaded.bindings.actionFor(Gesture.THREE_DRAG) == GestureAction.None) {
+            setOf(Gesture.THREE_DRAG)
+        } else {
+            Gesture.SWIPES3.toSet()
+        }
+        recognizer.config = loaded.config.copy(claimed = Gesture.values().toSet() - three, pointer = true)
     }
 
     fun clear() {

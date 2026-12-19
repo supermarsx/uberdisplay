@@ -38,6 +38,13 @@ class TouchpadOverlay(
     private val editButton: MaterialButton
 
     val isShown: Boolean get() = pad.visibility == View.VISIBLE
+
+    /** Gestures on the pad set to show the keyboard, open the session menu or switch touch or pen input. */
+    var onLocalAction: ((com.supermarsx.uberdisplay.input.gestures.GestureAction) -> Unit)?
+        get() = pad.onLocalAction
+        set(value) {
+            pad.onLocalAction = value
+        }
     val isEditing: Boolean get() = frame.isEditing
 
     init {
