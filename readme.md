@@ -18,7 +18,7 @@ includes the Android app (`android/`), SonarPen SDK samples
 - Provide a low-latency Android mirror client with touch, pen, and keyboard
   input back to the host.
 - Support Wi-Fi, wired Ethernet, and direct Android USB with a documented protocol.
-  See [connection modes](connection-modes.md) for what works and what still needs testing.
+  See [connection modes](docs/reference/connection-modes.md) for what works and what still needs testing.
 - Maintain a clear separation between Android client, PC host app, and driver
   components as the project evolves.
 
@@ -38,6 +38,7 @@ Targeted by the spec:
 
 ## Where to Start
 - Browse the [documentation](https://supermarsx.github.io/uberdisplay/) for the quick start, compatibility, troubleshooting, and build instructions. [Source](docs/index.html).
+- All documents are indexed in [docs/README.md](docs/README.md).
 - Read `spec.md` for system goals, protocol details, and architecture targets.
 - The Android app lives in `android/app/src/main/`.
 
