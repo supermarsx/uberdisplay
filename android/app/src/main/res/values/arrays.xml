@@ -72,14 +72,18 @@
         <item>phone</item>
     </string-array>
     <string-array name="macro_size_entries">
+        <item>Very small</item>
         <item>Small</item>
         <item>Medium</item>
         <item>Large</item>
+        <item>Very large</item>
     </string-array>
     <string-array name="macro_size_values">
+        <item>tiny</item>
         <item>small</item>
         <item>medium</item>
         <item>large</item>
+        <item>huge</item>
     </string-array>
     <string-array name="pen_curve_entries">
         <item>Much softer</item>

@@ -2,7 +2,7 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory android:key="cat_root" android:title="@string/settings_category_root" app:iconSpaceReserved="false">
-        <SwitchPreferenceCompat android:key="use_root_module" android:title="@string/root_module_toggle" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="use_root_module" android:title="@string/root_module_toggle" android:summary="@string/root_module_toggle_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
         <Preference android:key="root_module_status" android:title="@string/root_module_status_title" android:summary="@string/root_module_status_unknown" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:key="cat_battery" android:title="@string/settings_category_battery" app:iconSpaceReserved="false">

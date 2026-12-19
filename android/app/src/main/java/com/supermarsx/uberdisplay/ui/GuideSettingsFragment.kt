@@ -45,6 +45,7 @@ class GuideSettingsFragment : PreferenceFragmentCompat() {
         }
         // The touch input mode (with what Automatic can know today) and the gesture test page.
         com.supermarsx.uberdisplay.settings.GesturePrefs.wire(this)
+        com.supermarsx.uberdisplay.settings.MacroPadPrefs.wire(this)
     }
 
     override fun onCreateLayoutManager(): RecyclerView.LayoutManager {

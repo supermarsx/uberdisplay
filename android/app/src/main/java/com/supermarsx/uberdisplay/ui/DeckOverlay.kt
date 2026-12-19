@@ -29,6 +29,7 @@ class DeckOverlay(
     private val context = root.context
     private val panel = DeckPanel(root, overlay = true, insertAt = root.indexOfChild(above) + 1, topInset = topInset)
     private val editButton: MaterialButton
+    private val languageButton: MaterialButton
 
     val isShown: Boolean get() = panel.isShown
     val isEditing: Boolean get() = panel.isEditing
@@ -54,9 +55,14 @@ class DeckOverlay(
         panel.onEditingChanged = {
             editButton.setText(if (panel.isEditing) R.string.frame_done else R.string.deck_overlay_edit)
         }
+        // The keyboard language, also reachable from the language key on the keyboard.
+        languageButton = button(R.string.kbd_locale_button)
+        languageButton.visibility = View.GONE
+        languageButton.setOnClickListener { panel.keyboard.showLayoutPicker() }
         val at = menu.indexOfChild(menuAfter) + 1
         menu.addView(toggle, at, params())
         menu.addView(editButton, at + 1, params())
+        menu.addView(languageButton, at + 2, params())
     }
 
     /** Shows or hides both panels. */
@@ -66,6 +72,7 @@ class DeckOverlay(
         panel.setShown(show)
         if (show) renderAvailability()
         editButton.visibility = if (show) View.VISIBLE else View.GONE
+        languageButton.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     fun hideEditor() = panel.stopEditing()

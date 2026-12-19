@@ -53,6 +53,7 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         TouchFeedbackPrefs.wire(this)
         GesturePrefs.wire(this)
         KeyFeedbackPrefs.wire(this)
+        MacroPadPrefs.wire(this)
         TouchpadLayoutPrefs.wire(this)
         DeckPrefs.wire(this)
         PcsPrefs.wire(this)

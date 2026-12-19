@@ -25,4 +25,5 @@
     <string name="pcs_sync_on">on</string>
     <string name="pcs_sync_off">off</string>
     <string name="pcs_sync_global_off">off for every PC (Connection tab)</string>
+    <string name="root_module_toggle_summary">Looks for the optional Magisk module that gives lower-level access on a rooted device. The app works fully without it.</string>
 </resources>

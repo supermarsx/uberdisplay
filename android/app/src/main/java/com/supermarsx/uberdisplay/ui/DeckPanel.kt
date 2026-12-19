@@ -65,7 +65,14 @@ class DeckPanel(
 
     /** Holds the two frames; it covers what the third region leaves of the container. */
     private val main = FrameLayout(context)
-    val keyboard = PcKeyboardView(context)
+    val keyboard = PcKeyboardView(context).apply {
+        // The keyboard language can be kept apart for each screen the keyboard is on.
+        localeMode = if (overlay) {
+            com.supermarsx.uberdisplay.input.KeyboardSwitcher.MODE_OVERLAY
+        } else {
+            com.supermarsx.uberdisplay.input.KeyboardSwitcher.MODE_DECK
+        }
+    }
     val pad = TouchpadView(context)
 
     // The layout editor is the touchpad's and expects a pad to hand its region to; the

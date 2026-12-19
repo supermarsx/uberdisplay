@@ -19,7 +19,8 @@ object SettingsDefaults {
     fun typeOf(tag: String): Type? = when (tag.substringAfterLast('.')) {
         "SwitchPreferenceCompat", "SwitchPreference", "CheckBoxPreference" -> Type.BOOL
         "SeekBarPreference" -> Type.INT
-        "ListPreference", "DropDownPreference", "EditTextPreference", "KeyboardLocalePreference" -> Type.TEXT
+        "ListPreference", "DropDownPreference", "EditTextPreference", "KeyboardLocalePreference",
+        "KeyboardLocaleListPreference" -> Type.TEXT
         else -> null
     }
 

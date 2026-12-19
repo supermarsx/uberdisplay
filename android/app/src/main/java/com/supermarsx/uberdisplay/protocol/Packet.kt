@@ -109,7 +109,9 @@ sealed class Packet {
         val name: String,
         val appVersion: String,
         /** The PC's active keyboard layout as a Windows layout id (`00000407`); empty when not sent. */
-        val keyboardLayout: String = ""
+        val keyboardLayout: String = "",
+        /** What the PC runs: 1 Windows, 2 macOS, 3 Linux; 0 when not sent. */
+        val os: Int = 0
     ) : Packet()
 
     data class DisplayCaps(

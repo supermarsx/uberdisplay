@@ -135,14 +135,20 @@ class SimplePacketReader : PacketReader {
         }
         // Optional: the PC's active keyboard layout, a Windows layout id of eight hex digits.
         var keyboardLayout = ""
+        var os = 0
         if (at < bytes.size) {
             val layoutLen = bytes[at].toInt() and 0xFF
             if (layoutLen in 1..16 && at + 1 + layoutLen <= bytes.size) {
                 val raw = String(bytes, at + 1, layoutLen, Charsets.US_ASCII).lowercase()
                 if (raw.all { it in '0'..'9' || it in 'a'..'f' }) keyboardLayout = raw
             }
+            // Optional: what the PC runs, one byte after the layout field (which may be empty).
+            val osAt = at + 1 + layoutLen
+            if (layoutLen <= 16 && osAt < bytes.size) {
+                os = (bytes[osAt].toInt() and 0xFF).takeIf { it in 1..3 } ?: 0
+            }
         }
-        return Packet.HostInfo(version, id, name, appVersion, keyboardLayout)
+        return Packet.HostInfo(version, id, name, appVersion, keyboardLayout, os)
     }
 
     /** A packet cut short of what its counts announce is dropped; later bytes are ignored. */

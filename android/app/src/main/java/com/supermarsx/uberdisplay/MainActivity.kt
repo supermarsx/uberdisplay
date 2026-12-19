@@ -12,10 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.supermarsx.uberdisplay.settings.SettingsActivity
-import com.supermarsx.uberdisplay.sonarpen.SonarPenCalibrationActivity
-import com.supermarsx.uberdisplay.sonarpen.SonarPenStatus
 import com.supermarsx.uberdisplay.ui.KeyboardActivity
 import com.supermarsx.uberdisplay.ui.MirrorActivity
 import com.supermarsx.uberdisplay.ui.OnboardingActivity
@@ -25,9 +22,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var rootToggle: MaterialSwitch
-    private lateinit var rootStatus: TextView
-    private lateinit var sonarPenStatus: TextView
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var statusDetail: TextView
@@ -71,9 +65,6 @@ class MainActivity : AppCompatActivity() {
         com.supermarsx.uberdisplay.ui.Backdrop.install(this, R.drawable.bg_home)
         applyResponsivePanes()
 
-        rootToggle = findViewById(R.id.rootToggle)
-        rootStatus = findViewById(R.id.rootStatus)
-        sonarPenStatus = findViewById(R.id.sonarPenStatus)
         statusDot = findViewById(R.id.statusDot)
         statusText = findViewById(R.id.statusText)
         statusDetail = findViewById(R.id.statusDetail)
@@ -92,12 +83,6 @@ class MainActivity : AppCompatActivity() {
                 R.string.version_label,
                 packageManager.getPackageInfo(packageName, 0).versionName ?: ""
             )
-
-        rootToggle.isChecked = prefs.getBoolean("use_root_module", false)
-        rootToggle.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("use_root_module", isChecked).apply()
-            updateRootStatus()
-        }
 
         modeToggle.check(if (SessionUi.isUsbMode(this)) R.id.modeUsb else R.id.modeWifi)
         modeToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -149,9 +134,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.deckButton).setOnClickListener {
             startActivity(Intent(this, com.supermarsx.uberdisplay.ui.DeckActivity::class.java))
         }
-        findViewById<View>(R.id.sonarPenButton).setOnClickListener {
-            startActivity(Intent(this, SonarPenCalibrationActivity::class.java))
-        }
         findViewById<View>(R.id.guideButton).setOnClickListener {
             startActivity(Intent(this, OnboardingActivity::class.java))
         }
@@ -189,8 +171,6 @@ class MainActivity : AppCompatActivity() {
         com.supermarsx.uberdisplay.transport.AccessoryLink.refresh()
         renderMode()
         refreshUsb()
-        updateRootStatus()
-        updateSonarPenStatus()
     }
 
     override fun onPause() {
@@ -397,43 +377,5 @@ class MainActivity : AppCompatActivity() {
                 addressHint.setText(R.string.address_hint)
             }
         }
-    }
-
-    private fun updateRootStatus() {
-        if (!rootToggle.isChecked) {
-            rootStatus.setText(R.string.root_module_status_disabled)
-            return
-        }
-
-        rootStatus.setText(R.string.root_module_status_checking)
-        Thread {
-            val status = RootModuleStatus.checkStatus()
-            val handshake = RootModuleStatus.checkHandshakeCaps()
-            runOnUiThread {
-                if (!rootToggle.isChecked) {
-                    rootStatus.setText(R.string.root_module_status_disabled)
-                    return@runOnUiThread
-                }
-                rootStatus.text = when (status) {
-                    RootModuleStatus.Status.HANDSHAKE_OK -> {
-                        val capsHex = "0x" + handshake.caps.toString(16).padStart(8, '0')
-                        getString(R.string.root_module_status_detected_with_caps, capsHex)
-                    }
-                    RootModuleStatus.Status.NOT_DETECTED ->
-                        getString(R.string.root_module_status_not_detected)
-                    RootModuleStatus.Status.UNREACHABLE ->
-                        getString(R.string.root_module_status_unreachable)
-                }
-            }
-        }.start()
-    }
-
-    private fun updateSonarPenStatus() {
-        sonarPenStatus.setText(
-            when (SonarPenStatus.currentStatus(this)) {
-                SonarPenStatus.Status.READY -> R.string.extras_pen_ready
-                else -> R.string.extras_pen_needed
-            }
-        )
     }
 }

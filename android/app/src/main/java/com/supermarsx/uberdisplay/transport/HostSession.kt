@@ -131,6 +131,7 @@ class HostSession(
                 TransportStatus.linkTransport = ""
                 hostCapFlags = null
                 com.supermarsx.uberdisplay.input.HostKeyboardLayout.klid = null
+                com.supermarsx.uberdisplay.input.HostKeyboardLayout.os = 0
                 HostLink.disconnected()
                 ClientDisplay.onRefreshChanged = null
                 // Frees the codec; the next host starts a new stream with its own Configure.
@@ -218,6 +219,7 @@ class HostSession(
             Diagnostics.logInfo("host_info version=${info.version} named=${info.name.isNotEmpty()}")
             TransportStatus.lastHostId = info.hostId
             com.supermarsx.uberdisplay.input.HostKeyboardLayout.klid = info.keyboardLayout.ifEmpty { null }
+            com.supermarsx.uberdisplay.input.HostKeyboardLayout.os = info.os
             val prefs = com.supermarsx.uberdisplay.sync.DeviceSync.prefsOrNull() ?: return
             HostRegistry.identify(
                 prefs, info.hostId, info.name, peer, TransportStatus.lastHostRoute, System.currentTimeMillis()
