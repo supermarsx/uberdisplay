@@ -1,10 +1,19 @@
 //! Touch and pen injection for input received from the client.
 //!
-//! `Touch` and `Pen` packets carry coordinates normalized to `0..=32767` across the target
-//! display. They are mapped to virtual-screen pixels of that monitor and injected through the
-//! Windows synthetic pointer API (`CreateSyntheticPointerDevice` /
+//! `Touch` and `Pen` packets carry coordinates normalized to `0..=32767` across the device's
+//! view. They are taken through the device's `PointerMapping` (the picture's place on the
+//! view, then the display the device drives) to desktop pixels of that monitor and injected
+//! through the Windows synthetic pointer API (`CreateSyntheticPointerDevice` /
 //! `InjectSyntheticPointerInput`, Windows 10 1809+), so applications see real touch contacts
 //! and a real pen with pressure, tilt, barrel button and eraser.
+//!
+//! Two coordinate spaces are involved and they differ on a desk with a display left of or
+//! above the primary one. Everything in this module up to the Windows backend is in desktop
+//! coordinates (primary display's top-left at (0, 0), negative left of or above it), which is
+//! what the display queries return. `InjectSyntheticPointerInput` instead takes
+//! `ptPixelLocation` "relative to top left of the virtual screen" (Microsoft's reference for
+//! the function): (0, 0) is the corner of the box around all displays and no value is
+//! negative. `injection_point` converts between the two right before a frame is sent.
 //!
 //! Windows rejects pointer frames that are inconsistent with the previous one, so the contact
 //! state of every pointer is tracked here (`TouchTracker`, `PenTracker`) and each injected frame
@@ -51,7 +60,6 @@ const REFRESH_AFTER: Duration = Duration::from_millis(40);
 const REFRESH_POLL: Duration = Duration::from_millis(20);
 /// How long to wait before retrying after a synthetic device could not be created.
 const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(5);
-const TARGET_RECT_TTL: Duration = Duration::from_secs(1);
 /// Largest pen tilt passed on, see `pen_tilt`.
 const MAX_TILT_DEGREES: f64 = 89.0;
 
@@ -80,7 +88,6 @@ const UNRESTRICTED: InputSettings = InputSettings {
 
 static INJECTED_FRAMES: AtomicU64 = AtomicU64::new(0);
 static INJECTOR: OnceLock<Mutex<Injector>> = OnceLock::new();
-static TARGET_RECT_CACHE: OnceLock<Mutex<Vec<CachedRect>>> = OnceLock::new();
 
 // ---------------------------------------------------------------------------------------------
 // Coordinate and value mapping
@@ -114,6 +121,143 @@ pub fn map_to_pixel(x: i16, y: i16, rect: ScreenRect) -> (i32, i32) {
         map_axis(x, rect.left, rect.width),
         map_axis(y, rect.top, rect.height),
     )
+}
+
+/// A desktop point as `InjectSyntheticPointerInput` wants it: relative to the top-left corner
+/// of the virtual screen, whose desktop position is `virtual_origin`
+/// (`SM_XVIRTUALSCREEN`, `SM_YVIRTUALSCREEN`; negative when a display is left of or above the
+/// primary one). The result is never negative for a point on a display.
+pub fn injection_point(desktop: (i32, i32), virtual_origin: (i32, i32)) -> (i32, i32) {
+    (
+        desktop.0.saturating_sub(virtual_origin.0).max(0),
+        desktop.1.saturating_sub(virtual_origin.1).max(0),
+    )
+}
+
+/// Where a device's normalized positions land: the display it drives, and how the picture
+/// sits on the device's view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerMapping {
+    /// The display's rectangle in desktop pixels.
+    pub rect: ScreenRect,
+    /// View position to display position; `ViewMapping::IDENTITY` when the picture fills the
+    /// view (or the device shows no picture).
+    pub view: crate::stream_geometry::ViewMapping,
+}
+
+/// What became of one position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mapped {
+    /// On the picture: the desktop pixel.
+    At(i32, i32),
+    /// In a bar or border around the picture.
+    Outside,
+}
+
+impl PointerMapping {
+    /// The whole view onto the whole display.
+    pub fn whole(rect: ScreenRect) -> Self {
+        Self { rect, view: crate::stream_geometry::ViewMapping::IDENTITY }
+    }
+
+    fn unit(value: i16) -> f64 {
+        (value as i32).clamp(0, NORMALIZED_MAX) as f64 / NORMALIZED_MAX as f64
+    }
+
+    fn pixel(&self, unit: (f64, f64)) -> (i32, i32) {
+        let axis = |unit: f64, origin: i32, extent: i32| {
+            let span = (extent.max(1) - 1) as f64;
+            (origin as i64 + (unit.clamp(0.0, 1.0) * span).round() as i64).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+        };
+        (axis(unit.0, self.rect.left, self.rect.width), axis(unit.1, self.rect.top, self.rect.height))
+    }
+
+    /// The desktop pixel for a wire position, or `Outside` when it is not on the picture.
+    pub fn map(&self, x: i16, y: i16) -> Mapped {
+        if self.view.is_identity() {
+            let (x, y) = map_to_pixel(x, y, self.rect);
+            return Mapped::At(x, y);
+        }
+        match self.view.map(Self::unit(x), Self::unit(y)) {
+            Some(unit) => {
+                let (x, y) = self.pixel(unit);
+                Mapped::At(x, y)
+            }
+            None => Mapped::Outside,
+        }
+    }
+
+    /// Like `map`, with a position off the picture brought to the picture's nearest edge.
+    pub fn map_clamped(&self, x: i16, y: i16) -> (i32, i32) {
+        if self.view.is_identity() {
+            return map_to_pixel(x, y, self.rect);
+        }
+        self.pixel(self.view.map_clamped(Self::unit(x), Self::unit(y)))
+    }
+}
+
+/// One position a device sent and where it went, kept for diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedPoint {
+    /// `touch` or `pen`.
+    pub kind: &'static str,
+    /// The position as sent, `0..=32767` across the device's view.
+    pub wire_x: i16,
+    pub wire_y: i16,
+    /// The desktop pixel it was mapped to; `None` for a position in a bar.
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    /// `mapped`, `clamped` (dragged off the picture, held at its edge) or `outside`.
+    pub outcome: &'static str,
+    pub at_ms: u64,
+}
+
+const TRACE_LEN: usize = 8;
+const TRACE_EVERY: Duration = Duration::from_millis(150);
+
+struct Trace {
+    points: std::collections::VecDeque<MappedPoint>,
+    last: Option<Instant>,
+}
+
+fn traces() -> &'static Mutex<HashMap<InputSource, Trace>> {
+    static TRACES: OnceLock<Mutex<HashMap<InputSource, Trace>>> = OnceLock::new();
+    TRACES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Notes a mapped position. Moves are sampled (one every 150 ms); `always` keeps the point
+/// regardless, for a finger or pen going down.
+fn trace(source: InputSource, kind: &'static str, wire: (i16, i16), pixel: Option<(i32, i32)>, outcome: &'static str, always: bool) {
+    let mut guard = traces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = guard.entry(source).or_insert_with(|| Trace { points: Default::default(), last: None });
+    if !always && entry.last.is_some_and(|at| at.elapsed() < TRACE_EVERY) {
+        return;
+    }
+    entry.last = Some(Instant::now());
+    while entry.points.len() >= TRACE_LEN {
+        entry.points.pop_front();
+    }
+    entry.points.push_back(MappedPoint {
+        kind,
+        wire_x: wire.0,
+        wire_y: wire.1,
+        x: pixel.map(|pixel| pixel.0),
+        y: pixel.map(|pixel| pixel.1),
+        outcome,
+        at_ms: crate::device_store::now_ms(),
+    });
+}
+
+/// The last few positions `source` sent and where they were mapped, oldest first. Filled in
+/// a dry run too, so the mapping can be checked without injecting anything.
+pub fn recent_points(source: InputSource) -> Vec<MappedPoint> {
+    traces()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&source)
+        .map(|trace| trace.points.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Wire pressure `0..=32767` to Windows pressure `0..=1024`.
@@ -419,8 +563,12 @@ pub struct PenSample {
 
 impl PenSample {
     pub fn from_packet(packet: &PenPacket, rect: ScreenRect) -> Self {
+        Self::from_packet_at(packet, map_to_pixel(packet.x, packet.y, rect))
+    }
+
+    /// The sample for a packet whose position is already mapped to a desktop pixel.
+    pub fn from_packet_at(packet: &PenPacket, (x, y): (i32, i32)) -> Self {
         let contact = packet.flags & PEN_WIRE_CONTACT != 0;
-        let (x, y) = map_to_pixel(packet.x, packet.y, rect);
         PenSample {
             in_range: contact || packet.flags & PEN_WIRE_IN_RANGE != 0,
             contact,
@@ -777,6 +925,8 @@ pub enum IgnoreReason {
     PalmRejection,
     /// Another device's pen is in range and drives the host pen.
     PenInUse,
+    /// The position is in a bar beside the picture on the device, not on the picture.
+    OutsidePicture,
 }
 
 impl IgnoreReason {
@@ -787,6 +937,7 @@ impl IgnoreReason {
             IgnoreReason::NotAllowed => "notAllowed",
             IgnoreReason::PalmRejection => "palmRejection",
             IgnoreReason::PenInUse => "penInUse",
+            IgnoreReason::OutsidePicture => "outsidePicture",
         }
     }
 }
@@ -795,56 +946,30 @@ impl IgnoreReason {
 // Target display
 // ---------------------------------------------------------------------------------------------
 
-struct CachedRect {
-    target_id: Option<String>,
-    rect: ScreenRect,
-    resolved_at: Instant,
-}
-
-/// The rectangle, in virtual-screen pixels, that normalized coordinates map onto when the
-/// device has no display of its own.
-///
-/// This is the session's target display (`session_state::snapshot().display_target_id`, a GDI
-/// device name such as `\\.\DISPLAY2`). When no target is set, or it is not an attached
-/// display, the primary monitor is used.
+/// The rectangle, in desktop pixels, that normalized coordinates map onto when the device
+/// has no display of its own: the session's target display, else the primary monitor.
 pub fn target_rect() -> ScreenRect {
     target_rect_for(None)
 }
 
-/// The rectangle a device's coordinates map onto: its own target display when it has one,
-/// otherwise the session's. Results are cached for a second per display, so a moved or resized
-/// display is picked up without querying on every packet.
+/// The rectangle a device's coordinates map onto: the display `display_layout::resolve_target`
+/// gives for it, which is the same display the stream to that device captures. A display that
+/// was moved, resized, rotated or unplugged is followed within a quarter of a second.
 pub fn target_rect_for(device_target: Option<&str>) -> ScreenRect {
-    let target_id = device_target
-        .map(str::to_string)
-        .filter(|id| !id.trim().is_empty())
-        .or_else(|| {
-            crate::session_state::snapshot()
-                .display_target_id
-                .filter(|id| !id.trim().is_empty())
-        });
-    let cache = TARGET_RECT_CACHE.get_or_init(|| Mutex::new(Vec::new()));
-    let mut guard = match cache.lock() {
-        Ok(guard) => guard,
-        Err(_) => return resolve_target_rect(target_id.as_deref()),
-    };
-    guard.retain(|cached| cached.resolved_at.elapsed() < TARGET_RECT_TTL);
-    if let Some(cached) = guard.iter().find(|cached| cached.target_id == target_id) {
-        return cached.rect;
-    }
-    let rect = resolve_target_rect(target_id.as_deref());
-    guard.push(CachedRect {
-        target_id,
-        rect,
-        resolved_at: Instant::now(),
-    });
-    rect
+    rect_of(&crate::display_layout::resolve_target(device_target))
 }
 
-fn resolve_target_rect(target_id: Option<&str>) -> ScreenRect {
-    target_id
-        .and_then(platform::display_rect)
-        .unwrap_or_else(platform::primary_rect)
+/// The rectangle of a resolved target; the primary monitor when the displays cannot be listed.
+pub fn rect_of(target: &crate::display_layout::ResolvedTarget) -> ScreenRect {
+    match &target.display {
+        Some(display) => ScreenRect {
+            left: display.left,
+            top: display.top,
+            width: display.width.max(1),
+            height: display.height.max(1),
+        },
+        None => platform::primary_rect(),
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1097,37 +1222,21 @@ pub fn inject_touch_with(
     target_display: Option<&str>,
     settings: &InputSettings,
 ) -> Result<Injection, String> {
+    inject_touch_mapped(source, points, &PointerMapping::whole(target_rect_for(target_display)), settings)
+}
+
+/// `inject_touch_with` through a `PointerMapping`: positions on the picture go to the display,
+/// a finger that goes down in a bar beside the picture is ignored, and one that was dragged
+/// off the picture is held at its edge until it lifts.
+pub fn inject_touch_mapped(
+    source: InputSource,
+    points: &[TouchPoint],
+    mapping: &PointerMapping,
+    settings: &InputSettings,
+) -> Result<Injection, String> {
     // The permission and palm checks come first, so a dry run reports the same reasons a
     // real run would and only says "dry run" for a packet that would have been injected.
-    {
-        let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
-        if !settings.allows_touch() || !state.touch_allowed(source) {
-            state.release_touch_of(source);
-            return Ok(Injection::Ignored(IgnoreReason::NotAllowed));
-        }
-        if state.palm.blocks_touch(source, settings, Instant::now()) {
-            state.release_touch_of(source);
-            return Ok(Injection::Ignored(IgnoreReason::PalmRejection));
-        }
-    }
-    if !crate::input_inject::injection_enabled() {
-        return Ok(Injection::Ignored(IgnoreReason::DryRun));
-    }
-    let rect = target_rect_for(target_display);
-    let inputs: Vec<TouchInput> = points
-        .iter()
-        .map(|point| {
-            let (x, y) = map_to_pixel(point.x, point.y, rect);
-            TouchInput {
-                pointer_id: point.pointer_id,
-                down: point.down,
-                x,
-                y,
-            }
-        })
-        .collect();
-
-    let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
+    let mut state = injector().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if !settings.allows_touch() || !state.touch_allowed(source) {
         state.release_touch_of(source);
         return Ok(Injection::Ignored(IgnoreReason::NotAllowed));
@@ -1135,6 +1244,36 @@ pub fn inject_touch_with(
     if state.palm.blocks_touch(source, settings, Instant::now()) {
         state.release_touch_of(source);
         return Ok(Injection::Ignored(IgnoreReason::PalmRejection));
+    }
+    let inputs: Vec<TouchInput> = points
+        .iter()
+        .filter_map(|point| {
+            let wire = (point.x, point.y);
+            let tracked = state.touch.slot_of(source, point.pointer_id).is_some();
+            let (x, y) = match mapping.map(point.x, point.y) {
+                Mapped::At(x, y) => {
+                    trace(source, "touch", wire, Some((x, y)), "mapped", point.down && !tracked);
+                    (x, y)
+                }
+                // Already down (or lifting): it stays on the picture's edge.
+                Mapped::Outside if tracked => {
+                    let pixel = mapping.map_clamped(point.x, point.y);
+                    trace(source, "touch", wire, Some(pixel), "clamped", false);
+                    pixel
+                }
+                Mapped::Outside => {
+                    trace(source, "touch", wire, None, "outside", point.down);
+                    return None;
+                }
+            };
+            Some(TouchInput { pointer_id: point.pointer_id, down: point.down, x, y })
+        })
+        .collect();
+    if !crate::input_inject::injection_enabled() {
+        return Ok(Injection::Ignored(IgnoreReason::DryRun));
+    }
+    if inputs.is_empty() && !points.is_empty() {
+        return Ok(Injection::Ignored(IgnoreReason::OutsidePicture));
     }
     let frame = state.touch.apply_from(source, &inputs);
     let result = state.send_touch(&frame);
@@ -1169,11 +1308,53 @@ pub fn inject_pen_with(
     target_display: Option<&str>,
     settings: &InputSettings,
 ) -> Result<Injection, String> {
+    inject_pen_mapped(source, packet, &PointerMapping::whole(target_rect_for(target_display)), settings)
+}
+
+/// `inject_pen_with` through a `PointerMapping`. A pen over a bar beside the picture is out
+/// of range for the host; a pen that is drawing and slides off the picture stays on its edge.
+pub fn inject_pen_mapped(
+    source: InputSource,
+    packet: &PenPacket,
+    mapping: &PointerMapping,
+    settings: &InputSettings,
+) -> Result<Injection, String> {
     let in_range = packet.flags & (PEN_WIRE_CONTACT | PEN_WIRE_IN_RANGE) != 0;
+    let wire = (packet.x, packet.y);
+    let mut state = injector().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let drawing = state.pen_owner.owner() == Some(source) && state.pen.in_contact();
+    // Where the pen is, and the flags as the host sees them: a pen over a bar has left range.
+    let (pixel, flags) = match mapping.map(packet.x, packet.y) {
+        Mapped::At(x, y) => {
+            if in_range {
+                trace(source, "pen", wire, Some((x, y)), "mapped", false);
+            }
+            ((x, y), packet.flags)
+        }
+        Mapped::Outside if drawing && packet.flags & PEN_WIRE_CONTACT != 0 => {
+            let pixel = mapping.map_clamped(packet.x, packet.y);
+            trace(source, "pen", wire, Some(pixel), "clamped", false);
+            (pixel, packet.flags)
+        }
+        Mapped::Outside => {
+            if in_range {
+                trace(source, "pen", wire, None, "outside", false);
+            }
+            (mapping.map_clamped(packet.x, packet.y), packet.flags & !(PEN_WIRE_CONTACT | PEN_WIRE_IN_RANGE))
+        }
+    };
+    let packet = PenPacket {
+        flags,
+        x: packet.x,
+        y: packet.y,
+        pressure: packet.pressure,
+        rotation: packet.rotation,
+        tilt: packet.tilt,
+    };
+    let now = Instant::now();
+    state.palm.note_pen(source, in_range, now);
     if !crate::input_inject::injection_enabled() {
         // A dry run keeps the palm state and reports the reason a real run would.
-        let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
-        state.palm.note_pen(source, in_range, Instant::now());
         return Ok(Injection::Ignored(if !settings.allows_pen() || !state.pen_allowed(source) {
             IgnoreReason::NotAllowed
         } else if !state.pen_owner.admits(source) {
@@ -1182,11 +1363,8 @@ pub fn inject_pen_with(
             IgnoreReason::DryRun
         }));
     }
-    let sample = PenSample::from_packet(packet, target_rect_for(target_display)).with_settings(settings);
+    let sample = PenSample::from_packet_at(&packet, pixel).with_settings(settings);
 
-    let mut state = injector().lock().map_err(|_| "Lock poisoned".to_string())?;
-    let now = Instant::now();
-    state.palm.note_pen(source, in_range, now);
     if state.palm.blocks_touch(source, settings, now) {
         state.release_touch_of(source);
     }
@@ -1465,13 +1643,13 @@ mod platform {
     }
 
     pub fn send_touch(device: OpenDevice, frame: &[TouchContact]) -> Result<(), String> {
+        let origin = crate::display_layout::virtual_origin();
         let infos: Vec<POINTER_TYPE_INFO> = frame
             .iter()
             .map(|contact| {
-                let location = POINT {
-                    x: contact.x,
-                    y: contact.y,
-                };
+                // Desktop pixel to the injection API's space; see the module comment.
+                let (x, y) = super::injection_point((contact.x, contact.y), origin);
+                let location = POINT { x, y };
                 let touch = POINTER_TOUCH_INFO {
                     pointerInfo: POINTER_INFO {
                         pointerType: PT_TOUCH,
@@ -1484,10 +1662,10 @@ mod platform {
                         | TOUCH_MASK_ORIENTATION
                         | TOUCH_MASK_PRESSURE,
                     rcContact: RECT {
-                        left: contact.x.saturating_sub(TOUCH_CONTACT_RADIUS),
-                        top: contact.y.saturating_sub(TOUCH_CONTACT_RADIUS),
-                        right: contact.x.saturating_add(TOUCH_CONTACT_RADIUS),
-                        bottom: contact.y.saturating_add(TOUCH_CONTACT_RADIUS),
+                        left: x.saturating_sub(TOUCH_CONTACT_RADIUS),
+                        top: y.saturating_sub(TOUCH_CONTACT_RADIUS),
+                        right: x.saturating_add(TOUCH_CONTACT_RADIUS),
+                        bottom: y.saturating_add(TOUCH_CONTACT_RADIUS),
                     },
                     orientation: 90,
                     pressure: 512,
@@ -1516,9 +1694,9 @@ mod platform {
                 pointerType: PT_PEN,
                 pointerId: 0,
                 pointerFlags: POINTER_FLAGS(frame.pointer_flags),
-                ptPixelLocation: POINT {
-                    x: frame.x,
-                    y: frame.y,
+                ptPixelLocation: {
+                    let (x, y) = super::injection_point((frame.x, frame.y), crate::display_layout::virtual_origin());
+                    POINT { x, y }
                 },
                 ..Default::default()
             },
@@ -1534,13 +1712,6 @@ mod platform {
             Anonymous: POINTER_TYPE_INFO_0 { penInfo: pen },
         };
         inject(device, &[info], "pen")
-    }
-
-    /// The rectangle of an attached display, by GDI device name (`\\.\DISPLAY1`).
-    pub fn display_rect(device_name: &str) -> Option<ScreenRect> {
-        let mut wide: Vec<u16> = device_name.encode_utf16().collect();
-        wide.push(0);
-        query_rect(PCWSTR::from_raw(wide.as_ptr()))
     }
 
     pub fn primary_rect() -> ScreenRect {
@@ -1618,10 +1789,6 @@ mod platform {
 
     pub fn send_pen(_device: OpenDevice, _frame: &PenFrame) -> Result<(), String> {
         Err(UNSUPPORTED.to_string())
-    }
-
-    pub fn display_rect(_device_name: &str) -> Option<ScreenRect> {
-        None
     }
 
     pub fn primary_rect() -> ScreenRect {
