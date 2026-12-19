@@ -29,13 +29,19 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="page-header">
+    // One compact band: the title, a short muted line beside it, the actions at the right,
+    // and a hairline rule beneath. The eyebrow repeats the navigation, so it is not drawn;
+    // it names the band for assistive technology only when it differs from the title.
+    <header className="page-header" aria-label={eyebrow !== title ? eyebrow : undefined}>
       <div className="page-header-text">
-        <p className="eyebrow">{eyebrow}</p>
         <h1 id="page-title" tabIndex={-1}>
           {title}
         </h1>
-        {lede && <p className="lede">{lede}</p>}
+        {lede && (
+          <p className="lede" title={typeof lede === "string" ? lede : undefined}>
+            {lede}
+          </p>
+        )}
       </div>
       {children && <div className="page-actions">{children}</div>}
     </header>

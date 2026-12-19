@@ -997,6 +997,12 @@ pub fn host_is_elevated() -> bool {
     os::is_elevated()
 }
 
+/// Whether programs and scripts can be started without administrator rights here. They are
+/// refused when not.
+pub fn starts_unelevated() -> bool {
+    os::launch_token_is_elevated() == Ok(false)
+}
+
 /// Starts what `launch` describes, waits for it when asked to, and reports how it ended.
 /// While it runs, the lines it writes are also handed to `env.live`.
 pub fn execute(launch: &Launch, env: &StepEnv<'_>) -> Result<StepOutput, StepError> {

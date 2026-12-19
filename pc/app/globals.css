@@ -52,6 +52,9 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   /* Spacing scale: the only gaps and paddings used */
+  /* Headings: one size for a view's title and one for a card's, so every view matches. */
+  --title-size: 22px;
+  --card-title-size: 17px;
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -665,23 +668,31 @@ html[data-focused="false"] .window-controls.mac:not(:hover) button {
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s4);
   width: 100%;
   max-width: var(--page);
   margin: 0 auto;
-  padding: var(--s5) var(--gutter) var(--s7);
+  padding: var(--s4) var(--gutter) var(--s7);
 }
 
+/* One compact band: title and a short muted line on the left, actions on the right, a
+   hairline gold rule beneath. */
 .page-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--s4) var(--s5);
+  gap: var(--s2) var(--s4);
+  min-height: 40px;
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .page-header-text {
-  flex: 1 1 320px;
+  display: flex;
+  flex: 1 1 260px;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
   min-width: 0;
 }
 
@@ -696,26 +707,33 @@ html[data-focused="false"] .window-controls.mac:not(:hover) button {
 }
 
 .page-header h1 {
-  font-size: clamp(30px, 24px + 1.2vw, 42px);
-  line-height: 1.05;
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: var(--title-size);
+  line-height: 1.2;
   letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.page-header h1::after {
-  content: "";
-  display: block;
-  width: 48px;
-  height: 1px;
-  margin-top: var(--s3);
-  background: var(--gold);
-}
-
+/* The short line beside the title: one line, cut off with its full text as the tooltip. */
 .page-header .lede {
-  max-width: 60ch;
-  margin-top: var(--s3);
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1.5;
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Narrow window: the title keeps its line and the short line is left to the tooltip. */
+@media (max-width: 860px) {
+  .page-header .lede {
+    display: none;
+  }
 }
 
 .page-actions,
@@ -901,36 +919,49 @@ html[data-focused="false"] .window-controls.mac:not(:hover) button {
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  gap: var(--s3);
   min-width: 0;
-  padding: var(--s5);
+  padding: var(--s4);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
 }
 
+/* A card's heading: title and one line of description on one or two tight lines, an
+   optional action or count at the right, and a thin rule beneath. */
 .card-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--s2) var(--s4);
+  gap: var(--s1) var(--s3);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--border);
+}
+
+.card-header > div:first-child {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s3);
+  min-width: 0;
 }
 
 .card-header h2 {
-  font-size: 24px;
-  line-height: 1.15;
+  font-size: var(--card-title-size);
+  line-height: 1.25;
 }
 
 .card-header p {
-  margin-top: var(--s1);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
 .card h3 {
-  font-size: 19px;
-  line-height: 1.2;
+  font-size: 15px;
+  line-height: 1.25;
 }
 
 .empty {
@@ -2265,10 +2296,6 @@ dialog.sheet form {
     gap: var(--s4);
   }
 
-  .page-header h1 {
-    font-size: 28px;
-  }
-
   /* The one-line description gives way to content in a short window */
   .page-header .lede {
     display: none;
@@ -2903,9 +2930,9 @@ dialog.sheet form {
 
 .device-title h1 {
   font-family: var(--serif);
-  font-size: 30px;
+  font-size: var(--title-size);
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -2992,7 +3019,7 @@ dialog.sheet form {
 .settings-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s4);
   min-width: 0;
 }
 

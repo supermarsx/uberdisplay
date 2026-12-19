@@ -12,6 +12,7 @@ use uberdisplay_pc::driver_errors::{self, Target};
 use uberdisplay_pc::elevation;
 use uberdisplay_pc::{device_store, devices, net_discovery, pairing, profile_sync, usb_discovery};
 mod driver_probe;
+mod macro_commands;
 mod host_log;
 mod transport_probe;
 mod settings_registry;
@@ -1825,6 +1826,10 @@ fn main() {
             // Nothing is injected until the saved settings say so.
             uberdisplay_pc::host_identity::init(&data_dir);
             input_config::init(&data_dir);
+            // The owner's macro pads; nothing runs for a device until its switch is on.
+            uberdisplay_pc::macros::init(&data_dir);
+            uberdisplay_pc::macro_run::init(&data_dir);
+            uberdisplay_pc::macro_engine::start();
             apply_input_settings();
             devices::set_host_stream_defaults(settings_registry::load_settings(&handle));
             event_log::info(
@@ -1975,6 +1980,19 @@ fn main() {
             input_status,
             usb_list_devices,
             usb_connect_and_configure,
+            macro_commands::macros_get,
+            macro_commands::macros_save,
+            macro_commands::macros_status,
+            macro_commands::macros_asking,
+            macro_commands::macros_test,
+            macro_commands::macros_invocation,
+            macro_commands::macros_stop,
+            macro_commands::macros_answer,
+            macro_commands::macros_clear_log,
+            macro_commands::macros_send,
+            macro_commands::macros_export,
+            macro_commands::macros_import,
+            macro_commands::macros_pick_file,
             stop_session
         ])
         .run(tauri::generate_context!())

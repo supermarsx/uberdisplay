@@ -344,6 +344,32 @@ fn main() -> ExitCode {
             if mouse_dry_run { " (dry run: not injected)" } else { "" }
         );
     })));
+    // Host actions (macro pad buttons the host defines) are printed with the host's answer.
+    // This tool loads no macro configuration, so every press is refused and nothing runs.
+    {
+        use uberdisplay_pc::macro_engine::Observed;
+        use uberdisplay_pc::protocol::host_action::{phase_name, status_name};
+        uberdisplay_pc::macro_engine::set_observer(Some(Box::new(|event| match event {
+            Observed::Received { packet, .. } => {
+                println!("host action  type 28  {} id \"{}\" (version {})", phase_name(packet.phase), packet.id.escape_debug(), packet.version)
+            }
+            Observed::Answered { result, .. } => println!(
+                "host action result  type 29  status {} ({}) id \"{}\" message \"{}\" state {} group \"{}\" page \"{}\"",
+                result.status,
+                status_name(result.status),
+                result.id,
+                result.message,
+                result.state,
+                result.group,
+                result.page
+            ),
+        })));
+        let flags = uberdisplay_pc::protocol::device::HOST_CAP_FLAGS;
+        println!(
+            "Host capability flags: 0x{flags:02X} (host actions, bit 4 / 0x10: {})",
+            if flags & uberdisplay_pc::protocol::device::CAP_FLAG_HOST_ACTIONS != 0 { "set" } else { "not set" }
+        );
+    }
     install_ctrl_handler();
 
     let rect = pointer_inject::target_rect();
@@ -402,6 +428,7 @@ fn main() -> ExitCode {
     host_transport::set_touch_observer(None);
     host_transport::set_pen_observer(None);
     host_transport::set_mouse_observer(None);
+    uberdisplay_pc::macro_engine::set_observer(None);
 
     println!(
         "{} {} key event(s) and {} pointer frame(s) injected.",
