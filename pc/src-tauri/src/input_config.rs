@@ -20,6 +20,8 @@ use crate::pointer_inject::PEN_PRESSURE_MAX;
 pub const SETTINGS_FILE: &str = "input_settings.json";
 /// Longest time touch stays ignored after the pen left range.
 pub const MAX_PALM_LINGER_MS: u32 = 5_000;
+/// How long a device's key stays held on the host with no repeat or keep-alive from it.
+pub const DEFAULT_KEY_RELEASE_MS: u32 = 10_000;
 /// Pressure reported for a pen in contact when pressure is switched off: half scale.
 pub const FIXED_PRESSURE: u32 = PEN_PRESSURE_MAX / 2;
 const MIN_CURVE: f32 = 0.25;
@@ -76,6 +78,10 @@ pub struct InputSettings {
     pub scroll_speed: f32,
     /// The device's left button is the host's right button and the other way round.
     pub mouse_swap_buttons: bool,
+    /// A key a device holds is released by the host when the device has sent no repeat or
+    /// keep-alive for it for this long, in milliseconds (modifiers included). 0 switches the
+    /// watchdog off. Host-wide; 1 000 to 600 000 otherwise.
+    pub key_release_after_ms: u32,
 }
 
 impl Default for InputSettings {
@@ -99,6 +105,7 @@ impl Default for InputSettings {
             mouse_acceleration: true,
             scroll_speed: 1.0,
             mouse_swap_buttons: false,
+            key_release_after_ms: DEFAULT_KEY_RELEASE_MS,
         }
     }
 }
@@ -125,6 +132,9 @@ impl InputSettings {
         self.palm_linger_ms = self.palm_linger_ms.min(MAX_PALM_LINGER_MS);
         self.mouse_speed = clean_multiplier(self.mouse_speed);
         self.scroll_speed = clean_multiplier(self.scroll_speed);
+        if self.key_release_after_ms > 0 {
+            self.key_release_after_ms = self.key_release_after_ms.clamp(1_000, 600_000);
+        }
         self
     }
 
@@ -228,6 +238,7 @@ impl InputOverrides {
             mouse_acceleration: self.mouse_acceleration.unwrap_or(defaults.mouse_acceleration),
             scroll_speed: self.scroll_speed.unwrap_or(defaults.scroll_speed),
             mouse_swap_buttons: self.mouse_swap_buttons.unwrap_or(defaults.mouse_swap_buttons),
+            key_release_after_ms: defaults.key_release_after_ms,
         }
         .cleaned()
     }
@@ -333,7 +344,19 @@ mod tests {
         mouse_acceleration: true,
         scroll_speed: 1.0,
         mouse_swap_buttons: false,
+        key_release_after_ms: DEFAULT_KEY_RELEASE_MS,
     };
+
+    #[test]
+    fn the_key_watchdog_defaults_to_ten_seconds_and_stays_in_range() {
+        assert_eq!(InputSettings::default().key_release_after_ms, 10_000);
+        let older: InputSettings = serde_json::from_str(r#"{"keyboard":true}"#).unwrap();
+        assert_eq!(older.key_release_after_ms, 10_000);
+        let off = InputSettings { key_release_after_ms: 0, ..ALL_ON }.cleaned();
+        assert_eq!(off.key_release_after_ms, 0);
+        assert_eq!(InputSettings { key_release_after_ms: 5, ..ALL_ON }.cleaned().key_release_after_ms, 1_000);
+        assert_eq!(InputSettings { key_release_after_ms: u32::MAX, ..ALL_ON }.cleaned().key_release_after_ms, 600_000);
+    }
 
     #[test]
     fn nothing_is_injected_by_default() {

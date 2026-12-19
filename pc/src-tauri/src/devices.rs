@@ -85,12 +85,18 @@ pub fn choose_route(
     }
 }
 
-/// What USB detection knows about this device's cable.
+/// What USB detection knows about this device's cable: adb's answer, or attached when
+/// another USB mode can reach it (its tethering adapter is up, or the accessory mode works for
+/// it) although adb does not list it (USB debugging off).
 fn usb_attached(record: &DeviceRecord) -> Option<bool> {
     if !record.has_usb() {
         return None;
     }
-    usb_discovery::attachment(record.adb_serial.as_deref())
+    let adb = usb_discovery::attachment(record.adb_serial.as_deref());
+    if adb != Some(true) && record.adb_serial.as_deref().is_some_and(crate::usb_cable::reachable_on_cable) {
+        return Some(true);
+    }
+    adb
 }
 
 /// The route this device is dialed over right now, if any.
@@ -282,6 +288,9 @@ pub struct DeviceView {
     pub usb_mode_available: bool,
     /// How that mode would reach this device, or exactly what is missing.
     pub usb_mode_note: String,
+    /// The USB route the device holds now (mode, where it is dialed, tethering adapter and
+    /// speed), while it is connected or being dialed over the cable.
+    pub usb_route: Option<usb_transport::UsbRouteView>,
     /// `auto`, `usb` or `wifi`.
     pub preferred_route: RoutePreference,
     /// The route in use while the device is connected or being dialed, otherwise the one a
@@ -857,6 +866,7 @@ fn view_of(
         usb_mode_setting: record.usb_mode_setting(),
         usb_mode_available: usb_mode_report.available,
         usb_mode_note: usb_mode_report.note,
+        usb_route: usb_transport::route_view(&record.id),
         preferred_route: record.route_preference(),
         route: live_route.or_else(|| route_of(record)),
         routes: RoutesView {
@@ -1211,10 +1221,33 @@ pub fn rename_device(id: &str, name: &str) -> Result<DeviceRecord, String> {
 
 /// Disconnects a device and removes it from the registry.
 pub fn forget_device(id: &str) -> Result<bool, String> {
+    let uid = device_store::get(id).and_then(|record| record.device_uid);
     host_transport::forget_device(id);
     let removed = device_store::with(|registry| registry.remove(id))?;
+    // The pair key goes with the device, unless another saved entry is the same device.
+    if let Some(uid) = uid.filter(|uid| pair_key_unused(uid, &device_store::list())) {
+        crate::pairing::forget_key(uid.as_str());
+    }
     host_transport::notify_changed();
     Ok(removed)
+}
+
+/// No saved device other than the one being forgotten is this device (same `device_uid`).
+fn pair_key_unused(uid: &str, remaining: &[DeviceRecord]) -> bool {
+    !remaining.iter().any(|record| record.device_uid.as_deref().is_some_and(|other| other.eq_ignore_ascii_case(uid)))
+}
+
+/// Deletes the pair key of a saved device and keeps the device. It must be paired again
+/// (QR code or approval on the device) before it connects with a key next time.
+pub fn remove_pairing(id: &str) -> Result<bool, String> {
+    let record = device_store::get(id).ok_or_else(|| format!("Unknown device {id}"))?;
+    let Some(uid) = record.device_uid else {
+        return Ok(false);
+    };
+    let had = crate::pairing::paired_device_ids().iter().any(|paired| paired.eq_ignore_ascii_case(&uid));
+    crate::pairing::forget_key(&uid);
+    host_transport::notify_changed();
+    Ok(had)
 }
 
 /// Where a device is dialed right now: over the cable or at its address, by its preferred
@@ -1549,6 +1582,32 @@ pub(crate) fn on_usb_ready(serial: &str) {
     }
 }
 
+/// A device answered over USB tethering (`tether_beacon`) on the adapter with that USB serial.
+/// A saved device (by serial, else by its device id) learns the serial when it had none and is
+/// then treated like a device that became ready on the cable; an unknown one is handled like
+/// any new device on the cable (saved and connected only with "connect new devices").
+pub(crate) fn on_tether_found(serial: Option<&str>, device_uid: &str) {
+    let Some(serial) = serial.map(str::trim).filter(|serial| !serial.is_empty()) else {
+        return;
+    };
+    let by_uid = device_store::with(|registry| {
+        registry
+            .find_by_serial(serial)
+            .is_none()
+            .then(|| registry.find_by_uid(device_uid).cloned())
+            .flatten()
+    });
+    if let Some(record) = by_uid {
+        if record.adb_serial.is_none() {
+            on_usb_serial(&record.id, serial);
+        } else {
+            // Known under another serial: dial it the way it is saved.
+            return;
+        }
+    }
+    on_usb_ready(serial);
+}
+
 /// A tablet was unplugged. Whatever the USB transport held for it is removed, and a session
 /// that ran over the cable moves to Wi-Fi when the device's route allows it; otherwise the
 /// usual reconnect rules apply and the device is dialed again when it comes back.
@@ -1746,6 +1805,18 @@ mod tests {
 
     fn record(name: &str) -> DeviceRecord {
         DeviceRecord::new(name, "tcp")
+    }
+
+    #[test]
+    fn forgetting_a_device_frees_its_pair_key_unless_another_entry_is_the_same_device() {
+        let uid = "ab".repeat(16);
+        let mut other = record("Other");
+        other.device_uid = Some("cd".repeat(16));
+        assert!(pair_key_unused(&uid, &[other.clone()]));
+        assert!(pair_key_unused(&uid, &[]));
+        let mut same = record("Same device over USB");
+        same.device_uid = Some(uid.to_uppercase());
+        assert!(!pair_key_unused(&uid, &[other, same]));
     }
 
     #[test]

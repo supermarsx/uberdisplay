@@ -136,19 +136,46 @@ class SimplePacketReader : PacketReader {
         // Optional: the PC's active keyboard layout, a Windows layout id of eight hex digits.
         var keyboardLayout = ""
         var os = 0
+        var language = ""
+        val installed = ArrayList<String>()
         if (at < bytes.size) {
             val layoutLen = bytes[at].toInt() and 0xFF
             if (layoutLen in 1..16 && at + 1 + layoutLen <= bytes.size) {
-                val raw = String(bytes, at + 1, layoutLen, Charsets.US_ASCII).lowercase()
-                if (raw.all { it in '0'..'9' || it in 'a'..'f' }) keyboardLayout = raw
+                keyboardLayout = hexId(String(bytes, at + 1, layoutLen, Charsets.US_ASCII))
             }
             // Optional: what the PC runs, one byte after the layout field (which may be empty).
             val osAt = at + 1 + layoutLen
             if (layoutLen <= 16 && osAt < bytes.size) {
                 os = (bytes[osAt].toInt() and 0xFF).takeIf { it in 1..3 } ?: 0
+                // Optional after it: the layout's language as a BCP-47 tag, then the installed
+                // layouts, eight ASCII hex digits each. A part cut short is left out.
+                val tagAt = osAt + 1
+                if (tagAt < bytes.size) {
+                    val tagLen = bytes[tagAt].toInt() and 0xFF
+                    if (tagAt + 1 + tagLen <= bytes.size) {
+                        val raw = String(bytes, tagAt + 1, tagLen, Charsets.US_ASCII)
+                        if (tagLen <= 35 && raw.all { it.isLetterOrDigit() || it == '-' }) language = raw
+                        val countAt = tagAt + 1 + tagLen
+                        if (countAt < bytes.size) {
+                            val count = bytes[countAt].toInt() and 0xFF
+                            for (i in 0 until count) {
+                                val start = countAt + 1 + i * 8
+                                if (start + 8 > bytes.size) break
+                                hexId(String(bytes, start, 8, Charsets.US_ASCII)).takeIf { it.isNotEmpty() }
+                                    ?.let { if (it !in installed) installed.add(it) }
+                            }
+                        }
+                    }
+                }
             }
         }
-        return Packet.HostInfo(version, id, name, appVersion, keyboardLayout, os)
+        return Packet.HostInfo(version, id, name, appVersion, keyboardLayout, os, language, installed)
+    }
+
+    /** A layout id in lower case when it is hex digits only, else empty. */
+    private fun hexId(raw: String): String {
+        val lower = raw.lowercase()
+        return if (lower.isNotEmpty() && lower.all { it in '0'..'9' || it in 'a'..'f' }) lower else ""
     }
 
     /** A packet cut short of what its counts announce is dropped; later bytes are ignored. */

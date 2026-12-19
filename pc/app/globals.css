@@ -1298,7 +1298,7 @@ input[type="search"]::-webkit-search-decoration {
 
 .setting-row .select {
   width: auto;
-  min-width: 9rem;
+  min-width: min(9rem, 100%);
   max-width: 100%;
 }
 
@@ -1456,15 +1456,31 @@ input[type="search"]::-webkit-search-decoration {
 
 /* Multiple choice (components/MultiSelect.tsx): chips on the button, a tick box per option,
    All and None above the list. */
+/* The chips wrap onto a second line rather than being cut off; "+N" stands for the rest. */
+.select.multi {
+  height: auto;
+  min-height: var(--control);
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.select.multi .select-value {
+  overflow: visible;
+  white-space: normal;
+}
+
 .select-chips {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s1);
+  min-width: 0;
 }
 
 .select-chip {
-  flex: none;
-  max-width: 11rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -1761,8 +1777,10 @@ input[type="search"]::-webkit-search-decoration {
 /* Segmented choice (theme): radio buttons drawn as joined plates */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   align-self: flex-start;
   width: fit-content;
+  max-width: 100%;
   border: 1px solid var(--gold);
   border-radius: var(--radius-control);
   overflow: hidden;
@@ -3133,6 +3151,9 @@ dialog.sheet form {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Rows follow the width of their own column (a card, the device page's narrow column),
+     not only the window's. */
+  container-type: inline-size;
 }
 
 .srow {
@@ -3178,7 +3199,7 @@ dialog.sheet form {
 
 .srow-control .select {
   flex: 1 1 200px;
-  max-width: 340px;
+  max-width: min(340px, 100%);
   min-width: 0;
 }
 
@@ -3627,15 +3648,28 @@ dialog.sheet form {
   clip-path: polygon(50% 0, 100% 16%, 100% 52%, 50% 100%, 0 52%, 0 16%);
 }
 
-/* The pen pressure curve beside its setting (components/DeviceSettings.tsx). */
+/* The pen pressure curve beside its setting (components/DeviceSettings.tsx). It scales with
+   its column and the caption goes under it when there is no room beside it. */
 .pressure-curve {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--s3);
+  gap: var(--s2) var(--s3);
+  min-width: 0;
   margin: 0;
 }
 
+.pressure-curve svg {
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 96px;
+  max-width: 180px;
+  height: auto;
+}
+
 .pressure-curve figcaption {
+  flex: 1 1 12rem;
+  min-width: 0;
   max-width: 22rem;
   color: var(--text-2);
   font-size: 12px;
@@ -3683,4 +3717,48 @@ dialog.sheet form {
   bottom: -4px;
   color: var(--accent);
   filter: drop-shadow(0 0 1px var(--bg));
+}
+
+/* A narrow column of setting rows: the label and help on their own line, the control and its
+   state under them, and nothing wider than the column. */
+@container (max-width: 560px) {
+  .srow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .srow-text {
+    grid-column: 1 / -1;
+  }
+
+  .srow-control {
+    min-width: 0;
+  }
+
+  .srow-control .select {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
+
+@container (max-width: 380px) {
+  .srow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .srow-state {
+    justify-content: flex-start;
+  }
+}
+
+/* Below about 480 px the curve's presets and value stack under each other. */
+@container (max-width: 480px) {
+  .srow-control:has(.segmented) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pressure-curve {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }

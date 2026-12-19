@@ -36,7 +36,8 @@ sealed class Packet {
         val rotation: Int,
         val tilt: Int
     ) : Packet()
-    data class Keyboard(val keyCode: Int, val down: Boolean) : Packet()
+    /** [keepAlive]: `down` = 2, the key is still held (only to a host with `CAP_FLAG_KEY_KEEPALIVE`). */
+    data class Keyboard(val keyCode: Int, val down: Boolean, val keepAlive: Boolean = false) : Packet()
     data class Command(val commandId: Int) : Packet()
     data class InputKey(val down: Boolean, val buttonIndex: Int, val actionId: Int) : Packet()
     data class InputConfig(val buttonFunction: Int) : Packet()
@@ -111,7 +112,11 @@ sealed class Packet {
         /** The PC's active keyboard layout as a Windows layout id (`00000407`); empty when not sent. */
         val keyboardLayout: String = "",
         /** What the PC runs: 1 Windows, 2 macOS, 3 Linux; 0 when not sent. */
-        val os: Int = 0
+        val os: Int = 0,
+        /** The input language of that layout as a BCP-47 tag (`pt-PT`); empty when not sent. */
+        val language: String = "",
+        /** The layouts installed on the PC, as lower-case KLIDs; empty when not sent. */
+        val installedLayouts: List<String> = emptyList()
     ) : Packet()
 
     data class DisplayCaps(

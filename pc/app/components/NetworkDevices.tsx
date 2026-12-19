@@ -35,7 +35,7 @@ export function NetworkDeviceCard({ device, leaving }: { device: NetworkDevice; 
       toast(andConnect ? `Added and connected ${device.name}.` : `Added ${device.name}.`, "success");
     } catch (err) {
       // The device is saved even when the first connect fails; the list shows it with the reason.
-      toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error");
+      toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error", { error: err, what: andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.` });
       host.refreshDevices();
     } finally {
       setBusy(null);
@@ -101,7 +101,7 @@ export function useNetworkSettings(): {
       refreshAvailable();
     } catch (err) {
       setSettings(before);
-      toast(describeError(err, "Unable to save the network discovery settings."), "error");
+      toast(describeError(err, "Unable to save the network discovery settings."), "error", { error: err, what: "Unable to save the network discovery settings." });
     } finally {
       setBusy(false);
     }

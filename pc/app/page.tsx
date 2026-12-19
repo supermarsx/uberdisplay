@@ -26,9 +26,11 @@ import {
   useDeviceActions,
 } from "./components/DeviceCommon";
 import { DisabledReason, InlineError, StaleMark } from "./components/Failure";
+import { Notice } from "./components/Notice";
 import { Tabs } from "./components/Tabs";
 import { useToast } from "./components/Toast";
 import { NetworkDeviceCard, offeredNetworkDevices, useNetworkStatus } from "./components/NetworkDevices";
+import { CableOnlyCard } from "./components/CableOnlyDevices";
 import { openPairDialog } from "./lib/discovery";
 import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, NumberField, PageHeader, Select, Status } from "./components/ui";
 import { useHost, useLingering } from "./lib/host";
@@ -75,7 +77,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
       await invoke("set_usb_device_port", { serial: usb.serial, port: next });
       host.refreshDevices();
     } catch (err) {
-      toast(describeError(err, "Unable to set the device port."), "error");
+      toast(describeError(err, "Unable to set the device port."), "error", { error: err, what: "Unable to set the device port." });
     }
   };
 
@@ -94,7 +96,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
       toast(andConnect ? `Added and connected ${device.name}.` : `Added ${device.name}.`, "success");
     } catch (err) {
       // The device is saved even when the first connect fails; the list shows it with the reason.
-      toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error");
+      toast(describeError(err, andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.`), "error", { error: err, what: andConnect ? `Unable to connect to ${device.name}.` : `Unable to add ${device.name}.` });
       host.refreshDevices();
     } finally {
       setBusy(null);
@@ -289,6 +291,17 @@ function DeviceCard({
         </div>
       </div>
 
+      {actions.failed && (
+        <InlineError
+          what={`Could not ${actions.failed.what}.`}
+          error={actions.failed.error}
+          onRetry={actions.failed.retry}
+          retryLabel="Try again"
+          retrying={busy !== null}
+          onDismiss={actions.clearFailed}
+        />
+      )}
+
       <dl className="device-facts">
         <Metric label="Connection" hint={!canDial ? "Add the address in this device's settings to connect" : undefined}>
           {endpointOf(device)}
@@ -370,6 +383,8 @@ export default function DevicesPage() {
   const mergedSerials = new Set(networkOffered.map((device) => device.usbSerial).filter(Boolean));
   const usbOffered = availableDevices.filter((device) => !device.usb || !mergedSerials.has(device.usb.serial));
   const availableRows = useLingering(usbOffered, (device) => device.id);
+  // On the cable without USB debugging, or found over USB tethering; adb's rows win by serial.
+  const cableOnly = (usbStatus?.cableOnly ?? []).filter((device) => !device.serial || !mergedSerials.has(device.serial));
   const networkRows = useLingering(networkOffered, (device) => device.id);
   const [pairedIds, setPairedIds] = useState<string[]>([]);
   useEffect(() => {
@@ -532,7 +547,7 @@ export default function DevicesPage() {
         setDevices(list ?? []);
         toast("Connecting every saved device.", "info");
       } catch (err) {
-        toast(describeError(err, "Unable to connect the devices."), "error");
+        toast(describeError(err, "Unable to connect the devices."), "error", { error: err, what: "Unable to connect the devices." });
       }
     });
 
@@ -594,12 +609,12 @@ export default function DevicesPage() {
           setDevices(connected ?? []);
           toast(`Connected to ${saved.name}.`, "success");
         } catch (err) {
-          toast(describeError(err, `Unable to connect to ${saved.name}.`), "error");
+          toast(describeError(err, `Unable to connect to ${saved.name}.`), "error", { error: err, what: `Unable to connect to ${saved.name}.` });
           host.refreshDevices();
         }
       }
     } catch (err) {
-      toast(describeError(err, "Unable to save the device."), "error");
+      toast(describeError(err, "Unable to save the device."), "error", { error: err, what: "Unable to save the device." });
     } finally {
       setBusy(false);
     }
@@ -611,7 +626,7 @@ export default function DevicesPage() {
   const offlineCount = devices.filter((device) => device.state === "offline" || device.state === "error").length;
   const hostInputOff = inputStatus ? !inputStatus.settings.enableInput : false;
 
-  const availableCount = usbOffered.length + networkOffered.length;
+  const availableCount = usbOffered.length + networkOffered.length + cableOnly.length;
   const listStale = host.stale.has("devices") && firstRead === "done";
   const availableStale = host.stale.has("available");
 
@@ -639,27 +654,24 @@ export default function DevicesPage() {
       </PageHeader>
 
       {devices.length > 0 && (
-        <div className="banner" role="status">
-          <p>
-            <strong>
-              {streamingTo
-                ? `Streaming to ${streamingTo.name}.`
-                : connectedDevices.length > 0
-                  ? "Connected, not streaming."
-                  : "No device connected."}
-            </strong>{" "}
-            The display streams to one device at a time.
-            {streamingTo && others.length > 0
-              ? ` ${others.map((device) => device.name).join(", ")} ${others.length === 1 ? "keeps" : "keep"} working as keyboard, macro pad, touch and pen input.`
-              : " Other connected devices keep working as keyboard, macro pad, touch and pen input."}
-            {hostInputOff && (
-              <>
-                {" "}
-                Input from every device is switched off on the <Link href="/input">Input</Link> view.
-              </>
-            )}
-          </p>
-        </div>
+        <Notice
+          id="devices.streaming"
+          stateKey={`${streamingTo ? "streaming" : connectedDevices.length > 0 ? "connected" : "none"}/${hostInputOff ? "inputOff" : "inputOn"}`}
+          tone={streamingTo ? "ok" : "info"}
+          dismiss="forever"
+          title={streamingTo ? `Streaming to ${streamingTo.name}.` : connectedDevices.length > 0 ? "Connected, not streaming." : "No device connected."}
+        >
+          The display streams to one device at a time.
+          {streamingTo && others.length > 0
+            ? ` ${others.map((device) => device.name).join(", ")} ${others.length === 1 ? "keeps" : "keep"} working as keyboard, macro pad, touch and pen input.`
+            : " Other connected devices keep working as keyboard, macro pad, touch and pen input."}
+          {hostInputOff && (
+            <>
+              {" "}
+              Input from every device is switched off on the <Link href="/input">Input</Link> view.
+            </>
+          )}
+        </Notice>
       )}
 
       <Tabs<DevicesTab>
@@ -788,11 +800,14 @@ export default function DevicesPage() {
               </p>
             )}
 
-            {availableRows.length + networkRows.length > 0 ? (
+            {availableRows.length + networkRows.length + cableOnly.length > 0 ? (
               <ul className="device-list">
                 {availableRows.map(({ item, leaving }) =>
                   item.usb ? <AvailableCard key={item.id} device={item} usbStatus={usbStatus} leaving={leaving} /> : null
                 )}
+                {cableOnly.map((device) => (
+                  <CableOnlyCard key={device.id} device={device} />
+                ))}
                 {networkRows.map(({ item, leaving }) => (
                   <NetworkDeviceCard key={item.id} device={item} leaving={leaving} />
                 ))}

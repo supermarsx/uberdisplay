@@ -380,6 +380,8 @@ fn device_section(out: &mut String, device: &Value) {
         if let Some(error) = stats["input"]["lastError"].as_str() {
             line(out, "Last input error", error);
         }
+        let held: Vec<&str> = stats["keysHeld"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        line(out, "Keys held on the PC", if held.is_empty() { "none".to_string() } else { held.join(", ") });
     } else {
         line(out, "Link", "not connected");
     }
@@ -886,7 +888,8 @@ mod tests {
             "streamWarnings": ["Too fast"],
             "stats": {"framesSent": 10, "framesAcked": 9, "keyframeRequests": 1, "ackLatencyMs": 12.34,
                 "queueDepth": 0, "reconnects": 2, "bytesIn": 5, "bytesOut": 6,
-                "input": {"touch": {"received": 4, "applied": 1, "ignoredPalm": 3}, "lastError": "Access denied"}},
+                "input": {"touch": {"received": 4, "applied": 1, "ignoredPalm": 3}, "lastError": "Access denied"},
+                "keysHeld": ["Left Shift", "A"]},
             "inputSettings": {"enableInput": true, "touch": true, "palmRejection": true, "palmLingerMs": 300},
             "inputOverrides": {"touch": true, "pen": null},
             "targetDisplayId": "\\\\.\\DISPLAY2", "displayConflicts": ["Desk tablet"],
@@ -906,6 +909,7 @@ mod tests {
             "frame-to-acknowledgement time 12.3 ms",
             "Input, touch: received 4, applied 1, ignored: not allowed 0, palm rejection 3",
             "Last input error: Access denied",
+            "Keys held on the PC: Left Shift, A",
             "overrides set: 1",
             "also set for: Desk tablet",
             "mode separate",

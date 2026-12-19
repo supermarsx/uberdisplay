@@ -5,6 +5,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DisabledReason, InlineError, useLoadable } from "../components/Failure";
+import { ActionIcon } from "../components/ActionIcons";
+import { InputModeSelect } from "../components/InputModeSelect";
+import { Notice } from "../components/Notice";
 import { useToast } from "../components/Toast";
 import { Card, Check, EmptyState, Field, Loading, NumberField, PageHeader, Select } from "../components/ui";
 import { SCALING_OPTIONS } from "../components/DeviceSettings";
@@ -274,12 +277,15 @@ export default function DisplayPage() {
           <form id="stream-defaults" className="form-grid" onSubmit={handleSave}>
             <Field
               label="Video encoder (codec)"
-              hint="The codec the host prefers. If the device or this PC does not support it, the best codec both support is used."
+              hint="Automatic uses the best codec both this PC and the device support. A chosen codec is used when both support it, else the best one they share."
             >
               <Select
                 value={form.codec}
                 onChange={(codec) => edit({ codec })}
-                options={codecOptions.map((codec) => ({ value: codec, label: codec }))}
+                options={[
+                  { value: "Automatic", label: "Automatic (best available)", description: "The best codec both this PC and the device support." },
+                  ...codecOptions.map((codec) => ({ value: codec, label: codec })),
+                ]}
               />
             </Field>
             <Field label="Quality (10 to 100)" hint="Higher quality uses more bitrate.">
@@ -310,8 +316,8 @@ export default function DisplayPage() {
               Off: a display smaller than the device's screen is sent at its own size and the device enlarges it. On: this PC enlarges
               it, which costs bitrate and encoder time.
             </p>
-            <Field label="Input mode" hint="Shown on the host and sent to clients.">
-              <input className="input" value={form.inputMode} onChange={(event) => edit({ inputMode: event.target.value })} />
+            <Field label="Input mode" hint="The kinds of input devices are used for. A device can choose its own on its settings page.">
+              <InputModeSelect value={form.inputMode} onChange={(inputMode) => edit({ inputMode })} />
             </Field>
           </form>
         </Card>
@@ -359,13 +365,21 @@ export default function DisplayPage() {
         {displaysSupported && (
           <Card className="span-7 wide-6" title="Virtual displays" subtitle="Create or remove virtual outputs">
             {platform === "windows" && ready && (
-              <div className={`state-line${ready.displayBlocked ? "" : " ok"}`} role="status">
-                <strong>{ready.displayBlocked ? "Virtual display driver: not installed or not running" : "Virtual display driver: running"}</strong>
-                <span>
-                  {ready.displayBlocked ?? "Virtual displays can be created and removed."}{" "}
-                  {ready.displayBlocked && <Link href="/driver">Open the Driver view</Link>}
-                </span>
-              </div>
+              <Notice
+                id="display.driver"
+                stateKey={ready.displayBlocked ? "blocked" : "ok"}
+                tone={ready.displayBlocked ? "warning" : "ok"}
+                title={ready.displayBlocked ? "Virtual display driver: not installed or not running" : "Virtual display driver: running"}
+                actions={
+                  ready.displayBlocked ? (
+                    <Link className="button small" href="/driver">
+                      Open Driver view
+                    </Link>
+                  ) : undefined
+                }
+              >
+                {ready.displayBlocked ?? "Virtual displays can be created and removed."}
+              </Notice>
             )}
             {platform === "windows" && readiness.error !== null && (
               <InlineError what="The state of the virtual display driver could not be read." error={readiness.error} onRetry={reloadReadiness} severity="warning" />
@@ -391,11 +405,13 @@ export default function DisplayPage() {
             <div className="actions">
               <DisabledReason reason={virtualBlockedShort}>
                 <button className="button" type="button" disabled={busy !== null || virtualBlocked !== null} onClick={handleCreateVirtualDisplay}>
+                  <ActionIcon action="displayAdd" />
                   {busy === "create" ? "Creating" : "Create virtual display"}
                 </button>
               </DisabledReason>
               <DisabledReason reason={virtualBlockedShort}>
                 <button className="button" type="button" disabled={busy !== null || virtualBlocked !== null} onClick={handleSetVirtualDisplayCount}>
+                  <ActionIcon action="configure" />
                   {busy === "count" ? "Applying" : "Apply count"}
                 </button>
               </DisabledReason>
@@ -426,6 +442,7 @@ export default function DisplayPage() {
                         disabled={busy !== null || virtualBlocked !== null}
                         onClick={() => handleRemoveVirtualDisplay(display.id)}
                       >
+                        <ActionIcon action="displayRemove" />
                         {busy === `remove-${display.id}` ? "Removing" : "Remove"}
                       </button>
                     </DisabledReason>

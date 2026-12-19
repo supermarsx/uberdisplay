@@ -6,12 +6,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { codecLabel, hdrNames } from "../components/DeviceSettings";
+import { useLoadable } from "../components/Failure";
+import { Notice } from "../components/Notice";
 import { useToast } from "../components/Toast";
 import { NetworkDiagnosticsCard } from "../components/NetworkDevices";
 import { Hourglass, Card, Check, EmptyState, Metric, Metrics, PageHeader, Select, Status, type Tone } from "../components/ui";
 import { useHost } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
-import type { DeviceView, KindCounters, PointerMappingView, SessionStats } from "../lib/types";
+import type { DeviceView, ElevationStatus, KindCounters, PointerMappingView, SessionStats } from "../lib/types";
 
 type HostDiagnostics = {
   appVersion: string;
@@ -341,6 +343,7 @@ export default function DiagnosticsPage() {
   const { devices, backend } = useHost();
   const toast = useToast();
   const [hostInfo, setHostInfo] = useState<HostDiagnostics | null>(null);
+  const elevation = useLoadable<ElevationStatus>("elevation_status");
   const [hostError, setHostError] = useState<string | null>(null);
   const [events, setEvents] = useState<LogEvent[]>([]);
   const [eventsError, setEventsError] = useState<string | null>(null);
@@ -391,7 +394,7 @@ export default function DiagnosticsPage() {
     try {
       await action();
     } catch (err) {
-      toast(describeError(err, failed), "error");
+      toast(describeError(err, failed), "error", { error: err, what: failed });
     } finally {
       busyRef.current = false;
       setBusy(null);
@@ -506,6 +509,15 @@ export default function DiagnosticsPage() {
               </Metric>
               <Metric label="USB detection" hint={`${hostInfo.usbAttached} attached`}>
                 {USB_WATCHING[hostInfo.usbWatching] ?? hostInfo.usbWatching}
+              </Metric>
+              <Metric label="Administrator rights" hint={elevation.value?.explanation}>
+                {elevation.value
+                  ? `${elevation.value.elevated ? "Yes" : elevation.value.canElevate ? "No, asked for when needed" : "No, an administrator's password is needed"}; User Account Control ${
+                      elevation.value.uacEnabled == null ? "not known" : elevation.value.uacEnabled ? "on" : "off"
+                    }`
+                  : elevation.error
+                    ? "Could not be read"
+                    : "Reading"}
               </Metric>
               <Metric label="Virtual display driver">
                 {hostInfo.driverInstalled ? (hostInfo.driverActive ? "Installed, active" : "Installed, not active") : "Not installed"}
@@ -689,10 +701,10 @@ export default function DiagnosticsPage() {
               {busy === "usb" ? "Looking for USB devices" : "Refresh USB discovery"}
             </button>
           </div>
-          <p className="note">
-            The loopback stream check sets up a session with a test picture, encodes it and sends it to a stand-in device on
-            this PC. It takes a few seconds and uses no real device.
-          </p>
+          <Notice id="diagnostics.loopback" stateKey="explain" dismiss="forever" title="What the loopback stream check does">
+            It sets up a session with a test picture, encodes it and sends it to a stand-in device on this PC. It takes a few
+            seconds and uses no real device.
+          </Notice>
           {loopback && (
             <>
               <div className="status-row">

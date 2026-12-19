@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { Metric, Metrics, NumberField, Select, Switch, type SelectOption } from "./ui";
+import { Metric, Metrics, NumberField, Segmented, Select, Switch, type SelectOption } from "./ui";
 import { SettingNote, SettingRow, SettingRows } from "./SettingRow";
 import {
   fallbackInputSettings,
@@ -117,6 +117,36 @@ const BARREL_LABELS: Record<string, string> = {
  * `defaults` the host defaults, and `onChange` receives the device's new overrides. Without
  * `overrides` it edits the host defaults and `onDefaultsChange` receives the changed fields.
  */
+/** The pressure curve presets: name and exponent. */
+export const PRESSURE_PRESETS: Array<[string, number]> = [
+  ["Soft", 0.6],
+  ["Linear", 1],
+  ["Firm", 1.6],
+];
+
+/**
+ * The pressure the PC is given for each pressure of the pen: `min + (max - min) * p^curve`,
+ * in percent, drawn as a small graph.
+ */
+export function PressureCurve({ curve, min, max }: { curve: number; min: number; max: number }) {
+  const size = 120;
+  const points = Array.from({ length: 33 }, (_, index) => {
+    const pressure = index / 32;
+    const out = (min + (max - min) * Math.pow(pressure, curve)) / 100;
+    return `${(pressure * size).toFixed(1)},${(size - out * size).toFixed(1)}`;
+  }).join(" ");
+  return (
+    <figure className="pressure-curve">
+      <svg viewBox={`-1 -1 ${size + 2} ${size + 2}`} width={size} height={size} role="img" aria-label={`Pressure curve ${curve}, from ${min} to ${max} percent`}>
+        <rect x="0" y="0" width={size} height={size} className="pressure-frame" />
+        <line x1="0" y1={size} x2={size} y2="0" className="pressure-linear" />
+        <polyline points={points} className="pressure-line" />
+      </svg>
+      <figcaption>Pen pressure (across) to the pressure Windows gets (up). The dashed line is linear.</figcaption>
+    </figure>
+  );
+}
+
 export function InputSettingsEditor({
   part,
   values,
@@ -216,12 +246,33 @@ export function InputSettingsEditor({
     <SettingRows>
       {toggle("pen", "Pen", !values.enableInput ? "Has no effect while remote input is off." : "Pen input from the device is passed to Windows.")}
       {toggle("penPressure", "Pressure", "Off: every stroke is reported at one fixed pressure.")}
-      {number("penPressureCurve", "Pressure curve", "1 is linear. Below 1 gives more pressure for a light touch, above 1 less.", {
-        min: 0.25,
-        max: 4,
-        step: 0.05,
-        disabled: !values.penPressure,
-      })}
+      <SettingRow
+        label="Pressure curve"
+        help="1 is linear. Below 1 gives more pressure for a light touch, above 1 less."
+        {...num("penPressureCurve")}
+        below={<PressureCurve curve={values.penPressureCurve} min={values.penPressureMin} max={values.penPressureMax} />}
+      >
+        <Segmented<string>
+          name={perDevice ? "pressure-preset-device" : "pressure-preset"}
+          value={PRESSURE_PRESETS.find(([, curve]) => Math.abs(curve - values.penPressureCurve) < 0.001)?.[0] ?? ""}
+          options={PRESSURE_PRESETS.map(([name]) => ({ value: name, label: name }))}
+          disabled={busy || !values.penPressure}
+          onChange={(name) => set("penPressureCurve", (PRESSURE_PRESETS.find(([preset]) => preset === name)?.[1] ?? 1) as never)}
+        />
+        <NumberField
+          aria-label="Pressure curve"
+          value={values.penPressureCurve}
+          min={0.25}
+          max={4}
+          step={0.05}
+          disabled={busy || !values.penPressure}
+          onCommit={(next) => {
+            if (next !== null) {
+              set("penPressureCurve", next as never);
+            }
+          }}
+        />
+      </SettingRow>
       {number("penPressureMin", "Lowest pressure", "The pressure reported for the lightest touch, in percent.", {
         min: 0,
         max: 100,
@@ -774,6 +825,10 @@ export function StreamSizeSetting({ device, busy, save }: StreamProps) {
 const STREAM_CODECS = ["H.264 High", "H.265 HEVC", "H.266", "AV1"];
 
 /** Codec, quality and keyframe spacing for one device, each over the host default. */
+/** A codec setting in words: "Automatic (best available)" or the codec's name. */
+export const codecText = (codec: string | null | undefined): string =>
+  !codec || /^(auto|automatic)$/i.test(codec.trim()) ? "Automatic (best available)" : codec;
+
 export function StreamCodecSettings({ device, defaults, busy, save }: StreamProps & { defaults: HostSettings }) {
   const overrides = device.streamOverrides ?? {};
   const numberRow = (key: "quality" | "keyframeInterval", label: string, help: string, min: number, max: number) => (
@@ -802,7 +857,7 @@ export function StreamCodecSettings({ device, defaults, busy, save }: StreamProp
         label="Codec"
         help="The video format the stream is encoded in."
         overridden={overrides.codec != null}
-        defaultText={defaults.codec}
+        defaultText={codecText(defaults.codec)}
         onReset={() => save({ ...overrides, codec: null }, "Back to the default.")}
         busy={busy}
         keywords="h264 h265 hevc av1 video encoder"
@@ -811,7 +866,11 @@ export function StreamCodecSettings({ device, defaults, busy, save }: StreamProp
           value={overrides.codec ?? ""}
           disabled={busy}
           onChange={(next) => save({ ...overrides, codec: next || null }, next ? "Saved for this device." : "Back to the default.")}
-          options={[{ value: "", label: `Default (${defaults.codec})` }, ...STREAM_CODECS.map((codec) => ({ value: codec, label: codec }))]}
+          options={[
+            { value: "", label: `Default (${codecText(defaults.codec)})` },
+            { value: "Automatic", label: "Automatic (best available)", description: "The best codec both this PC and the device support." },
+            ...STREAM_CODECS.map((codec) => ({ value: codec, label: codec })),
+          ]}
         />
       </SettingRow>
       {numberRow("quality", "Quality", "10 to 100. Higher sends more data for a cleaner picture.", 10, 100)}

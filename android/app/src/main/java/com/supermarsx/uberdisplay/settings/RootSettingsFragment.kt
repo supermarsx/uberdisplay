@@ -140,6 +140,22 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
             }
             true
         }
+        findPreference<Preference>("usb_tether_root_on")?.setOnPreferenceClickListener {
+            Thread {
+                val failure = com.supermarsx.uberdisplay.transport.RootTether.request(true)
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    android.widget.Toast.makeText(
+                        context,
+                        if (failure == null) getString(R.string.tether_root_done)
+                        else getString(R.string.tether_root_failed, failure),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    view?.postDelayed({ if (isAdded) updateAddress() }, 1500)
+                }
+            }.start()
+            true
+        }
         findPreference<Preference>("usb_accessory_connect")?.setOnPreferenceClickListener {
             // Connecting needs the listener; a session screen normally starts it.
             SessionUi.ensureStarted(context)
@@ -237,6 +253,32 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
             "usb_accessory_connect", settings.usbAccessory,
             R.string.usb_action_connect_summary, R.string.usb_row_needs_accessory
         )
+        // "Turn on USB tethering" only exists through the root module, when it says it can.
+        findPreference<Preference>("usb_tether_root_on")?.let { pref ->
+            val prefs = preferenceManager.sharedPreferences
+            if (prefs == null || !prefs.getBoolean(com.supermarsx.uberdisplay.transport.RootTether.KEY_USE_ROOT, false)) {
+                pref.isVisible = false
+            } else {
+                Thread {
+                    val handshake = RootModuleStatus.checkHandshakeCaps()
+                    val offered = com.supermarsx.uberdisplay.transport.RootTether.offered(prefs, handshake.ok, handshake.caps)
+                    activity?.runOnUiThread {
+                        if (isAdded) {
+                            pref.isVisible = offered
+                            pref.isEnabled = settings.usbTether
+                        }
+                    }
+                }.start()
+            }
+        }
+        findPreference<Preference>("tether_announce_note")?.let { pref ->
+            pref.summary = getString(R.string.tether_announce_note_summary) + "\n\n" +
+                if (com.supermarsx.uberdisplay.transport.TetherBeaconService.announcing) {
+                    getString(R.string.tether_announce_on, com.supermarsx.uberdisplay.transport.TetherBeacon.PORT.toString())
+                } else {
+                    getString(R.string.tether_announce_off)
+                }
+        }
         findPreference<Preference>("connection_single_host")?.isEnabled = settings.allow == "single"
         findPreference<Preference>("connection_approved_manage")?.apply {
             isEnabled = settings.allow == "approved"

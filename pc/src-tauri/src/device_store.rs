@@ -89,6 +89,10 @@ pub struct StreamOverrides {
     /// Whether fit and fill may enlarge the picture on the host. Unset follows the host setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_upscale: Option<bool>,
+    /// The kinds of input this device is used for ("Touch + Pen", see `input_mode`). Unset
+    /// follows the host setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_mode: Option<String>,
 }
 
 /// The encoder names a device may be set to.
@@ -127,6 +131,10 @@ impl StreamOverrides {
                 .and_then(|name| crate::stream_geometry::ScalingMode::from_name(&name))
                 .map(|mode| mode.name().to_string()),
             allow_upscale: self.allow_upscale,
+            input_mode: self
+                .input_mode
+                .filter(|mode| !mode.trim().is_empty())
+                .map(|mode| crate::input_mode::canonical(&mode)),
         }
     }
 
@@ -142,7 +150,7 @@ impl StreamOverrides {
             quality: self.quality.unwrap_or(defaults.quality),
             refresh_cap_hz: self.refresh_cap_hz.unwrap_or(defaults.refresh_cap_hz),
             keyframe_interval: self.keyframe_interval.unwrap_or(defaults.keyframe_interval),
-            input_mode: defaults.input_mode.clone(),
+            input_mode: self.input_mode.clone().unwrap_or_else(|| defaults.input_mode.clone()),
             scaling_mode: self.scaling.clone().unwrap_or_else(|| defaults.scaling_mode.clone()),
             allow_upscale: self.allow_upscale.unwrap_or(defaults.allow_upscale),
         }
@@ -154,7 +162,11 @@ pub const LEGACY_REGISTRY_FILE: &str = "paired_devices.json";
 pub const DEFAULT_PORT: u16 = 1445;
 pub const TRANSPORT_TCP: &str = "tcp";
 pub const TRANSPORT_USB: &str = "usb";
-const REGISTRY_VERSION: u32 = 2;
+/// 3: a per-device USB mode `adb` written before Automatic existed is dropped on load (the
+/// device then follows the host default, Automatic). Version 3 files keep every mode.
+const REGISTRY_VERSION: u32 = 3;
+/// The first registry version whose per-device USB modes were all chosen by the owner.
+const USB_MODE_CHOSEN_SINCE: u32 = 3;
 /// Longest friendly name, in characters.
 pub const MAX_NAME_CHARS: usize = 48;
 const DEFAULT_NAME: &str = "Tablet";
@@ -371,6 +383,20 @@ impl DeviceRecord {
     }
 }
 
+/// Registry files before version 3 hold `adb` as a device's USB mode when the Add form sent
+/// the old default, not only when the owner chose it; those devices follow the host default
+/// (Automatic) from now on. Other modes were chosen and stay. Answers how many were changed.
+pub fn migrate_usb_modes(devices: &mut [DeviceRecord]) -> usize {
+    let mut changed = 0;
+    for device in devices.iter_mut() {
+        if device.usb_mode_setting() == Some(UsbMode::Adb) {
+            device.usb_mode = None;
+            changed += 1;
+        }
+    }
+    changed
+}
+
 /// The record format before the registry: `paired_devices.json` was an array of these.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -490,6 +516,19 @@ impl Registry {
             crate::store_io::Loaded::Value(file) => {
                 registry.devices = file.devices;
                 registry.repair();
+                if file.version < USB_MODE_CHOSEN_SINCE {
+                    let dropped = migrate_usb_modes(&mut registry.devices);
+                    // Written back so the version marker is there next time; a failure only
+                    // means the same migration runs again.
+                    let _ = registry.save();
+                    if dropped > 0 {
+                        crate::event_log::info(
+                            None,
+                            "usb.settings.migrated",
+                            format!("{dropped} saved device(s) set to the old default USB mode (debugging bridge) now follow the host default (Automatic)."),
+                        );
+                    }
+                }
                 return registry;
             }
             crate::store_io::Loaded::Missing => {}
@@ -942,9 +981,16 @@ mod tests {
             manual_max_fps: None,
             scaling: Some(" Fill ".into()),
             allow_upscale: Some(true),
+            input_mode: Some("pen+touch".into()),
         }
         .cleaned();
         assert_eq!(cleaned.scaling.as_deref(), Some("fill"));
+        // An input mode of its own is kept in the stored form and used for the device's session.
+        assert_eq!(cleaned.input_mode.as_deref(), Some("Touch + Pen"));
+        let keyboard = StreamOverrides { input_mode: Some("Keyboard".into()), ..StreamOverrides::default() };
+        assert_eq!(keyboard.resolve(&HostSettings::default()).input_mode, "Keyboard");
+        assert_eq!(StreamOverrides::default().resolve(&HostSettings::default()).input_mode, "Touch + Pen");
+        assert!(StreamOverrides { input_mode: Some("  ".into()), ..StreamOverrides::default() }.cleaned().is_empty());
         assert_eq!(cleaned.allow_upscale, Some(true));
         let unknown = StreamOverrides { scaling: Some("zoom".into()), ..StreamOverrides::default() }.cleaned();
         assert_eq!(unknown.scaling, None);
@@ -1052,6 +1098,32 @@ mod tests {
         assert_eq!(junk.usb_mode, None);
         assert_eq!(RoutePreference::parse("Wi-Fi"), Some(RoutePreference::Wifi));
         assert_eq!(RoutePreference::parse("usb"), Some(RoutePreference::Usb));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_old_adb_mode_follows_the_host_default_but_a_chosen_one_stays() {
+        let dir = temp_dir("usb-modes");
+        fs::write(
+            dir.join(REGISTRY_FILE),
+            r#"{"version":2,"devices":[
+                {"id":"dev-1","name":"Old default","adbSerial":"S1","usbMode":"adb"},
+                {"id":"dev-2","name":"Accessory","adbSerial":"S2","usbMode":"accessory"},
+                {"id":"dev-3","name":"Nothing","adbSerial":"S3"}
+            ]}"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&dir);
+        assert_eq!(registry.get("dev-1").unwrap().usb_mode_setting(), None);
+        assert_eq!(registry.get("dev-2").unwrap().usb_mode_setting(), Some(UsbMode::Accessory));
+        assert_eq!(registry.get("dev-3").unwrap().usb_mode_setting(), None);
+        // Written back with the new version: a later explicit adb is kept.
+        let text = fs::read_to_string(dir.join(REGISTRY_FILE)).unwrap();
+        assert!(text.contains(&format!("\"version\": {REGISTRY_VERSION}")) || text.contains(&format!("\"version\":{REGISTRY_VERSION}")));
+        let mut chosen = Registry::load(&dir);
+        chosen.update("dev-1", |device| device.usb_mode = Some("adb".into())).unwrap();
+        let again = Registry::load(&dir);
+        assert_eq!(again.get("dev-1").unwrap().usb_mode_setting(), Some(UsbMode::Adb));
         let _ = fs::remove_dir_all(dir);
     }
 }

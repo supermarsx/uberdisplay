@@ -184,6 +184,8 @@ pub struct LinkStats {
     pub keyframe_requests: u64,
     /// What became of the input packets, by kind.
     pub input: InputCounters,
+    /// The keys this device holds down on the PC right now, by name.
+    pub keys_held: Vec<String>,
 }
 
 /// Input packets of one kind: how many arrived, were injected, and were ignored and why.
@@ -551,7 +553,12 @@ impl Conn {
     /// Lifts everything this device still holds on the host: its keys, its touch contacts and
     /// the pen when it owns it. Other devices' input is untouched.
     fn release_inputs(&self) {
-        crate::input_inject::release_source(self.source);
+        self.release_inputs_because("the device let go of its input");
+    }
+
+    /// `release_inputs`, naming why in the `keys.stuck_released` event of any key released.
+    fn release_inputs_because(&self, reason: &str) {
+        crate::input_inject::release_source_because(self.source, reason);
         crate::pointer_inject::release_source(self.source);
         crate::mouse_inject::release_source(self.source);
     }
@@ -653,6 +660,8 @@ fn conn_or_create(id: &str) -> Arc<Conn> {
         .entry(id.to_string())
         .or_insert_with(|| {
             let source = manager.next_source.fetch_add(1, Ordering::SeqCst);
+            // Its keys are watched and the events about them name the device.
+            crate::input_inject::set_source_device(source, Some(id));
             Arc::new(Conn::new(id, source))
         })
         .clone()
@@ -789,7 +798,7 @@ fn refresh_conn_permissions(conn: &Conn) {
     }
     crate::pointer_inject::set_source_permissions(conn.source, settings.allows_touch(), settings.allows_pen());
     if !settings.allows_keyboard() {
-        crate::input_inject::release_source(conn.source);
+        crate::input_inject::release_source_because(conn.source, "keyboard input was switched off for the device");
     }
     if !settings.allows_mouse() {
         crate::mouse_inject::release_source(conn.source);
@@ -803,10 +812,13 @@ fn send_host_info(conn: &Conn) {
         return;
     }
     let identity = crate::host_identity::current();
-    let packet = crate::protocol::device::build_host_info_packet(
+    // With the PC's keyboard layout and OS, so the device can show the same layout.
+    let keyboard = crate::host_keyboard::current();
+    let packet = crate::protocol::device::build_host_info_packet_with(
         &identity.id_bytes(),
         &identity.name,
         env!("CARGO_PKG_VERSION"),
+        Some(&keyboard),
     );
     if conn.send(&packet).is_ok() {
         event_log::info(Some(&conn.id), "link.hostInfo", "Sent this PC's name to the device.");
@@ -990,6 +1002,10 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
         _ => None,
     };
     let mode = conn.usb_mode();
+    // A mode the owner chose that cannot work now is final ("mode unavailable").
+    if let (Some(serial), false) = (usb_serial.as_ref(), mode == UsbMode::Auto) {
+        usb_transport::check_explicit(mode, serial.as_deref()).map_err(DialError::no_usb_route)?;
+    }
     let Some(usb_serial) = usb_serial.filter(|_| mode == UsbMode::Auto) else {
         return dial_via(conn, epoch, mode);
     };
@@ -1087,7 +1103,7 @@ fn dial_via(conn: &Arc<Conn>, epoch: u64, usb_mode: UsbMode) -> Result<(), DialE
     if let Some(previous) = previous {
         // Dialed again while a link was up: stop the old reader so it cannot keep injecting.
         let _ = previous.stream.shutdown(Shutdown::Both);
-        conn.release_inputs();
+        conn.release_inputs_because("the device was connected again");
     }
     conn.queue_depth.store(0, Ordering::Relaxed);
     conn.link_bytes.store(0, Ordering::SeqCst);
@@ -1241,7 +1257,7 @@ fn begin_connect_with(
     conn.connected.store(false, Ordering::SeqCst);
     if let Some(previous) = previous {
         let _ = previous.stream.shutdown(Shutdown::Both);
-        conn.release_inputs();
+        conn.release_inputs_because("the device is being connected again");
     }
     if let Ok(mut target) = conn.target_display.lock() {
         *target = options.target_display;
@@ -1457,7 +1473,7 @@ pub fn disconnect_device(id: &str) -> Result<(), String> {
         // The reader thread owns a clone; shut the socket down so it stops delivering input.
         let _ = link.stream.shutdown(Shutdown::Both);
     }
-    conn.release_inputs();
+    conn.release_inputs_because("the device was disconnected");
     if is_active(&conn) {
         crate::stream_loop::stop_streaming();
         session_state::reset_stats();
@@ -1664,7 +1680,7 @@ fn on_link_closed(conn: &Arc<Conn>, link_id: u64) {
         (settling, reconnect)
     };
     // Release anything the device still held so no key, finger or pen stays stuck on the host.
-    conn.release_inputs();
+    conn.release_inputs_because("the link to the device closed");
     if !settling {
         let (reason, code) = {
             let state = conn.lock();
@@ -1838,6 +1854,22 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
             if is_active(conn) {
                 crate::stream_loop::handle_client_command(command.command_id);
             }
+        }
+        ClientPacket::Keyboard(key) if key.keep_alive => {
+            // "Still held": nothing is injected; the key watchdog learns the key is meant down.
+            conn.last_input_ms.store(now_ms(), Ordering::Relaxed);
+            crate::input_inject::refresh_key(conn.source, key.key_index);
+        }
+        ClientPacket::TextInput(text) => {
+            note_input(conn, &conn.key_events, &conn.keyboard_counts);
+            let outcome = if !conn.input_settings().allows_keyboard() {
+                Ok(Injection::Ignored(IgnoreReason::NotAllowed))
+            } else if !crate::input_inject::injection_enabled() {
+                Ok(Injection::Ignored(IgnoreReason::DryRun))
+            } else {
+                crate::input_inject::inject_text(&text.text).map(|_| Injection::Applied)
+            };
+            note_outcome(conn, "keyboard", &conn.keyboard_counts, outcome);
         }
         ClientPacket::Keyboard(key) => {
             note_input(conn, &conn.key_events, &conn.keyboard_counts);
@@ -2245,6 +2277,7 @@ fn snapshot_of(conn: &Conn) -> ConnectionSnapshot {
                 mouse: conn.mouse_counts.snapshot(),
                 last_error: conn.input_error.lock().ok().and_then(|error| error.clone()),
             },
+            keys_held: crate::input_inject::held_key_names_of(conn.source),
         },
     }
 }

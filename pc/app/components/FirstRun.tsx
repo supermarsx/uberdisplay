@@ -105,7 +105,7 @@ export default function FirstRun() {
       setUsb(await invoke<UsbSettings>("set_usb_settings", { settings: next }));
     } catch (err) {
       setUsb(before);
-      toast(describeError(err, "Unable to save the USB settings."), "error");
+      toast(describeError(err, "Unable to save the USB settings."), "error", { error: err, what: "Unable to save the USB settings." });
     } finally {
       setBusy(false);
     }
@@ -122,7 +122,7 @@ export default function FirstRun() {
       setInput(await invoke<InputSettings>("set_input_settings", { settings: changes }));
     } catch (err) {
       setInput(before);
-      toast(describeError(err, "Unable to save the input settings."), "error");
+      toast(describeError(err, "Unable to save the input settings."), "error", { error: err, what: "Unable to save the input settings." });
     } finally {
       setBusy(false);
     }

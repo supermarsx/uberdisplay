@@ -100,7 +100,7 @@ export function OpenAppButton({ usb }: { usb: UsbPresence }) {
           await invoke("open_device_app", { serial: usb.serial });
           toast("Asked the device to open UberDisplay.", "success");
         } catch (err) {
-          toast(describeError(err, "Unable to open the app on the device."), "error");
+          toast(describeError(err, "Unable to open the app on the device."), "error", { error: err, what: "Unable to open the app on the device." });
         } finally {
           setBusy(false);
         }
@@ -165,21 +165,27 @@ export function overrideCount(device: DeviceView): number {
 /** The link to a device's own settings page, optionally at one section. */
 export const deviceHref = (id: string, section?: string) => `/device?id=${encodeURIComponent(id)}${section ? `#${section}` : ""}`;
 
+/** A failed device action, kept so the view can show it in place until it is retried or closed. */
+export type DeviceFailure = { what: string; error: unknown; retry: () => void };
+
 /**
- * The actions on one device that both views offer. Each runs once at a time; a failure is
- * shown as a toast with the reason and the list is read again, so nothing stays half-shown.
+ * The actions on one device that both views offer. Each runs once at a time; a failure is kept
+ * in `failed` (shown in place by the view, with its details) and the list is read again, so
+ * nothing stays half-shown.
  */
 export function useDeviceActions(device: DeviceView) {
   const host = useHost();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<DeviceFailure | null>(null);
 
   /** Runs a device command that resolves to the fresh list. Returns whether it worked. */
-  const run = async (action: string, command: string, args: Record<string, unknown>, done: string | null, failed: string): Promise<boolean> => {
+  const run = async (action: string, command: string, args: Record<string, unknown>, done: string | null, failedText: string): Promise<boolean> => {
     if (busy !== null) {
       return false;
     }
     setBusy(action);
+    setFailed(null);
     try {
       const list = await invoke<DeviceView[]>(command, { deviceId: device.id, ...args });
       host.setDevices(list ?? []);
@@ -188,7 +194,7 @@ export function useDeviceActions(device: DeviceView) {
       }
       return true;
     } catch (err) {
-      toast(describeError(err, failed), "error");
+      setFailed({ what: failedText.replace(/^Unable to /, "").replace(/\.$/, ""), error: err, retry: () => void run(action, command, args, done, failedText) });
       host.refreshDevices();
       return false;
     } finally {
@@ -202,12 +208,13 @@ export function useDeviceActions(device: DeviceView) {
       return;
     }
     setBusy("stream");
+    setFailed(null);
     try {
       const started = await invoke<{ codecName: string; width: number; height: number }>("stream_to_device", { deviceId: device.id });
       host.refreshDevices();
       toast(`Streaming to ${device.name} at ${started.width} × ${started.height}, ${started.codecName}.`, "success");
     } catch (err) {
-      toast(describeError(err, `Unable to start the stream to ${device.name}.`), "error");
+      setFailed({ what: `start the stream to ${device.name}`, error: err, retry: () => void streamHere() });
       host.refreshDevices();
     } finally {
       setBusy(null);
@@ -223,7 +230,7 @@ export function useDeviceActions(device: DeviceView) {
       await host.stopSession();
       toast("Stream stopped. The device stays connected.", "success");
     } catch (err) {
-      toast(describeError(err, "Unable to stop the stream."), "error");
+      setFailed({ what: "stop the stream", error: err, retry: () => void stopStream() });
     } finally {
       setBusy(null);
     }
@@ -231,6 +238,8 @@ export function useDeviceActions(device: DeviceView) {
 
   return {
     busy,
+    failed,
+    clearFailed: () => setFailed(null),
     run,
     streamHere,
     stopStream,

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { FailureDetails } from "./Failure";
 
 export type ToastTone = "info" | "success" | "warning" | "error";
 
@@ -11,9 +12,12 @@ export type ToastState =
     }
   | null;
 
-type ToastItem = { id: number; message: string; tone: ToastTone };
+/** For a failure: the error itself (its Details are one click away) and what was attempted. */
+export type ToastFailure = { error?: unknown; what?: string };
 
-type PushToast = (message: string, type?: ToastTone) => void;
+type ToastItem = { id: number; message: string; tone: ToastTone; failure?: ToastFailure };
+
+type PushToast = (message: string, type?: ToastTone, failure?: ToastFailure) => void;
 
 const ToastContext = createContext<PushToast | null>(null);
 
@@ -24,7 +28,10 @@ const TONE_LABEL: Record<ToastTone, string> = {
   error: "Error",
 };
 
-/** Holds the toast stack for the whole window. Errors stay longer and are announced at once. */
+/**
+ * Holds the toast stack for the whole window. An error is announced at once and stays until it
+ * is closed: it is never hidden by a timer or pushed out by newer notices.
+ */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
@@ -40,14 +47,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const push = useCallback<PushToast>(
-    (message, type = "info") => {
+    (message, type = "info", failure) => {
       const id = nextId.current++;
-      // Keep the stack short: the newest three.
-      setItems((prev) => [...prev.slice(-2), { id, message, tone: type }]);
-      timers.current.set(
-        id,
-        setTimeout(() => dismiss(id), type === "error" ? 6500 : type === "warning" ? 5200 : 3800)
-      );
+      // Keep the stack short: every error, and the newest three of the rest.
+      setItems((prev) => {
+        const next = [...prev, { id, message, tone: type, failure }];
+        const passing = next.filter((item) => item.tone !== "error");
+        const drop = new Set(passing.slice(0, Math.max(0, passing.length - 3)).map((item) => item.id));
+        return next.filter((item) => !drop.has(item.id));
+      });
+      if (type !== "error") {
+        timers.current.set(id, setTimeout(() => dismiss(id), type === "warning" ? 5200 : 3800));
+      }
     },
     [dismiss]
   );
@@ -74,6 +85,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div className="toast-text">
               <span className="toast-title">{TONE_LABEL[item.tone]}</span>
               <span className="toast-body">{item.message}</span>
+              {item.failure?.error !== undefined && <FailureDetails what={item.failure.what} error={item.failure.error} />}
             </div>
             <button
               className="toast-close"

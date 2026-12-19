@@ -130,8 +130,9 @@ class HostSession(
                 TransportStatus.tcpActive = false
                 TransportStatus.linkTransport = ""
                 hostCapFlags = null
-                com.supermarsx.uberdisplay.input.HostKeyboardLayout.klid = null
-                com.supermarsx.uberdisplay.input.HostKeyboardLayout.os = 0
+                com.supermarsx.uberdisplay.input.HostKeyboardLayout.forget()
+                // The host let go of every key it held for this device when the link went.
+                com.supermarsx.uberdisplay.input.RemoteKeys.linkLost()
                 HostLink.disconnected()
                 ClientDisplay.onRefreshChanged = null
                 // Frees the codec; the next host starts a new stream with its own Configure.
@@ -218,8 +219,10 @@ class HostSession(
         override fun onHostInfo(info: Packet.HostInfo, peer: String) {
             Diagnostics.logInfo("host_info version=${info.version} named=${info.name.isNotEmpty()}")
             TransportStatus.lastHostId = info.hostId
-            com.supermarsx.uberdisplay.input.HostKeyboardLayout.klid = info.keyboardLayout.ifEmpty { null }
-            com.supermarsx.uberdisplay.input.HostKeyboardLayout.os = info.os
+            // "Match the PC" follows the layout; a change switches the open keyboard at once.
+            com.supermarsx.uberdisplay.input.HostKeyboardLayout.report(
+                info.keyboardLayout.ifEmpty { null }, info.os, info.language, info.installedLayouts
+            )
             val prefs = com.supermarsx.uberdisplay.sync.DeviceSync.prefsOrNull() ?: return
             HostRegistry.identify(
                 prefs, info.hostId, info.name, peer, TransportStatus.lastHostRoute, System.currentTimeMillis()

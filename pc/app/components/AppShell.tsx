@@ -10,6 +10,7 @@ import TitleBar from "./TitleBar";
 import { ToastProvider } from "./Toast";
 import ErrorBoundary from "./ErrorBoundary";
 import { GlobalErrorHandlers, StoreNotices } from "./Failure";
+import { Notice } from "./Notice";
 import { Status, type Tone } from "./ui";
 import FirstRun, { Splash } from "./FirstRun";
 import PairDialog from "./PairDialog";
@@ -128,26 +129,33 @@ function Frame({ children }: { children: React.ReactNode }) {
           <div className="view-scroll" ref={scroller}>
             <main className="page" id="main" tabIndex={-1} aria-labelledby="page-title">
               {backend === "offline" && (
-                <div className="banner error" role="alert">
-                  <p>
-                    <strong>The host backend is not reachable.</strong>{" "}
-                    {stale.has("status") && stale.size > 0
-                      ? "The values shown are the last ones that were read and may be out of date. Actions will fail until the host answers."
-                      : "This window shows the interface only: values are empty and actions will fail until the host answers."}
-                    {backendError ? ` Reason: ${backendError}` : ""}
-                  </p>
-                  <button className="button small" type="button" onClick={() => refreshStatus()}>
-                    Try again
-                  </button>
-                </div>
+                <Notice
+                  id="shell.backendOffline"
+                  stateKey="offline"
+                  tone="error"
+                  title="The host backend is not reachable."
+                  actions={
+                    <button className="button small" type="button" onClick={() => refreshStatus()}>
+                      Try again
+                    </button>
+                  }
+                >
+                  {stale.has("status") && stale.size > 0
+                    ? "The values shown are the last ones that were read and may be out of date. Actions will fail until the host answers."
+                    : "This window shows the interface only: values are empty and actions will fail until the host answers."}
+                  {backendError ? ` Reason: ${backendError}` : ""}
+                </Notice>
               )}
               {backend === "online" && stale.size > 0 && (
-                <div className="banner warning" role="status">
-                  <p>
-                    <strong>Some values could not be refreshed.</strong> The last ones that were read are shown and may be out of
-                    date ({Array.from(stale).join(", ")}). They are read again every few seconds.
-                  </p>
-                </div>
+                <Notice
+                  id="shell.stale"
+                  stateKey={Array.from(stale).sort().join(",")}
+                  tone="warning"
+                  title="Some values could not be refreshed."
+                >
+                  The last ones that were read are shown and may be out of date ({Array.from(stale).join(", ")}). They are read
+                  again every few seconds.
+                </Notice>
               )}
               <StoreNotices />
               {/* Keyed by view, so each one fades and settles in (globals.css: view-in). */}

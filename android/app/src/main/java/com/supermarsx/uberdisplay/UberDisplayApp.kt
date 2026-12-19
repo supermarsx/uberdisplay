@@ -9,15 +9,17 @@ class UberDisplayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         applyTheme(this)
-        // The USB mode used to default to the debugging bridge. An install that was set up
-        // before "Automatic" existed keeps that; new installs and resets get Automatic.
+        // The USB mode used to default to the debugging bridge, and that default was stored
+        // whether or not it was chosen. A value stored before the version marker becomes
+        // Automatic when it is `adb`; anything stored after the marker is a choice and stays.
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).let { stored ->
-            val key = com.supermarsx.uberdisplay.transport.ConnectionSettings.KEY_USB_KIND
-            if (!stored.contains(key) && !stored.getBoolean(KEY_USB_AUTO_SEEN, false)) {
-                val edit = stored.edit().putBoolean(KEY_USB_AUTO_SEEN, true)
-                if (stored.getBoolean("onboarding_done", false)) {
-                    edit.putString(key, com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ADB)
-                }
+            val settings = com.supermarsx.uberdisplay.transport.ConnectionSettings
+            val version = stored.getInt(settings.KEY_USB_KIND_VERSION, 0)
+            if (version < settings.USB_KIND_VERSION) {
+                val kept = settings.migrateUsbKind(stored.getString(settings.KEY_USB_KIND, null), version)
+                val edit = stored.edit().putInt(settings.KEY_USB_KIND_VERSION, settings.USB_KIND_VERSION)
+                    .remove(KEY_USB_AUTO_SEEN)
+                if (kept == null) edit.remove(settings.KEY_USB_KIND) else edit.putString(settings.KEY_USB_KIND, kept)
                 edit.apply()
             }
         }
@@ -36,6 +38,8 @@ class UberDisplayApp : Application() {
         com.supermarsx.uberdisplay.sync.DeviceSync.install(this)
         // Announces this device on the network while it listens, when the user switched that on.
         com.supermarsx.uberdisplay.transport.DiscoveryAdvertiser.install(this)
+        // Tells the PC on the cable who this device is while USB tethering is the path in use.
+        com.supermarsx.uberdisplay.transport.TetherBeaconService.install(this)
         // So a host that connects before any session screen opened still gets a refresh rate.
         com.supermarsx.uberdisplay.ui.SessionUi.trackRefreshRate(this)
     }

@@ -39,8 +39,19 @@ pub const DEVICE_FLAG_PICTURE_RECT: u32 = 1 << 3;
 /// (type 29): buttons the owner defined on the PC. A device sends `HostAction` only to a host
 /// that set this flag.
 pub const CAP_FLAG_HOST_ACTIONS: u32 = 1 << 4;
-pub const HOST_CAP_FLAGS: u32 =
-    CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS | CAP_FLAG_MOUSE_EVENT | CAP_FLAG_HOST_ACTIONS;
+/// Host flag: the host takes `TextInput` (type 30) and types its characters as Unicode.
+pub const CAP_FLAG_TEXT_INPUT: u32 = 1 << 5;
+/// Host flag: the host takes `Keyboard` with `down` = 2, "this key is still held", which it
+/// injects nothing for and which keeps its key watchdog from releasing the key. A device sends
+/// that form only to a host that set this flag; an older host would read it as a press.
+pub const CAP_FLAG_KEY_KEEPALIVE: u32 = 1 << 6;
+pub const HOST_CAP_FLAGS: u32 = CAP_FLAG_DEVICE_INFO
+    | CAP_FLAG_PROFILE_SYNC
+    | CAP_FLAG_DISPLAY_CAPS
+    | CAP_FLAG_MOUSE_EVENT
+    | CAP_FLAG_HOST_ACTIONS
+    | CAP_FLAG_TEXT_INPUT
+    | CAP_FLAG_KEY_KEEPALIVE;
 
 pub const TYPE_HOST_INFO: u8 = 26;
 pub const HOST_INFO_VERSION: u8 = 1;
@@ -59,6 +70,45 @@ fn utf8_prefix(text: &str, max: usize) -> &str {
 /// `HostInfo` (Host -> Client): `u8 version=1; 16 bytes hostId; u8 nameLen + UTF-8 name
 /// (at most 96 bytes); u8 verLen + UTF-8 app version`. With its `data_type` byte.
 pub fn build_host_info_packet(host_id: &[u8; 16], name: &str, app_version: &str) -> Vec<u8> {
+    build_host_info_packet_with(host_id, name, app_version, None)
+}
+
+/// What `HostInfo` says about the PC's keyboard (its optional tail, spec.md §7.5 `HostInfo`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostKeyboard {
+    /// The layout active in the foreground window as a Windows layout id (KLID), eight
+    /// upper-case hex digits such as `00000816`; empty when unknown.
+    pub klid: String,
+    /// What the PC runs: 1 Windows, 2 macOS, 3 Linux, 0 unknown.
+    pub os: u8,
+    /// The input language of that layout as a BCP-47 tag (`pt-PT`); empty when unknown.
+    pub language: String,
+    /// Every layout installed on the PC, as KLIDs, at most `MAX_HOST_LAYOUTS`.
+    pub installed: Vec<String>,
+}
+
+pub const HOST_OS_WINDOWS: u8 = 1;
+pub const HOST_OS_MACOS: u8 = 2;
+pub const HOST_OS_LINUX: u8 = 3;
+/// Most installed layouts `HostInfo` lists.
+pub const MAX_HOST_LAYOUTS: usize = 32;
+/// Longest language tag `HostInfo` carries.
+pub const MAX_LANGUAGE_TAG: usize = 35;
+
+/// A KLID as it goes on the wire: exactly eight hex digits, else nothing.
+fn wire_klid(klid: &str) -> Option<&str> {
+    (klid.len() == 8 && klid.bytes().all(|b| b.is_ascii_hexdigit())).then_some(klid)
+}
+
+/// `HostInfo` with the keyboard tail when `keyboard` is given: after the app version
+/// `u8 layoutLen` + KLID (ASCII, 0 or 8 bytes), `u8 os`, `u8 tagLen` + BCP-47 tag (ASCII, at
+/// most 35 bytes), `u8 count` + `count` KLIDs of 8 ASCII bytes each (at most 32).
+pub fn build_host_info_packet_with(
+    host_id: &[u8; 16],
+    name: &str,
+    app_version: &str,
+    keyboard: Option<&HostKeyboard>,
+) -> Vec<u8> {
     let name = utf8_prefix(name, MAX_HOST_NAME_BYTES);
     let version = utf8_prefix(app_version, 255);
     let mut out = vec![TYPE_HOST_INFO, HOST_INFO_VERSION];
@@ -67,7 +117,53 @@ pub fn build_host_info_packet(host_id: &[u8; 16], name: &str, app_version: &str)
     out.extend_from_slice(name.as_bytes());
     out.push(version.len() as u8);
     out.extend_from_slice(version.as_bytes());
+    if let Some(keyboard) = keyboard {
+        let klid = wire_klid(&keyboard.klid).unwrap_or("");
+        out.push(klid.len() as u8);
+        out.extend_from_slice(klid.as_bytes());
+        out.push(keyboard.os);
+        let tag: String = keyboard
+            .language
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .take(MAX_LANGUAGE_TAG)
+            .collect();
+        out.push(tag.len() as u8);
+        out.extend_from_slice(tag.as_bytes());
+        let installed: Vec<&str> =
+            keyboard.installed.iter().filter_map(|klid| wire_klid(klid)).take(MAX_HOST_LAYOUTS).collect();
+        out.push(installed.len() as u8);
+        for klid in installed {
+            out.extend_from_slice(klid.as_bytes());
+        }
+    }
     out
+}
+
+/// Reads the keyboard tail of a `HostInfo` payload (after the `data_type` byte), as a device
+/// does. `None` when the packet has no tail; a tail cut short keeps what came before the cut.
+pub fn parse_host_keyboard(payload: &[u8]) -> Option<HostKeyboard> {
+    let name_len = *payload.get(17)? as usize;
+    let version_len = *payload.get(18 + name_len)? as usize;
+    let mut at = 19 + name_len + version_len;
+    let layout_len = *payload.get(at)? as usize;
+    let mut keyboard = HostKeyboard::default();
+    keyboard.klid = String::from_utf8_lossy(payload.get(at + 1..at + 1 + layout_len)?).into_owned();
+    at += 1 + layout_len;
+    let Some(os) = payload.get(at) else { return Some(keyboard) };
+    keyboard.os = *os;
+    at += 1;
+    let Some(&tag_len) = payload.get(at) else { return Some(keyboard) };
+    let Some(tag) = payload.get(at + 1..at + 1 + tag_len as usize) else { return Some(keyboard) };
+    keyboard.language = String::from_utf8_lossy(tag).into_owned();
+    at += 1 + tag_len as usize;
+    let Some(&count) = payload.get(at) else { return Some(keyboard) };
+    for index in 0..count as usize {
+        let start = at + 1 + index * 8;
+        let Some(klid) = payload.get(start..start + 8) else { break };
+        keyboard.installed.push(String::from_utf8_lossy(klid).into_owned());
+    }
+    Some(keyboard)
 }
 
 /// Reads a `HostInfo` payload (after the `data_type` byte) the way a device does: host id,
@@ -710,6 +806,48 @@ mod tests {
         assert_eq!(build_host_info_packet(&id, &odd, "1")[18], 95);
         assert_eq!(parse_host_info(&[1, 2, 3]), None);
         assert_ne!(HOST_CAP_FLAGS & CAP_FLAG_DISPLAY_CAPS, 0);
+    }
+
+    #[test]
+    fn host_info_carries_the_pcs_keyboard_in_its_tail() {
+        assert_eq!(CAP_FLAG_TEXT_INPUT, 0x20);
+        assert_eq!(CAP_FLAG_KEY_KEEPALIVE, 0x40);
+        assert_eq!(HOST_CAP_FLAGS, 0x7F);
+        let id = [0x11; 16];
+        let keyboard = HostKeyboard {
+            klid: "00000816".into(),
+            os: HOST_OS_WINDOWS,
+            language: "pt-PT".into(),
+            installed: vec!["00000816".into(), "00000409".into(), "bad".into()],
+        };
+        let packet = build_host_info_packet_with(&id, "PC", "1", Some(&keyboard));
+        let mut expected = vec![26, 1];
+        expected.extend_from_slice(&id);
+        expected.extend_from_slice(&[2, b'P', b'C', 1, b'1']);
+        expected.push(8);
+        expected.extend_from_slice(b"00000816");
+        expected.push(1);
+        expected.push(5);
+        expected.extend_from_slice(b"pt-PT");
+        expected.push(2);
+        expected.extend_from_slice(b"0000081600000409");
+        assert_eq!(packet, expected);
+        // An older reader still finds the id, name and version.
+        assert_eq!(parse_host_info(&packet[1..]), Some((id, "PC".to_string(), "1".to_string())));
+        let back = parse_host_keyboard(&packet[1..]).unwrap();
+        assert_eq!(back, HostKeyboard { installed: vec!["00000816".into(), "00000409".into()], ..keyboard });
+        // Without the tail the packet is as before, and there is nothing to read.
+        let plain = build_host_info_packet(&id, "PC", "1");
+        assert_eq!(plain.len(), 2 + 16 + 3 + 2);
+        assert_eq!(parse_host_keyboard(&plain[1..]), None);
+        // No layout to report: layoutLen 0, the os byte still follows.
+        let none = HostKeyboard { os: HOST_OS_LINUX, ..HostKeyboard::default() };
+        let packet = build_host_info_packet_with(&id, "PC", "1", Some(&none));
+        assert_eq!(&packet[packet.len() - 4..], &[0, HOST_OS_LINUX, 0, 0]);
+        // A tail cut after the os byte keeps the layout and the os.
+        let packet = build_host_info_packet_with(&id, "PC", "1", Some(&keyboard));
+        let cut = parse_host_keyboard(&packet[1..2 + 16 + 3 + 2 + 9 + 1]).unwrap();
+        assert_eq!((cut.klid.as_str(), cut.os, cut.language.as_str()), ("00000816", 1, ""));
     }
 
     #[test]

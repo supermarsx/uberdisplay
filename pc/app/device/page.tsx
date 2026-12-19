@@ -46,6 +46,7 @@ import {
 import { DisabledReason, InlineError, StaleMark } from "../components/Failure";
 import ScreenPicker, { TEST_PATTERN_ID } from "../components/ScreenPicker";
 import { SettingNote, SettingRow, SettingRows, SettingsFilter } from "../components/SettingRow";
+import { InputModeSelect } from "../components/InputModeSelect";
 import { useToast } from "../components/Toast";
 import { Check, EmptyState, Hourglass, Loading, Select } from "../components/ui";
 import { useHost } from "../lib/host";
@@ -53,6 +54,7 @@ import { invoke } from "../lib/tauri";
 import {
   fallbackInputSettings,
   fallbackUsbModes,
+  linkSpeedText,
   usbModeText,
   type ConnectParams,
   type DeviceView,
@@ -81,8 +83,10 @@ function sectionCounts(device: DeviceView): Record<SectionId, number> {
     device: 0,
     connection: (device.usbModeSetting ? 1 : 0) + (device.preferredRoute && device.preferredRoute !== "auto" ? 1 : 0),
     display: device.displayMode ? 1 : 0,
-    stream: Object.values((device.streamOverrides ?? {}) as StreamOverrides).filter(isSet).length + (device.targetDisplayId ? 1 : 0),
-    input: countInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.input),
+    stream:
+      Object.entries((device.streamOverrides ?? {}) as StreamOverrides).filter(([key, value]) => key !== "inputMode" && isSet(value)).length +
+      (device.targetDisplayId ? 1 : 0),
+    input: countInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.input) + (isSet(device.streamOverrides?.inputMode) ? 1 : 0),
     gestures: 0,
     pen: countInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.pen),
     sync: device.syncMode === "separate" ? 1 : 0,
@@ -228,14 +232,27 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
     if (device.targetDisplayId || device.displayMode) steps.push(["display", "set_device_display", { displayId: null, mode: null }, "the display"]);
     if (counts.connection > 0) steps.push(["route", "set_device_usb_options", { usbMode: "default", preferredRoute: "auto" }, "the connection settings"]);
     if (counts.sync > 0) steps.push(["sync", "set_device_sync_mode", { mode: "shared" }, "the sync mode"]);
+    const done: string[] = [];
     for (const [action, command, args, what] of steps) {
-      const ok = await run(action, command, args, null, `Unable to reset ${what}. The settings after it were left as they are.`);
+      const already = done.length > 0 ? `; ${done.join(", ")} ${done.length === 1 ? "was" : "were"} reset before it` : "";
+      const ok = await run(action, command, args, null, `Unable to reset ${what}${already}, and the settings after it were left as they are.`);
       if (!ok) {
         return;
       }
+      done.push(what);
     }
     toast(`${device.name} follows the defaults for every setting.`, "success");
   };
+
+  // ---- Pairing ----
+  const [pairedIds, setPairedIds] = useState<string[]>([]);
+  const [confirmUnpair, setConfirmUnpair] = useState(false);
+  useEffect(() => {
+    invoke<string[]>("paired_device_ids")
+      .then((ids) => setPairedIds(ids ?? []))
+      .catch(() => setPairedIds([]));
+  }, [device.deviceUid]);
+  const paired = Boolean(device.deviceUid) && pairedIds.some((id) => id.toLowerCase() === (device.deviceUid ?? "").toLowerCase());
 
   // ---- Forget ----
   const [confirmForget, setConfirmForget] = useState(false);
@@ -435,6 +452,17 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
         </div>
       </header>
 
+      {actions.failed && (
+        <InlineError
+          what={`Could not ${actions.failed.what}.`}
+          error={actions.failed.error}
+          onRetry={actions.failed.retry}
+          retryLabel="Try again"
+          retrying={busy !== null}
+          onDismiss={actions.clearFailed}
+        />
+      )}
+
       <div className="settings-toolbar" role="search">
         <input
           className="input"
@@ -498,8 +526,46 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
               </SettingNote>
               <SettingRows>
                 <SettingRow
+                  label="Pairing"
+                  help={
+                    paired
+                      ? "Paired with this PC: it connects with its own key. Removing the pairing deletes that key; the device and its settings stay, and it must be paired again (QR code or approval on the device)."
+                      : device.deviceUid
+                        ? "Not paired with a key. Pair it from the Devices view with Pair a device."
+                        : "Whether it is paired is known once it has connected with an up-to-date app."
+                  }
+                  keywords="pair key qr unpair trust"
+                >
+                  {confirmUnpair ? (
+                    <>
+                      <button
+                        className="button small danger"
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={async () => {
+                          if (await run("unpair", "remove_device_pairing", {}, `The pairing of ${device.name} was removed.`, "Unable to remove the pairing.")) {
+                            setConfirmUnpair(false);
+                            setPairedIds((ids) => ids.filter((id) => id.toLowerCase() !== (device.deviceUid ?? "").toLowerCase()));
+                          }
+                        }}
+                      >
+                        {busy === "unpair" ? "Removing" : "Remove the pairing"}
+                      </button>
+                      <button className="button small quiet" type="button" onClick={() => setConfirmUnpair(false)}>
+                        Keep it
+                      </button>
+                    </>
+                  ) : (
+                    <DisabledReason reason={paired ? null : "There is no pairing to remove."}>
+                      <button className="button small quiet danger" type="button" disabled={busy !== null || !paired} onClick={() => setConfirmUnpair(true)}>
+                        Remove pairing
+                      </button>
+                    </DisabledReason>
+                  )}
+                </SettingRow>
+                <SettingRow
                   label="Forget this device"
-                  help="Disconnects it and removes it and its settings from this PC."
+                  help="Disconnects it and removes it, its settings and its pairing from this PC."
                   keywords="remove delete"
                 >
                   {confirmForget ? (
@@ -531,6 +597,24 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
               }
             >
               <SettingRows>
+                {connected && device.usbRoute && (
+                  <SettingRow
+                    label="Route in use"
+                    help={
+                      device.usbRoute.mode === "tether"
+                        ? `Over the USB tethering network${device.usbRoute.interface ? ` (${device.usbRoute.interface})` : ""}, straight to the device's address.`
+                        : device.usbRoute.mode === "accessory"
+                          ? "Over the cable as a USB accessory, without USB debugging."
+                          : "Over the cable through adb (USB debugging)."
+                    }
+                    keywords="usb tethering accessory adb route speed"
+                  >
+                    <span>
+                      {device.usbRoute.label}, {device.usbRoute.address}
+                      {device.usbRoute.linkSpeedBps ? `, link ${linkSpeedText(device.usbRoute.linkSpeedBps)}` : ""}
+                    </span>
+                  </SettingRow>
+                )}
                 <SettingRow
                   label="Preferred route"
                   help={
@@ -709,7 +793,8 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
                 if (device.targetDisplayId && !(await run("display", "set_device_display", { displayId: null, mode: device.displayMode ?? null }, null, "Unable to reset the screen for this device."))) {
                   return;
                 }
-                saveStream({}, "The stream settings follow the defaults.");
+                // The input mode is reset with Remote input, not here.
+                saveStream({ inputMode: device.streamOverrides?.inputMode ?? null }, "The stream settings follow the defaults.");
               }}
             >
               <SettingRows>
@@ -760,8 +845,36 @@ function DeviceSettingsView({ device }: { device: DeviceView }) {
               subtitle="Keyboard, touch and mouse from this device"
               count={counts.input}
               busy={busy !== null}
-              onResetAll={() => saveInput(withoutInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.input))}
+              onResetAll={async () => {
+                if (
+                  isSet(device.streamOverrides?.inputMode) &&
+                  !(await run("stream-settings", "set_device_stream_overrides", { overrides: { ...(device.streamOverrides ?? {}), inputMode: null } }, null, "Unable to reset the input mode; the other input settings were left as they are."))
+                ) {
+                  return;
+                }
+                if (countInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.input) > 0) {
+                  await run("permissions", "set_device_input_overrides", { overrides: withoutInputOverrides(device.inputOverrides, INPUT_SECTION_KEYS.input) }, "The remote input settings follow the defaults.", "Unable to reset the remote input settings; the input mode was reset.");
+                }
+              }}
             >
+              <SettingRows>
+                <SettingRow
+                  label="Input mode"
+                  help="The kinds of input this device is used for."
+                  overridden={isSet(device.streamOverrides?.inputMode)}
+                  defaultText={status.settings.inputMode}
+                  onReset={() => saveStream({ ...(device.streamOverrides ?? {}), inputMode: null }, "The input mode follows the host setting.")}
+                  busy={streamBusy}
+                  keywords="touch pen keyboard mouse touchpad macros kinds"
+                >
+                  <InputModeSelect
+                    aria-label="Input mode"
+                    value={device.streamOverrides?.inputMode ?? status.settings.inputMode}
+                    disabled={streamBusy}
+                    onChange={(inputMode) => saveStream({ ...(device.streamOverrides ?? {}), inputMode }, "Input mode saved.")}
+                  />
+                </SettingRow>
+              </SettingRows>
               <InputSettingsEditor
                 part="input"
                 values={inputSettings}

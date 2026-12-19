@@ -61,6 +61,16 @@ pub struct HostSettings {
     pub allow_upscale: bool,
 }
 
+/// The codec setting that lets the host choose: the best codec both this PC and the device
+/// support (`codec::select_codec` with no preference).
+pub const AUTOMATIC_CODEC: &str = "Automatic";
+
+/// Whether a codec setting is "Automatic" (also an empty one).
+pub fn is_automatic_codec(name: &str) -> bool {
+    let name = name.trim();
+    name.is_empty() || name.eq_ignore_ascii_case(AUTOMATIC_CODEC) || name.eq_ignore_ascii_case("auto")
+}
+
 fn default_scaling_mode() -> String {
     "fit".to_string()
 }
@@ -68,7 +78,7 @@ fn default_scaling_mode() -> String {
 impl Default for HostSettings {
     fn default() -> Self {
         Self {
-            codec: "H.264 High".to_string(),
+            codec: AUTOMATIC_CODEC.to_string(),
             quality: 80,
             refresh_cap_hz: 120,
             keyframe_interval: 60,

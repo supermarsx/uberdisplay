@@ -9,7 +9,8 @@ import ConnectionFields, { useUsbDevices } from "../components/ConnectionFields"
 import { useToast } from "../components/Toast";
 import { Hourglass, Card, Metric, Metrics, PageHeader, Select, Status, type Tone } from "../components/ui";
 import { titleCase, useHost, useSessionSnapshot } from "../lib/host";
-import { describeError, invoke } from "../lib/tauri";
+import { invoke } from "../lib/tauri";
+import { InlineError } from "../components/Failure";
 import { defaultConnectParams, type CodecSelection, type ConnectParams, type DeviceView } from "../lib/types";
 
 const LIFECYCLE_TONE: Record<string, Tone> = {
@@ -30,66 +31,81 @@ export default function SessionPage() {
   const [codecSelection, setCodecSelection] = useState<CodecSelection | null>(null);
   const [connecting, setConnecting] = useState(false);
 
-  const handleStartSession = async () => {
+  // A failed action stays in place, under what was pressed, until it is retried or closed.
+  type Failed = { what: string; error: unknown; retry: () => void };
+  const [sessionFailed, setSessionFailed] = useState<Failed | null>(null);
+  const [manualFailed, setManualFailed] = useState<Failed | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const act = async (
+    name: string,
+    what: string,
+    setFailed: (failed: Failed | null) => void,
+    work: () => Promise<void>,
+    done: string | null
+  ): Promise<boolean> => {
+    if (busy !== null) {
+      return false;
+    }
+    setBusy(name);
+    setFailed(null);
     try {
-      await host.startSession();
-      toast("Session start requested.", "success");
-    } catch (err) {
-      toast(describeError(err, "Unable to start session."), "error");
-      console.error(err);
+      await work();
+      if (done) {
+        toast(done, "success");
+      }
+      return true;
+    } catch (error) {
+      setFailed({ what, error, retry: () => void act(name, what, setFailed, work, done) });
+      return false;
+    } finally {
+      setBusy(null);
     }
   };
 
-  const handleStopSession = async () => {
-    try {
-      await host.stopSession();
-      toast("Session stopped.", "success");
-    } catch (err) {
-      toast(describeError(err, "Unable to stop session."), "error");
-      console.error(err);
-    }
-  };
+  const handleStartSession = () =>
+    void act("start", "Starting the session", setSessionFailed, () => host.startSession(), "Session start requested.");
+
+  const handleStopSession = () => void act("stop", "Stopping the session", setSessionFailed, () => host.stopSession(), "Session stopped.");
 
   const handleTcpConnect = async (event: React.FormEvent) => {
     event.preventDefault();
     const overUsb = tcpForm.transport === "usb";
     setConnecting(true);
     try {
-      const selection = await host.connect(tcpForm);
-      setCodecSelection(selection);
-      toast(`${overUsb ? "USB" : "TCP"} connected. Selected codec: ${selection.codecName}.`, "success");
-    } catch (err) {
-      toast(describeError(err, overUsb ? "Unable to connect via USB." : "Unable to connect via TCP."), "error");
-      console.error(err);
+      await act(
+        "connect",
+        overUsb ? "Connecting over USB" : "Connecting over Wi-Fi",
+        setManualFailed,
+        async () => {
+          const selection = await host.connect(tcpForm);
+          setCodecSelection(selection);
+          toast(`${overUsb ? "USB" : "TCP"} connected. Selected codec: ${selection.codecName}.`, "success");
+        },
+        null
+      );
     } finally {
       setConnecting(false);
     }
   };
 
-  const handleTcpDisconnect = async () => {
-    try {
-      await host.disconnect();
-      toast("Session disconnected.", "success");
-    } catch (err) {
-      toast("Unable to disconnect the session.", "error");
-      console.error(err);
-    }
-  };
+  const handleTcpDisconnect = () => void act("disconnect", "Disconnecting the session", setSessionFailed, () => host.disconnect(), "Session disconnected.");
 
   const streaming = lifecycle === "streaming";
   const liveDevice = activeDevice?.state === "connected" ? activeDevice : undefined;
   const video = liveDevice?.video ?? null;
 
-  const handleActiveChange = async (deviceId: string) => {
-    try {
-      host.setDevices((await invoke<DeviceView[]>("set_active_device", { deviceId: deviceId || null })) ?? []);
-      await host.refreshStatus();
-      toast(deviceId ? "Stream target changed." : "Stream target cleared.", "success");
-    } catch (err) {
-      toast(describeError(err, "Unable to change the stream target."), "error");
-      console.error(err);
-    }
-  };
+  const handleActiveChange = (deviceId: string) =>
+    void act(
+      "active",
+      deviceId ? "Changing the stream target" : "Clearing the stream target",
+      setSessionFailed,
+      async () => {
+        host.setDevices((await invoke<DeviceView[]>("set_active_device", { deviceId: deviceId || null })) ?? []);
+        await host.refreshStatus();
+      },
+      deviceId ? "Stream target changed." : "Stream target cleared."
+    );
   const injectedInputs = inputStatus?.effective.enableInput
     ? [
         inputStatus.effective.keyboard ? "Keyboard" : null,
@@ -113,18 +129,29 @@ export default function SessionPage() {
         lede="Connect, then start the session to send this PC's display. Stopping keeps the connection open."
       >
         {streaming ? (
-          <button className="button" type="button" onClick={handleStopSession}>
-            Stop session
+          <button className="button" type="button" disabled={busy !== null} onClick={handleStopSession}>
+            {busy === "stop" && <Hourglass size={16} gold={false} />} {busy === "stop" ? "Stopping" : "Stop session"}
           </button>
         ) : (
-          <button className="button primary" type="button" onClick={handleStartSession}>
-            Start session
+          <button className="button primary" type="button" disabled={busy !== null} onClick={handleStartSession}>
+            {busy === "start" && <Hourglass size={16} gold={false} />} {busy === "start" ? "Starting" : "Start session"}
           </button>
         )}
-        <button className="button" type="button" onClick={handleTcpDisconnect}>
-          Disconnect
+        <button className="button" type="button" disabled={busy !== null} onClick={handleTcpDisconnect}>
+          {busy === "disconnect" ? "Disconnecting" : "Disconnect"}
         </button>
       </PageHeader>
+
+      {sessionFailed && (
+        <InlineError
+          what={`${sessionFailed.what} did not work.`}
+          error={sessionFailed.error}
+          onRetry={sessionFailed.retry}
+          retryLabel="Try again"
+          retrying={busy !== null}
+          onDismiss={() => setSessionFailed(null)}
+        />
+      )}
 
       <div className="grid">
         <Card
@@ -233,7 +260,19 @@ export default function SessionPage() {
                 </div>
               </div>
             </details>
-            {(manualError || usb.usbError) && <p className="note error">{manualError ?? usb.usbError}</p>}
+            {manualFailed ? (
+              <InlineError
+                what={`${manualFailed.what} did not work.`}
+                error={manualFailed.error}
+                onRetry={manualFailed.retry}
+                retryLabel="Try again"
+                retrying={busy !== null}
+                onDismiss={() => setManualFailed(null)}
+              />
+            ) : (
+              manualError && <InlineError what="The last connection attempt did not work." error={manualError} onDismiss={() => host.clearConnectError()} />
+            )}
+            {usb.usbError && <InlineError what="The USB devices could not be listed." error={usb.usbError} onRetry={usb.refreshUsbDevices} />}
             {codecSelection && (
               <p className="note">
                 Negotiated codec: {codecSelection.codecName} (host {codecSelection.hostMask}, client{" "}
@@ -246,7 +285,7 @@ export default function SessionPage() {
                   Refresh USB devices
                 </button>
               )}
-              <button className="button" type="button" onClick={handleTcpDisconnect}>
+              <button className="button" type="button" disabled={busy !== null} onClick={handleTcpDisconnect}>
                 Disconnect
               </button>
               <button

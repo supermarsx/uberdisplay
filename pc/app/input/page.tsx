@@ -59,7 +59,7 @@ export default function InputPage() {
       }
     } catch (err) {
       setDefaults(previous);
-      toast(describeError(err, "The input settings were not saved. The previous values are still in effect."), "error");
+      toast(describeError(err, "The input settings were not saved. The previous values are still in effect."), "error", { error: err, what: "The input settings were not saved. The previous values are still in effect." });
     } finally {
       setBusy(false);
     }
@@ -74,7 +74,7 @@ export default function InputPage() {
       const list = await invoke<DeviceView[]>("set_device_input_overrides", { deviceId: device.id, overrides });
       setDevices(list ?? []);
     } catch (err) {
-      toast(describeError(err, `The input settings of ${device.name} were not saved.`), "error");
+      toast(describeError(err, `The input settings of ${device.name} were not saved.`), "error", { error: err, what: `The input settings of ${device.name} were not saved.` });
     } finally {
       setBusy(false);
     }

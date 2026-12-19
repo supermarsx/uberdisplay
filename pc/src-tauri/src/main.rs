@@ -263,7 +263,7 @@ fn set_device_stream_overrides(
     if overrides.width.is_some() != overrides.height.is_some() {
         return Err("Set both the width and the height of the stream, or neither.".to_string());
     }
-    if let Some(name) = overrides.codec.as_deref().filter(|name| !name.trim().is_empty()) {
+    if let Some(name) = overrides.codec.as_deref().filter(|name| !app_state::is_automatic_codec(name)) {
         let codec_id =
             codec::codec_id_from_name(name).ok_or_else(|| "Unsupported codec".to_string())?;
         if codec::codec_mask(codec_id) & codec::host_codec_mask() == 0 {
@@ -446,6 +446,16 @@ fn forget_device(
         let label = name.unwrap_or_else(|| device_id.clone());
         let _ = host_log::append_log(&app_handle, format!("Removed device {label}"));
     }
+    Ok(devices::list_views())
+}
+
+/// Deletes the pair key of a saved device and keeps the device and its settings. It connects
+/// with a key again only after it is paired again.
+#[tauri::command]
+fn remove_device_pairing(app_handle: tauri::AppHandle, device_id: String) -> Result<Vec<devices::DeviceView>, CommandError> {
+    let had = devices::remove_pairing(&device_id)?;
+    let _ = host_log::append_log(&app_handle, if had { "Removed a device's pairing" } else { "A device had no pairing to remove" });
+    event_log::info(Some(&device_id), "device.pairing.removed", if had { "The pair key was deleted." } else { "There was no pair key to delete." });
     Ok(devices::list_views())
 }
 
@@ -660,11 +670,14 @@ fn update_settings(
     app_handle: tauri::AppHandle,
     settings: app_state::HostSettings,
 ) -> Result<app_state::HostSettings, String> {
-    let codec_id =
-        codec::codec_id_from_name(&settings.codec).ok_or_else(|| "Unsupported codec".to_string())?;
-    let host_mask = codec::host_codec_mask();
-    if codec::codec_mask(codec_id) & host_mask == 0 {
-        return Err("Codec not available on this host".to_string());
+    // "Automatic" leaves the choice to the negotiation: the best codec both sides support.
+    if !app_state::is_automatic_codec(&settings.codec) {
+        let codec_id =
+            codec::codec_id_from_name(&settings.codec).ok_or_else(|| "Unsupported codec".to_string())?;
+        let host_mask = codec::host_codec_mask();
+        if codec::codec_mask(codec_id) & host_mask == 0 {
+            return Err("Codec not available on this host".to_string());
+        }
     }
     settings_registry::save_settings(&app_handle, &settings)?;
     devices::set_host_stream_defaults(settings.clone());
@@ -829,6 +842,9 @@ fn virtual_driver_action(app_handle: tauri::AppHandle, action: String) -> Result
 
 #[tauri::command(async)]
 fn set_virtual_display_count(app_handle: tauri::AppHandle, count: u32) -> Result<(), CommandError> {
+    if count > MAX_VIRTUAL_DISPLAYS {
+        return Err(driver_errors::limit_reached(MAX_VIRTUAL_DISPLAYS));
+    }
     #[cfg(windows)]
     {
         driver_ipc::set_display_count(count).map_err(|err| {
@@ -990,8 +1006,15 @@ fn create_virtual_display(app_handle: tauri::AppHandle, label: String) -> Result
 /// The create step with the driver call passed in, so the failure wording can be tested
 /// without a driver.
 fn create_virtual_display_with(count: u32, set_count: impl Fn(u32) -> Result<(), String>) -> Result<(), CommandError> {
+    // The Display view offers 1 to MAX_VIRTUAL_DISPLAYS; the driver is not asked for more.
+    if count > MAX_VIRTUAL_DISPLAYS {
+        return Err(driver_errors::limit_reached(MAX_VIRTUAL_DISPLAYS));
+    }
     set_count(count).map_err(|text| driver_errors::explain_text(Target::DriverPipe, &text, "so a virtual display cannot be created"))
 }
+
+/// The most virtual displays the app asks the driver for (the Display view's count field).
+const MAX_VIRTUAL_DISPLAYS: u32 = 12;
 
 #[tauri::command(async)]
 fn remove_virtual_display(app_handle: tauri::AppHandle, display_id: String) -> Result<(), CommandError> {
@@ -1790,6 +1813,8 @@ fn usb_list_devices() -> Result<Vec<adb_bridge::AdbDevice>, String> {
 fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     stream_loop::stop_streaming();
     uberdisplay_pc::pointer_map::unbind_stream();
+    // Nothing a device pressed stays held once the session is stopped.
+    uberdisplay_pc::input_inject::release_all_because("the session was stopped");
     let lifecycle = if host_transport::is_connected() {
         app_state::SessionLifecycle::Configured
     } else {
@@ -1838,6 +1863,8 @@ fn main() {
                 format!("UberDisplay host {} started", env!("CARGO_PKG_VERSION")),
             );
             start_device_events(handle.clone());
+            // The PC's keyboard layout goes to the devices in HostInfo, and again on a change.
+            uberdisplay_pc::host_keyboard::start();
             // Tablets on USB are looked for from here on, without the user asking.
             usb_discovery::start(&data_dir);
             // Network discovery starts only when the owner switched it on; pairing only
@@ -1928,6 +1955,7 @@ fn main() {
             add_device,
             rename_device,
             forget_device,
+            remove_device_pairing,
             disconnect_device,
             connect_all_devices,
             set_device_auto_connect,
@@ -1995,8 +2023,15 @@ fn main() {
             macro_commands::macros_pick_file,
             stop_session
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            // However the app ends (the window, the tray, an exit call), no key stays held.
+            if let tauri::RunEvent::Exit = event {
+                uberdisplay_pc::input_inject::release_all_because("the UberDisplay host is closing");
+                uberdisplay_pc::pointer_inject::release_all();
+            }
+        });
 }
 
 #[cfg(test)]
@@ -2015,6 +2050,9 @@ mod driver_command_tests {
         assert!(error.hint.as_deref().unwrap().contains("Driver view"));
         assert!(error.detail.as_deref().unwrap().contains("0x80070002"));
         assert!(create_virtual_display_with(1, |_| Ok(())).is_ok());
+        // One more than the most the app makes is explained, and the driver is not asked.
+        let limit = create_virtual_display_with(MAX_VIRTUAL_DISPLAYS + 1, |_| panic!("the driver must not be asked")).unwrap_err();
+        assert_eq!(limit.code, driver_errors::codes::LIMIT_REACHED);
     }
 
     /// The real driver call on a PC without the driver: the pipe is absent, and the command

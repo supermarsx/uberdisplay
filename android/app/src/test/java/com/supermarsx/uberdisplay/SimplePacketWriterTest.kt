@@ -51,6 +51,15 @@ class SimplePacketWriterTest {
     }
 
     @Test
+    fun writesKeyboardKeepAliveAsDownTwo() {
+        val writer = SimplePacketWriter()
+        assertEquals(1.toByte(), writer.write(Packet.Keyboard(keyCode = 42, down = true))[1])
+        assertEquals(0.toByte(), writer.write(Packet.Keyboard(keyCode = 42, down = false))[1])
+        val alive = writer.write(Packet.Keyboard(keyCode = 42, down = true, keepAlive = true))
+        assertEquals(listOf(15, 2, 42, 0, 0, 0), alive.map { it.toInt() })
+    }
+
+    @Test
     fun writesCommandPacket() {
         val bytes = SimplePacketWriter().write(Packet.Command(commandId = 99))
         assertEquals(5, bytes.size)

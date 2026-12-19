@@ -136,7 +136,7 @@ class SimplePacketWriter : PacketWriter {
     private fun writeKeyboard(packet: Packet.Keyboard): ByteArray {
         val buffer = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(ProtocolDataTypes.KEYBOARD.toByte())
-        buffer.put(if (packet.down) 1 else 0)
+        buffer.put(if (packet.keepAlive) 2 else if (packet.down) 1 else 0)
         buffer.putInt(packet.keyCode)
         return buffer.array()
     }

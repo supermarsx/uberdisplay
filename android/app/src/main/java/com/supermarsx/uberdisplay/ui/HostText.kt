@@ -28,8 +28,13 @@ object HostText {
     fun connected(context: Context): String {
         val address = TransportStatus.lastHostAddress
         val record = connectedRecord(context)
-        val over = context.getString(overLabel(connectedRoute(record)))
+        val route = connectedRoute(record)
+        val over = context.getString(overLabel(route))
         val name = record?.let(HostRegistry::displayName)
+        if (route == HostRegistry.ROUTE_USB_TETHER) {
+            return if (name != null) context.getString(R.string.tether_connected_to, name)
+            else context.getString(R.string.tether_connected)
+        }
         return when {
             name != null -> context.getString(R.string.hosts_connected_to_over, name, over)
             address.isEmpty() || address == "?" -> context.getString(R.string.link_connected)

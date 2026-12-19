@@ -32,6 +32,13 @@ object DeviceProtocol {
     /** `Capabilities.flags`, in the host's flags: the host accepts `TextInput` (bit 4 is host actions). */
     const val CAP_FLAG_TEXT_INPUT = 1 shl 5
 
+    /**
+     * `Capabilities.flags`, in the host's flags: the host takes `Keyboard` with `down` = 2,
+     * "this key is still held", which keeps its key watchdog from letting go of the key. Sent
+     * only to a host that set it; an older host would take it for a press.
+     */
+    const val CAP_FLAG_KEY_KEEPALIVE = 1 shl 6
+
     const val TEXT_INPUT_VERSION = 1
 
     /** The most UTF-8 bytes of text one `TextInput` carries; longer text is sent in pieces. */

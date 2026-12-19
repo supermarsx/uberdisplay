@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Notice, dismissedNoticeCount, resetDismissedNotices } from "../components/Notice";
 import { useToast } from "../components/Toast";
 import { Card, Check, Field, FieldGroup, PageHeader, Select } from "../components/ui";
 import { NetworkDiscoveryCard } from "../components/NetworkDevices";
@@ -53,7 +54,7 @@ function HostIdentityCard() {
     } catch (err) {
       // The previous name stays in effect.
       setName(identity?.name ?? "");
-      toast(describeError(err, "The host name was not saved. The previous name is still in effect."), "error");
+      toast(describeError(err, "The host name was not saved. The previous name is still in effect."), "error", { error: err, what: "The host name was not saved. The previous name is still in effect." });
     } finally {
       setBusy(false);
     }
@@ -121,7 +122,7 @@ function UsbCard() {
       refreshAvailable();
     } catch (err) {
       setSettings(before);
-      toast(describeError(err, "Unable to save the USB settings."), "error");
+      toast(describeError(err, "Unable to save the USB settings."), "error", { error: err, what: "Unable to save the USB settings." });
     } finally {
       setBusy(false);
     }
@@ -178,7 +179,11 @@ function UsbCard() {
         </div>
       )}
       {adb && adb.state !== "ok" && adb.message && <p className="note error">{adb.message}</p>}
-      {adb?.state === "ok" && <p className="note">adb in use: {adb.path}</p>}
+      {adb?.state === "ok" && (
+        <Notice id="settings.adb" stateKey="ok" tone="ok" dismiss="forever" title="adb is available">
+          In use: {adb.path}
+        </Notice>
+      )}
     </Card>
   );
 }
@@ -208,8 +213,7 @@ export default function SettingsPage() {
       await invoke("record_action", { message: "Manage profiles opened" });
       toast("Profiles manager requested.", "success");
     } catch (err) {
-      toast("Unable to open profiles.", "error");
-      console.error(err);
+      toast(describeError(err, "Unable to open profiles."), "error", { error: err, what: "Unable to open profiles." });
     }
   };
 
@@ -224,8 +228,7 @@ export default function SettingsPage() {
       );
       toast(`Profile ${profile} activated.`, "success");
     } catch (err) {
-      toast("Unable to activate profile.", "error");
-      console.error(err);
+      toast(describeError(err, "Unable to activate profile."), "error", { error: err, what: "Unable to activate profile." });
     }
   };
 
@@ -245,8 +248,7 @@ export default function SettingsPage() {
       setProfiles((prev) => prev.map((profile) => ({ ...profile, editing: false })));
       toast("Profiles updated.", "success");
     } catch (err) {
-      toast("Unable to save profiles.", "error");
-      console.error(err);
+      toast(describeError(err, "Unable to save profiles."), "error", { error: err, what: "Unable to save profiles." });
     }
   };
 
@@ -255,8 +257,7 @@ export default function SettingsPage() {
       await invoke("record_action", { message: "Defaults updated (local only)" });
       toast("Defaults updated.", "success");
     } catch (err) {
-      toast("Unable to update defaults.", "error");
-      console.error(err);
+      toast(describeError(err, "Unable to update defaults."), "error", { error: err, what: "Unable to update defaults." });
     }
   };
 
@@ -300,6 +301,7 @@ export default function SettingsPage() {
 
         <UsbCard />
         <NetworkDiscoveryCard />
+        <NoticesCard />
         <Card className="span-12 wide-4" title="First-run guide" subtitle="What the app does, how devices connect, input and pairing">
           <p className="note">The guide writes the same settings as this view. It can be shown as often as needed.</p>
           <div className="actions">
@@ -415,5 +417,37 @@ export default function SettingsPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Notices that were closed or set to "Don't show again" can all be shown again. */
+function NoticesCard() {
+  const toast = useToast();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    setCount(dismissedNoticeCount());
+  }, []);
+  return (
+    <Card className="span-12 wide-4" title="Notices" subtitle="Explanations that were closed">
+      <p className="note">
+        A closed notice leaves a short line in its place that opens it again, and comes back by itself when what it describes
+        changes.
+      </p>
+      <div className="actions">
+        <button
+          className="button"
+          type="button"
+          disabled={count === 0}
+          onClick={() => {
+            const shown = resetDismissedNotices();
+            setCount(0);
+            toast(shown === 1 ? "One notice is shown again." : `${shown} notices are shown again.`, "success");
+          }}
+        >
+          Show dismissed notices again
+        </button>
+        <span className="field-hint">{count === 0 ? "No notice is closed now." : `${count} closed now.`}</span>
+      </div>
+    </Card>
   );
 }

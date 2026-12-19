@@ -301,6 +301,8 @@ export type DeviceView = {
   usbModeAvailable?: boolean;
   /** How that mode would reach this device, or what is missing. */
   usbModeNote?: string;
+  /** The USB route in use while connected over the cable; null otherwise. */
+  usbRoute?: UsbRouteView | null;
   preferredRoute?: RoutePreference;
   /** The route in use, or the one a connect would take now. Null when it cannot be dialed. */
   route?: "usb" | "wifi" | null;
@@ -343,6 +345,8 @@ export type StreamOverrides = {
   /** How the display is fitted to the device's screen; null follows the host setting. */
   scaling?: ScalingMode | null;
   allowUpscale?: boolean | null;
+  /** The kinds of input this device is used for ("Touch + Pen"); null follows the host setting. */
+  inputMode?: string | null;
 };
 
 export type UsbMode = "auto" | "adb" | "accessory" | "tether";
@@ -403,7 +407,60 @@ export type UsbStatus = {
   settings: UsbSettings;
   modes: UsbModeInfo[];
   staleForwardsCleared: number;
+  /** Devices on the cable adb does not list (debugging off) or found over USB tethering, not saved yet. */
+  cableOnly?: CableOnlyDevice[];
+  /** Every USB tethering adapter with what was heard on it. */
+  tethers?: TetherPeer[];
 };
+
+/** A device under Available devices that adb does not list (`usb_cable::CableOnlyView`). */
+export type CableOnlyDevice = {
+  /** `cable:<serial>` or `tether:<device id>`. */
+  id: string;
+  serial: string | null;
+  name: string;
+  usbId: string | null;
+  usbState: string | null;
+  announcedDeviceId: string | null;
+  tetherAddress: string | null;
+  tetherPort: number | null;
+  linkSpeedBps: number | null;
+  modes: Array<{ mode: UsbMode; label: string; available: boolean; note: string }>;
+  status: string;
+  reachable: boolean;
+};
+
+/** One USB tethering adapter (`tether_beacon::TetherPeer`). */
+export type TetherPeer = {
+  interface: string;
+  usbSerial: string | null;
+  localAddress: string | null;
+  deviceAddress: string | null;
+  linkSpeedBps: number | null;
+  state: "listening" | "heard" | "bindFailed" | "down";
+  bindError: string | null;
+  announcement: { deviceId: string; name: string; port: number; proto: number; listening: boolean } | null;
+  heardAgoMs: number | null;
+  rejected: number;
+  category: "public" | "private" | "domain" | null;
+  categoryNote: string | null;
+};
+
+/** The USB route a device is connected over right now (`devices::UsbRouteView`). */
+export type UsbRouteView = {
+  mode: UsbMode;
+  label: string;
+  /** Where the host dials: the device's address on the tethering adapter, or a loopback port. */
+  address: string;
+  devicePort: number;
+  /** For tethering: the adapter's name and reported speed. */
+  interface: string | null;
+  linkSpeedBps: number | null;
+};
+
+/** "425 Mbit/s". */
+export const linkSpeedText = (bps: number): string =>
+  bps >= 1e9 ? `${(Math.floor(bps / 1e8) / 10).toString()} Gbit/s` : bps >= 1e6 ? `${Math.floor(bps / 1e6)} Mbit/s` : `${Math.max(1, Math.floor(bps / 1e3))} kbit/s`;
 
 /** `available_devices`: what is detected but not added yet, and where it was looked for. */
 export type AvailableDevices = {
@@ -600,7 +657,7 @@ export const fallbackStatus: AppStatus = {
   protocolVersion: 4,
   driver: { installed: false, active: false },
   transport: { tcpListening: false, tcpConnections: 0, aoapAttached: false },
-  settings: { codec: "H.264 High", quality: 80, refreshCapHz: 120, keyframeInterval: 60, inputMode: "Touch + Pen" },
+  settings: { codec: "Automatic", quality: 80, refreshCapHz: 120, keyframeInterval: 60, inputMode: "Touch + Pen" },
   session: { lifecycle: "idle" },
   devices: [],
 };

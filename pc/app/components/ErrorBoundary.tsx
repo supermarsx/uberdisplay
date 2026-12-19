@@ -6,7 +6,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { failureDetails, reportEvent } from "../lib/tauri";
-import { copyFailureDetails } from "./Failure";
+import { FailureDetails } from "./Failure";
 
 type Props = {
   /** What failed, in words: "The Devices view", "This card". */
@@ -20,13 +20,13 @@ type Props = {
   children: ReactNode;
 };
 
-type State = { error: Error | null; stack: string; copied: "no" | "yes" | "failed" };
+type State = { error: Error | null; stack: string };
 
 export default class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null, stack: "", copied: "no" };
+  state: State = { error: null, stack: "" };
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
-    return { error: error instanceof Error ? error : new Error(String(error)), copied: "no" };
+    return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -42,39 +42,20 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidUpdate(previous: Props) {
     if (this.state.error && previous.resetKey !== this.props.resetKey) {
-      this.setState({ error: null, stack: "", copied: "no" });
+      this.setState({ error: null, stack: "" });
     }
   }
-
-  details(): string {
-    const { error, stack } = this.state;
-    // Code, message, time, the stack of the throw and the component stack, with addresses,
-    // ids and user folders taken out.
-    return [
-      `${this.props.what} failed to draw.`,
-      `Where: ${typeof window !== "undefined" ? window.location.pathname : "unknown"}`,
-      failureDetails(error, `Drawing ${this.props.what}`, stack),
-    ].join("\n");
-  }
-
-  copy = async () => {
-    try {
-      this.setState({ copied: (await copyFailureDetails(this.details())) ? "yes" : "failed" });
-    } catch (_error) {
-      this.setState({ copied: "failed" });
-    }
-  };
 
   reload = () => {
     if (this.props.onReload) {
       this.props.onReload();
       return;
     }
-    this.setState({ error: null, stack: "", copied: "no" });
+    this.setState({ error: null, stack: "" });
   };
 
   render() {
-    const { error, copied } = this.state;
+    const { error, stack } = this.state;
     if (!error) {
       return this.props.children;
     }
@@ -90,15 +71,9 @@ export default class ErrorBoundary extends Component<Props, State> {
           <button className="button primary small" type="button" onClick={this.reload}>
             {this.props.reloadLabel ?? "Reload view"}
           </button>
-          <button className="button small" type="button" onClick={this.copy}>
-            {copied === "yes" ? "Details copied" : "Copy details"}
-          </button>
         </div>
-        {copied === "failed" && (
-          <pre className="failure-details" tabIndex={0}>
-            {this.details()}
-          </pre>
-        )}
+        {/* Code, message, time, where it was, the stack of the throw and the component stack; Copy details inside. */}
+        <FailureDetails what={`Drawing ${this.props.what} (${typeof window !== "undefined" ? window.location.pathname : "unknown"})`} error={error} componentStack={stack} />
       </div>
     );
   }

@@ -6,6 +6,7 @@
 // the picker is on screen and the window is visible; when it is closed or hidden nothing is
 // captured. They are shown in this window only and are not stored or sent anywhere.
 
+import { ActionIcon } from "./ActionIcons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHost } from "../lib/host";
 import { invoke, toIpcError } from "../lib/tauri";
@@ -223,7 +224,7 @@ export default function ScreenPicker({
       await invoke<number>("identify_displays");
     } catch (err) {
       const failure = toIpcError(err);
-      toast(`${failure.message}${failure.hint ? ` ${failure.hint}` : ""}`, "error");
+      toast(`${failure.message}${failure.hint ? ` ${failure.hint}` : ""}`, "error", { error: failure, what: "Labelling the displays" });
     } finally {
       // The labels stay for about two and a half seconds.
       setTimeout(() => setIdentifying(false), 2600);
@@ -327,6 +328,7 @@ export default function ScreenPicker({
           <div className="actions">
             <DisabledReason reason={list.some(usable) ? null : "No display is attached."}>
               <button className="button small" type="button" disabled={identifying || !list.some(usable)} onClick={identify}>
+                <ActionIcon action="identify" />
                 {identifying ? "Labels are showing" : "Identify"}
               </button>
             </DisabledReason>

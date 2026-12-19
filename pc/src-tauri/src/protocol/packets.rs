@@ -56,8 +56,20 @@ pub struct PenPacket {
 
 #[derive(Debug, PartialEq)]
 pub struct KeyboardPacket {
+    /// True for a press (`down` = 1) and for a keep-alive (`down` = 2).
     pub down: bool,
     pub key_index: i32,
+    /// `down` = 2: the key is still held; nothing is injected (host flag
+    /// `CAP_FLAG_KEY_KEEPALIVE`).
+    pub keep_alive: bool,
+}
+
+/// `TextInput` (type 30): characters to type as they are, whatever layout the PC uses.
+#[derive(Debug, PartialEq)]
+pub struct TextInputPacket {
+    pub version: u8,
+    pub flags: u8,
+    pub text: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -108,6 +120,7 @@ pub enum ClientPacket {
     Mouse(crate::mouse_inject::MouseEventPacket),
     HostAction(super::host_action::HostActionPacket),
     Command(CommandPacket),
+    TextInput(TextInputPacket),
 }
 
 pub fn build_state_packet(payload: &[u8]) -> Vec<u8> {
@@ -175,6 +188,7 @@ pub fn parse_client_packet(bytes: &[u8]) -> Result<ClientPacket, PacketError> {
         27 => crate::mouse_inject::parse_mouse_event(payload).map(ClientPacket::Mouse),
         28 => super::host_action::parse_host_action(payload).map(ClientPacket::HostAction),
         16 => parse_command_packet(payload).map(ClientPacket::Command),
+        30 => parse_text_input_packet(payload).map(ClientPacket::TextInput),
         other => Err(PacketError::UnsupportedDataType(*other)),
     }
 }
@@ -223,7 +237,27 @@ fn parse_keyboard_packet(payload: &[u8]) -> Result<KeyboardPacket, PacketError> 
     Ok(KeyboardPacket {
         down: payload[0] != 0,
         key_index: i32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]),
+        keep_alive: payload[0] == 2,
     })
+}
+
+/// Most UTF-8 bytes one `TextInput` carries.
+pub const MAX_TEXT_INPUT_BYTES: usize = 1024;
+
+/// `u8 version` (1 or higher), `u8 flags`, `u16 byteLen` (at most 1024), UTF-8 text. Bytes
+/// after the text are ignored; a packet shorter than `byteLen` says, or whose text is not
+/// UTF-8, is dropped.
+fn parse_text_input_packet(payload: &[u8]) -> Result<TextInputPacket, PacketError> {
+    if payload.len() < 4 || payload[0] == 0 {
+        return Err(PacketError::PayloadTooShort);
+    }
+    let len = u16::from_le_bytes([payload[2], payload[3]]) as usize;
+    if len > MAX_TEXT_INPUT_BYTES {
+        return Err(PacketError::PayloadTooShort);
+    }
+    let bytes = payload.get(4..4 + len).ok_or(PacketError::PayloadTooShort)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| PacketError::PayloadTooShort)?;
+    Ok(TextInputPacket { version: payload[0], flags: payload[1], text: text.to_string() })
 }
 
 fn parse_input_key_packet(payload: &[u8]) -> Result<InputKeyPacket, PacketError> {
@@ -381,7 +415,30 @@ mod tests {
         let payload = [1u8, 5, 0, 0, 0];
         let packet = parse_client_packet(&[15u8].iter().chain(payload.iter()).copied().collect::<Vec<_>>()).unwrap();
 
-        assert_eq!(packet, ClientPacket::Keyboard(KeyboardPacket { down: true, key_index: 5 }));
+        assert_eq!(packet, ClientPacket::Keyboard(KeyboardPacket { down: true, key_index: 5, keep_alive: false }));
+    }
+
+    #[test]
+    fn parses_keyboard_keep_alive_and_release() {
+        let packet = parse_client_packet(&[15, 2, 59, 0, 0, 0]).unwrap();
+        assert_eq!(packet, ClientPacket::Keyboard(KeyboardPacket { down: true, key_index: 59, keep_alive: true }));
+        let packet = parse_client_packet(&[15, 0, 59, 0, 0, 0]).unwrap();
+        assert_eq!(packet, ClientPacket::Keyboard(KeyboardPacket { down: false, key_index: 59, keep_alive: false }));
+    }
+
+    #[test]
+    fn parses_text_input_packet() {
+        // version 1, flags 0, 3 bytes: "a" and U+00E9.
+        let packet = parse_client_packet(&[30, 1, 0, 3, 0, b'a', 0xC3, 0xA9, 0xFF]).unwrap();
+        assert_eq!(packet, ClientPacket::TextInput(TextInputPacket { version: 1, flags: 0, text: "a\u{e9}".into() }));
+        // Higher versions are read the same way.
+        assert!(matches!(parse_client_packet(&[30, 2, 0, 1, 0, b'x']), Ok(ClientPacket::TextInput(_))));
+        // Cut short, over 1024 bytes, not UTF-8, or version 0: dropped.
+        assert!(parse_client_packet(&[30, 1, 0, 4, 0, b'a']).is_err());
+        assert!(parse_client_packet(&[30, 1, 0, 0x01, 0x04]).is_err());
+        assert!(parse_client_packet(&[30, 1, 0, 1, 0, 0xFF]).is_err());
+        assert!(parse_client_packet(&[30, 0, 0, 1, 0, b'a']).is_err());
+        assert!(parse_client_packet(&[30, 1, 0]).is_err());
     }
 
     #[test]

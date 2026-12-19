@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { IpcError, describeError, failureDetails, invoke, isTauri, reportEvent } from "../lib/tauri";
+import { Notice } from "./Notice";
 
 /**
  * Copies the details of a failure. The text is passed through the host's redaction first
@@ -347,32 +348,21 @@ export function StoreNotices() {
     return null;
   }
   return (
-    <div className="banner warning" role="alert">
-      <div>
-        <p>
-          <strong>
-            {notices.length === 1 ? "A settings file could not be read. Its defaults are in use." : "Some settings files could not be read. Their defaults are in use."}
-          </strong>
-        </p>
-        <ul className="banner-list">
-          {notices.map((notice) => (
-            <li key={notice.file}>
-              {notice.store} ({notice.file}): {notice.reason}.{" "}
-              {notice.backup ? `The old file was kept as ${notice.backup} in the app data folder.` : "The old file could not be kept."}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <button
-        className="button small"
-        type="button"
-        onClick={() => {
-          setNotices([]);
-          invoke("dismiss_store_notices").catch(() => {});
-        }}
-      >
-        Dismiss
-      </button>
-    </div>
+    <Notice
+      id="store.recovered"
+      // A new recovery (another file, another time) shows the notice again.
+      stateKey={notices.map((notice) => `${notice.file}@${notice.atMs}`).join(",")}
+      tone="warning"
+      title={notices.length === 1 ? "A settings file could not be read. Its defaults are in use." : "Some settings files could not be read. Their defaults are in use."}
+    >
+      <ul>
+        {notices.map((notice) => (
+          <li key={notice.file}>
+            {notice.store} ({notice.file}): {notice.reason}.{" "}
+            {notice.backup ? `The old file was kept as ${notice.backup} in the app data folder.` : "The old file could not be kept."}
+          </li>
+        ))}
+      </ul>
+    </Notice>
   );
 }

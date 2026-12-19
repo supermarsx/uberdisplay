@@ -155,7 +155,9 @@ export function failureDetails(err: unknown, what?: string, componentStack?: str
       error.trace.frames.forEach((frame) => lines.push(`  at ${frame}`));
     }
   }
-  const stack = error.callStack ?? callerFrames(error.stack);
+  // A plain error (a view that threw) keeps the stack of its throw, not of this conversion.
+  const thrown = err instanceof Error && !(err instanceof IpcError) ? err.stack : undefined;
+  const stack = error.callStack ?? callerFrames(thrown ?? error.stack);
   if (stack) {
     lines.push("Interface stack:");
     stack.split("\n").forEach((frame) => lines.push(`  ${frame}`));

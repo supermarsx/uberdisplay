@@ -119,6 +119,21 @@ class MirrorActivity : AppCompatActivity() {
             // Keep the editor below the Menu handle while that sits along the top edge.
             menuButton.topReserve()
         }
+        // The keyboard language, next to Resize while the keyboard is shown; the language key
+        // on the keyboard opens the same list.
+        val languageButton = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            setText(R.string.kbd_locale_button)
+            visibility = resizeButton.visibility
+            setOnClickListener { keyboard.showLayoutPicker() }
+        }
+        (resizeButton.parent as? android.view.ViewGroup)?.let { menu ->
+            val params = (resizeButton.layoutParams as? android.widget.LinearLayout.LayoutParams)
+                ?.let { android.widget.LinearLayout.LayoutParams(it) }
+                ?: android.view.ViewGroup.LayoutParams(resizeButton.layoutParams)
+            menu.addView(languageButton, menu.indexOfChild(resizeButton) + 1, params)
+        }
         findViewById<View>(R.id.keyboardToggleButton).setOnClickListener {
             val show = keyboard.visibility != View.VISIBLE
             if (!show) {
@@ -127,6 +142,7 @@ class MirrorActivity : AppCompatActivity() {
             }
             keyboard.visibility = if (show) View.VISIBLE else View.GONE
             resizeButton.visibility = keyboard.visibility
+            languageButton.visibility = keyboard.visibility
             if (show) frame.apply()
         }
         resizeButton.setOnClickListener {
@@ -156,6 +172,8 @@ class MirrorActivity : AppCompatActivity() {
             frame.hideEditor()
             setControlsVisible(false)
         }
+        // Gestures on the pad set to show the keyboard, the menu or switch input do what they do on the picture.
+        touchpadOverlay.onLocalAction = { action -> router.gestures.local(action) }
         // The macro pad as a panel over the picture; it adds its own buttons to the menu.
         macroOverlay = MacroOverlay(
             this, findViewById(R.id.mirrorRoot), keyboard, resizeButton, { menuButton.topReserve() },
@@ -309,6 +327,7 @@ class MirrorActivity : AppCompatActivity() {
         super.onPause()
         // The microphone is only held while this screen is in front.
         sonarPen.stop()
+        releaseKeys()
     }
 
     override fun onStop() {
@@ -348,6 +367,15 @@ class MirrorActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) SessionUi.applyDisplayPrefs(this)
+        // A dialog, the notification shade or another window took the keys: the key-up of a
+        // key held now would go there, so everything is let go on the PC first.
+        else releaseKeys()
+    }
+
+    /** Lets go on the PC of every key held from this screen or a keyboard attached to the device. */
+    private fun releaseKeys() {
+        keyboard.releaseAll()
+        RemoteKeys.releaseAll()
     }
 
     private fun applyKeyboardPrefs() {

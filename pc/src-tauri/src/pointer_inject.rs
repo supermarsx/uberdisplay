@@ -84,6 +84,7 @@ const UNRESTRICTED: InputSettings = InputSettings {
     mouse_acceleration: true,
     scroll_speed: 1.0,
     mouse_swap_buttons: false,
+    key_release_after_ms: crate::input_config::DEFAULT_KEY_RELEASE_MS,
 };
 
 static INJECTED_FRAMES: AtomicU64 = AtomicU64::new(0);
