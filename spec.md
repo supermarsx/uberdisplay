@@ -772,6 +772,8 @@ The client recognizes these `data_type` IDs:
 | `DisplayCaps` | 25 | Client -> Host | What the device's screen and video decoders can do: current and maximum mode, mode list, density, HDR, per-codec decoder limits. |
 | `HostInfo` | 26 | Host -> Client | Who the PC is: stable id, computer name, app version. Sent on every link so the device can show and remember the PC by name. |
 | `MouseEvent` | 27 | Client -> Host | Relative mouse / touchpad input from the device's Touchpad mode: button state, motion, vertical and horizontal wheel. |
+| `HostAction` | 28 | Client -> Host | A press, release or hold-repeat of a macro pad button that is defined on the PC. Carries only the button's id. |
+| `HostActionResult` | 29 | Host -> Client | How a `HostAction` went (ok, unknown id, not allowed, failed, busy) with a short message, or a change of the page of PC-defined buttons to show. |
 | `TextInput` | 30 | Client -> Host | Characters to type as they are, whatever keyboard layout the PC uses (the on-screen keyboard's "Type the characters shown"). 28 and 29 are host actions. |
 
 Unknown data types are ignored by both sides. That is what makes 18–26 backward compatible: an older tablet drops what it does not know, and an older host drops `DeviceInfo`.
@@ -973,6 +975,7 @@ Payload (Little Endian):
   - bit 1 (`0x2`): the sender understands profile sync (`ProfileOffer`, `ProfileChunk`, `ProfilePush`, `ProfileAck`, `ProfileRequest`)
   - bit 2 (`0x4`): the two directions give this bit different meanings, because each side's flags describe that side. **In the host's flags** it means the host wants `DisplayCaps`; the client sends `DisplayCaps` only to a host that set it. **In the client's flags** it means the client wants `HostInfo`; the host sends `HostInfo` only to a client that set it. The client sets it.
   - bit 3 (`0x8`): as with bit 2, the two directions are separate sets of flags and give this bit different meanings. **In the host's flags** the host accepts `MouseEvent`; the client sends `MouseEvent` only to a host that set it. **In the client's flags** (`CAP_FLAG_PICTURE_RECT`) the `x`/`y` of the client's `Touch` and `Pen` packets are relative to the picture rectangle as the client displays it (after its Fit, Fill, Zoom and Stretch placement and any pan), not to the client's whole screen: `0` and `32767` are the picture's own edges, whatever bars or cropping the client applies. A host that sees the bit maps the positions straight onto the target display and must not compensate for the device's letterboxing itself; a client that does not set it (older builds) normalises against its whole screen, so its positions are only right when the picture fills that screen exactly. The client sets it (its flags are `0xF`).
+  - bit 4 (`0x10`), **in the host's flags** (`CAP_FLAG_HOST_ACTIONS`): the host runs host actions; the client sends `HostAction` only to a host that set it. The client's flags give bit 4 its own meaning (see the codec bits above) and do not announce host actions.
   - bit 5 (`0x20`), **in the host's flags** (`CAP_FLAG_TEXT_INPUT`): the host accepts `TextInput`; the client sends `TextInput` only to a host that set it. The client's flags do not use the bit. (Bit 4, `0x10`, in the host's flags is host actions.)
   - The host sets both of the first two. Flags are sticky for the connection: a feature advertised in any `Capabilities` of a connection stays advertised (the host may send `Capabilities` more than once).
 - `refreshHz` (`u16`, optional, Client -> Host only) — the device's display refresh rate, appended after `flags`. The host reads it when the payload is at least 10 bytes and the value is not 0, and shows it in the device list.
@@ -1194,6 +1197,37 @@ Device side (implemented, Android Touchpad mode):
 - A change of `buttons` is sent at once, in a packet that also carries the motion collected so far; the host applies the motion of a packet before its button state. A tap is two packets (press, release) at least 12 ms apart.
 - Two-finger scrolling, the scroll strip and the glide after a scroll set the precise flag and send fractional notches. Pinch to zoom holds `Ctrl` with `Keyboard` packets and sends whole notches (`wheelV` ±120) without the precise flag; the last wheel packet goes out before `Ctrl` is released.
 - The device sends no release when the link ends; the host's release on disconnect covers held buttons and keys.
+
+#### `HostAction` (Client -> Host)
+A macro pad button that the owner defined on the PC was pressed. What the button does (keys, a script, a program) lives on the host and never travels to the device: the device knows the button by its id, label and look only. Sent only to a host whose `Capabilities` flags have bit 4 (`0x10`). Data type 28.
+
+Payload (Little Endian), 3 bytes and the id:
+- `version` (`u8`) = 1. A receiver accepts higher versions and bytes after the id.
+- `phase` (`u8`): 0 press, 1 release, 2 hold-repeat (the button is still held and repeats).
+- `idLen` (`u8`): length of `id` in bytes, 1 to 64.
+- `id` (`idLen` bytes): the button's id, characters `A-Z a-z 0-9 _ -` only. A packet with another length or character is dropped.
+
+Device behaviour:
+- A press goes out when the finger has rested on the button for 90 ms or has come up without moving; a finger that moves first scrolls the pad or turns its page and sends nothing. Every press that went out is followed by a release: when the finger comes up, when the pad is hidden or its screen is left. A lost link sends nothing; the host forgets what was held.
+- Hold-repeat is sent only for a button whose profile entry has `repeat` or `repeatMs`: first after the pad's repeat delay, then every `repeatMs` (or the pad's repeat interval).
+- Without the flag (an older host, or no host app) and without a link the PC's buttons are shown disabled, with the reason on a tap, and nothing is sent.
+- The device waits up to 30 s for the result and shows the button as running meanwhile, with the elapsed time from 2 s on. With no result by then the wait ends without a message.
+
+#### `HostActionResult` (Host -> Client)
+The answer to a `HostAction`, or a page change. Data type 29.
+
+Payload (Little Endian):
+- `version` (`u8`) = 1. A receiver accepts higher versions and bytes after the fields it knows.
+- `status` (`u8`): 0 ok, 1 unknown id, 2 not allowed, 3 failed, 4 busy. A status the device does not know counts as failed.
+- `idLen` (`u8`), `id` (`idLen` bytes): the id of the action answered, as in `HostAction`; `idLen` 0 means the packet answers nothing and only carries a page (below).
+- `msgLen` (`u8`), `message` (`msgLen` bytes, UTF-8): a short text for the user, at most 96 bytes; may be empty.
+- Optional tail, present when the bytes are: `state` (`u8`: 0 not a toggle or unchanged, 1 the toggle is in its first state, 2 in its second), `groupLen` (`u8`) and `group`, `pageLen` (`u8`) and `page` (each at most 64 bytes, UTF-8). `page` names the page of PC-defined buttons the device should show now; the device switches to it if its pad has a page of that name.
+
+A packet whose lengths run past its end, whose id is longer than 64 bytes or has other characters, or whose message is longer than 96 bytes is dropped. A tail that is cut short is ignored from the cut on.
+
+Device behaviour: ok flashes a tick; failed shows red with `message` on the button and in a banner; not allowed, unknown id and busy show the device's own short texts ("Not allowed on the PC", "The PC no longer has this button", "The PC is busy. Try again in a moment."), busy with a short cooldown. A toggle keeps the state last reported until the link ends, and in its second state shows the entry's `altLabel`, `altIcon` and `altColor`. A result for an id the device is not waiting for is ignored, except for its `page`.
+
+Buttons in the profile: the PC's buttons arrive in the `macros` array of the settings profile like the device's own, as objects with `"hostAction": "<id>"` and `"keys": ""`, plus `label`, `icon`, `color`, `page`, `group`, `w`, `h` and optionally `repeatMs`, `altLabel`, `altIcon`, `altColor`, `devices` (the device ids, 32 hex digits, a button is for; other devices do not show it). The device shows them marked "PC", does not let them be edited ("Managed by <PC name>"), and keeps every field of an entry it does not know when it writes the pad back. A push replaces the whole pad: the pad is what the profile says.
 
 #### `TextInput` (Client -> Host)
 Characters for the host to type exactly as given, independent of the keyboard layout active on the PC. Sent only to a host whose `Capabilities` flags have bit 5 (`0x20`). Data type 30.

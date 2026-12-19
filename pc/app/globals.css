@@ -2645,9 +2645,8 @@ dialog.sheet form {
 
 .inline-error {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   padding: 10px 12px;
   background: var(--raised);
   border: 1px solid var(--danger);
@@ -3330,4 +3329,89 @@ dialog.sheet form {
   .screen-card {
     transition: none;
   }
+}
+
+/* ---------- 26. Failures: actions and the details one click away ---------- */
+
+.inline-error-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.inline-error-main .inline-error-text {
+  flex: 1 1 260px;
+}
+
+.inline-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.failure-details {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.failure-details summary {
+  width: fit-content;
+  cursor: pointer;
+  user-select: none;
+}
+
+.failure-details summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.failure-details pre {
+  max-height: 260px;
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, Consolas, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* A line saying how something stands, above the controls it explains. */
+.state-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--gold);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.state-line.ok {
+  border-left-color: var(--ok, #6fae7a);
+}
+
+.state-line span {
+  color: var(--text-2);
+}
+
+/* Marks a button that makes Windows ask for administrator permission. */
+.shield {
+  display: inline-block;
+  width: 0.85em;
+  height: 1em;
+  margin-right: 0.4em;
+  vertical-align: -0.12em;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 16%, 100% 52%, 50% 100%, 0 52%, 0 16%);
 }

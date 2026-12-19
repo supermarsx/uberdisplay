@@ -1960,6 +1960,7 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
             let output = conn.lock().sync.on_ack(ack);
             finish_sync(conn, output);
         }
+        ClientPacket::HostAction(action) => crate::macro_engine::on_host_action(&conn.id, action),
         _ => {}
     }
 }
@@ -2074,6 +2075,27 @@ pub fn push_profile_to_others(source_id: &str) {
         };
         finish_sync(&conn, output);
     }
+}
+
+/// Pushes the profile stored for one device (the shared one, or its own) to it now. Fails
+/// with a reason the user can read when sync cannot run.
+pub fn push_profile_to(id: &str) -> Result<(), String> {
+    let conn = conn_of(id)
+        .filter(|conn| conn.is_connected())
+        .ok_or_else(|| "The device is not connected.".to_string())?;
+    let output = {
+        let mut state = conn.lock();
+        if !state.sync.is_enabled() {
+            return Err("Profile sync is switched off for this device.".to_string());
+        }
+        if !peer_supports(&state, DEVICE_CAP_PROFILE_SYNC) {
+            return Err("This device's app does not support profile sync. Update UberDisplay on the device.".to_string());
+        }
+        let mode = state.sync_mode;
+        profile_sync::with_store_of(sync_scope(&conn.id, mode), |store| state.sync.push(store))
+    };
+    finish_sync(&conn, output);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------

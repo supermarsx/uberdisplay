@@ -5,7 +5,8 @@
 // is written to the diagnostics event log.
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { reportEvent } from "../lib/tauri";
+import { failureDetails, reportEvent } from "../lib/tauri";
+import { copyFailureDetails } from "./Failure";
 
 type Props = {
   /** What failed, in words: "The Devices view", "This card". */
@@ -30,7 +31,13 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     this.setState({ stack: info.componentStack ?? "" });
-    void reportEvent("error", "view.crashed", `${this.props.what} failed to draw: ${error.message}`);
+    void reportEvent(
+      "error",
+      "view.crashed",
+      `${this.props.what} failed to draw: ${error.message}\n${failureDetails(error, `Drawing ${this.props.what}`, info.componentStack)}`,
+      undefined,
+      6000
+    );
   }
 
   componentDidUpdate(previous: Props) {
@@ -41,22 +48,18 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   details(): string {
     const { error, stack } = this.state;
+    // Code, message, time, the stack of the throw and the component stack, with addresses,
+    // ids and user folders taken out.
     return [
       `${this.props.what} failed to draw.`,
-      `Message: ${error?.message ?? "none"}`,
       `Where: ${typeof window !== "undefined" ? window.location.pathname : "unknown"}`,
-      `When: ${new Date().toISOString()}`,
-      error?.stack ? `Stack:\n${error.stack}` : "",
-      stack ? `Components:${stack}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
+      failureDetails(error, `Drawing ${this.props.what}`, stack),
+    ].join("\n");
   }
 
   copy = async () => {
     try {
-      await navigator.clipboard.writeText(this.details());
-      this.setState({ copied: "yes" });
+      this.setState({ copied: (await copyFailureDetails(this.details())) ? "yes" : "failed" });
     } catch (_error) {
       this.setState({ copied: "failed" });
     }

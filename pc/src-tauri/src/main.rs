@@ -599,7 +599,9 @@ fn start_device_events(app_handle: tauri::AppHandle) {
             let _ = tx.send(());
         }
     })));
-    std::thread::spawn(move || {
+    // Guarded: a panic here is recorded and the thread is started again, so the device list
+    // in the window does not silently stop following the devices.
+    let started = uberdisplay_pc::panic_guard::spawn("device-events", 3, move || {
         let mut logged: HashMap<String, (String, Option<String>)> = HashMap::new();
         // adb serial -> what USB detection last said about it.
         let mut cables: HashMap<String, &'static str> = HashMap::new();
@@ -647,6 +649,9 @@ fn start_device_events(app_handle: tauri::AppHandle) {
             let _ = app_handle.emit_all("devices-changed", list);
         }
     });
+    if let Err(err) = started {
+        event_log::error(None, "host.worker.failed", format!("The device list could not start following the devices: {err}"));
+    }
 }
 
 #[tauri::command]
@@ -1119,6 +1124,15 @@ fn record_event(severity: String, code: String, message: String, device_id: Opti
     // What the interface sends may hold addresses and folders; the log is kept without them.
     let message = uberdisplay_pc::redact::redact_shapes(&message);
     event_log::record(severity, device_id.as_deref(), &format!("ui.{code}"), message);
+}
+
+/// The guarded background workers and the panics recorded since the app started.
+#[tauri::command]
+fn worker_status() -> serde_json::Value {
+    serde_json::json!({
+        "workers": uberdisplay_pc::panic_guard::worker_statuses(),
+        "panics": uberdisplay_pc::panic_guard::recorded(),
+    })
 }
 
 /// Text with private values taken out the way the diagnostics report does it: the serials,
@@ -1787,6 +1801,8 @@ fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
 
 fn main() {
     // A copy started to do one task with administrator rights does that task and exits.
+    // Every panic, on any thread, is recorded with its place and call stack.
+    uberdisplay_pc::panic_guard::install();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = elevation::run_helper(&arguments) {
         std::process::exit(code);
@@ -1827,7 +1843,7 @@ fn main() {
             // waits a moment for the first look at USB, so a tablet that is known both by
             // cable and by address starts on the cable when it is plugged in.
             let auto_handle = handle.clone();
-            std::thread::spawn(move || {
+            let auto_started = uberdisplay_pc::panic_guard::spawn("auto-connect", 0, move || {
                 usb_discovery::wait_first_round(std::time::Duration::from_secs(4));
                 let started = devices::auto_connect_all();
                 if started > 0 {
@@ -1837,6 +1853,9 @@ fn main() {
                     );
                 }
             });
+            if let Err(err) = auto_started {
+                event_log::error(None, "host.worker.failed", format!("Automatic connection could not be started: {err}"));
+            }
             Ok(())
         })
         .on_window_event(|event| {
@@ -1879,6 +1898,7 @@ fn main() {
             display_thumbnail,
             driver_readiness,
             redact_text,
+            worker_status,
             elevation_status,
             set_start_elevated,
             restart_as_administrator,

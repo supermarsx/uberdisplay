@@ -25,6 +25,7 @@ pub mod mf_encoder;
 pub mod mouse_inject;
 pub mod net_discovery;
 pub mod pairing;
+pub mod panic_guard;
 pub mod pointer_inject;
 pub mod pointer_map;
 pub mod profile_sync;

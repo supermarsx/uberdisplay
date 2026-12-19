@@ -512,6 +512,35 @@ export type HostLogEntry = {
   message: string;
 };
 
+/** Whether the driver and its helper service can be used now (`driver_state.rs`). */
+export type DriverReadiness = {
+  state: "serviceMissing" | "serviceStopped" | "serviceDisabled" | "driverMissing" | "driverOnly" | "ready" | "unknown";
+  /** `missing`, `stopped`, `changing`, `running`, `disabled` or `unknown`. */
+  service: string;
+  servicePipe: boolean;
+  driverPipe: boolean;
+  headline: string;
+  explanation: string;
+  /** Why a virtual display cannot be created or changed now; `null` when it can. */
+  displayBlocked: string | null;
+  /** Why the driver cannot be managed through the service now; `null` when it can. */
+  manageBlocked: string | null;
+  canInstallService: boolean;
+  canStartService: boolean;
+  canStopService: boolean;
+};
+
+/** Whether the app has administrator rights (`elevation.rs`). */
+export type ElevationStatus = {
+  elevated: boolean;
+  canElevate: boolean;
+  needsOtherAccount: boolean;
+  uacEnabled: boolean | null;
+  headline: string;
+  explanation: string;
+  startElevated: boolean;
+};
+
 export type DriverManagerStatus = {
   installed: boolean;
   status: string;

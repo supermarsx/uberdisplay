@@ -1,84 +1,33 @@
-use std::path::PathBuf;
-use std::process::Command;
+//! What Windows' own `sc query` prints for the driver service. Read-only.
+//!
+//! Installing, starting and stopping the service goes through the service control manager
+//! with administrator permission (`uberdisplay_pc::elevation`, `driver_state`), so the real
+//! Windows error number comes back instead of an exit code of `sc.exe`.
 
-const SERVICE_NAME: &str = "UberDisplayVddService";
-
-pub fn install_service() -> Result<(), String> {
-    let exe_path = service_binary_path()?;
-    let bin_arg = format!("binPath= {}", exe_path.display());
-    let display_arg = "DisplayName= UberDisplay VDD Service";
-    let status = Command::new("sc.exe")
-        .args(["create", SERVICE_NAME, &bin_arg, "start= auto", display_arg])
-        .status()
-        .map_err(|err| format!("Failed to run sc.exe: {err}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("sc.exe create failed with {status}"))
-    }
-}
-
-pub fn start_service() -> Result<(), String> {
-    run_sc(&["start", SERVICE_NAME])
-}
-
-pub fn stop_service() -> Result<(), String> {
-    run_sc(&["stop", SERVICE_NAME])
-}
-
+#[cfg(windows)]
 pub fn query_service() -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    // No console window flashes up for the query.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let output = Command::new("sc.exe")
-        .args(["query", SERVICE_NAME])
+        .args(["query", uberdisplay_pc::driver_state::SERVICE_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|err| format!("Failed to run sc.exe: {err}"))?;
     if !output.status.success() {
+        // `sc` prints the reason on standard output and gives the Windows error as exit code.
         return Err(format!(
-            "sc.exe query failed: {}",
-            String::from_utf8_lossy(&output.stderr)
+            "sc.exe query failed with exit code: {} {}",
+            output.status.code().unwrap_or(1),
+            String::from_utf8_lossy(&output.stdout).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
-fn run_sc(args: &[&str]) -> Result<(), String> {
-    let status = Command::new("sc.exe")
-        .args(args)
-        .status()
-        .map_err(|err| format!("Failed to run sc.exe: {err}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("sc.exe failed with {status}"))
-    }
-}
-
-fn service_binary_path() -> Result<PathBuf, String> {
-    let current = std::env::current_exe().map_err(|err| err.to_string())?;
-    if let Some(parent) = current.parent() {
-        let candidate = parent.join("vdd_service.exe");
-        if candidate.exists() {
-            return Ok(candidate);
-        }
-    }
-    Err("vdd_service.exe not found next to host binary.".to_string())
-}
-
-#[cfg(not(windows))]
-pub fn install_service() -> Result<(), String> {
-    Err("Service install is only available on Windows.".to_string())
-}
-
-#[cfg(not(windows))]
-pub fn start_service() -> Result<(), String> {
-    Err("Service start is only available on Windows.".to_string())
-}
-
-#[cfg(not(windows))]
-pub fn stop_service() -> Result<(), String> {
-    Err("Service stop is only available on Windows.".to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 #[cfg(not(windows))]
 pub fn query_service() -> Result<String, String> {
-    Err("Service query is only available on Windows.".to_string())
+    Err("Service management is only supported on Windows.".to_string())
 }
