@@ -108,7 +108,8 @@ export function SettingNote({ children, error }: { children: ReactNode; error?: 
   if (filter.query !== "" || filter.onlyOverridden) {
     return null;
   }
-  return <p className={`note${error ? " error" : ""}`}>{children}</p>;
+  // A div, not a p: notes may hold lists and metric blocks, which a paragraph cannot contain.
+  return <div className={`note${error ? " error" : ""}`}>{children}</div>;
 }
 
 /** A group of rows. Shows "nothing here matches" when the filter hides all of them (CSS). */
