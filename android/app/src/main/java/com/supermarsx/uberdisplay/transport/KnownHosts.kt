@@ -12,9 +12,16 @@ object KnownHosts {
     const val KEY = "hosts_seen"
     const val MAX_HOSTS = 12
 
-    /** `adb forward` (the USB path) arrives from the tablet itself. */
+    /** What a host on the direct USB accessory link is recorded as; it has no address. */
+    const val USB_ACCESSORY = "usb-accessory"
+
+    /**
+     * True for a host on the cable: `adb forward` arrives from the tablet itself, and the
+     * accessory link has no address at all.
+     */
     fun isLoopback(address: String): Boolean =
-        address.startsWith("127.") || address == "::1" || address == "0:0:0:0:0:0:0:1"
+        address.startsWith("127.") || address == "::1" || address == "0:0:0:0:0:0:0:1" ||
+            address == USB_ACCESSORY
 
     /** One host per line, `address<TAB>milliseconds`; lines that do not fit are dropped. */
     fun decode(raw: String?): List<Host> = raw.orEmpty().lines().mapNotNull { line ->
@@ -35,13 +42,18 @@ object KnownHosts {
             .take(MAX_HOSTS)
     }
 
-    fun load(prefs: SharedPreferences): List<Host> = decode(prefs.getString(KEY, null))
+    // The list itself now lives in [HostRegistry], which keeps more about each PC under the
+    // same key; these remain for callers that only want addresses and times.
+
+    fun load(prefs: SharedPreferences): List<Host> = HostRegistry.load(prefs)
+        .filter { it.lastAddress.isNotBlank() && it.lastConnectedMs > 0 }
+        .map { Host(it.lastAddress, it.lastConnectedMs) }
 
     fun remember(prefs: SharedPreferences, address: String, nowMs: Long) {
-        prefs.edit().putString(KEY, encode(record(load(prefs), address, nowMs))).apply()
+        HostRegistry.recordConnection(prefs, address, "", nowMs)
     }
 
     fun forget(prefs: SharedPreferences) {
-        prefs.edit().remove(KEY).apply()
+        HostRegistry.forgetAll(prefs)
     }
 }

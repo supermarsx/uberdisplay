@@ -129,14 +129,15 @@ class SyncedSettingsTest {
         val synced = listOf(
             "app_theme", "backdrop_fade", "kbd_layout", "kbd_sticky_mods", "kbd_full_anchor",
             "kbd_overlay_opacity", "pen_pressure_curve", "pen_macro_swipe_up", "pen_side_button",
-            "macro_size", "macro_hold_ms"
+            "macro_size", "macro_hold_ms", "gesture_mode", "gesture_tap", "gesture_swipe3_up", "gesture_tap_ms",
+            "gesture_direct_override", "gesture_palm_dp"
         )
         for (key in synced) assertTrue(key, SyncedSettings.isSynced(key))
         val local = listOf(
             "connection_port", "connection_approved_hosts", "device_name", "device_id", "onboarding_done",
             "display_keep_awake", "display_hfr", "decoder_low_latency", "pen_offset_y", "pen_margin_x",
             "sonarpen_pen_only", "profile_sync_enabled", "profile_timestamp_ms", "macro_deck",
-            "input_pen", "gesture_tap_ms"
+            "input_pen", "input_touch"
         )
         for (key in local) assertFalse(key, SyncedSettings.isSynced(key))
         // The macro pad is not a setting but a change to it changes the profile.

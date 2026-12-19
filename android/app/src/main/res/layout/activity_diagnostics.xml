@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/diagnosticsToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="@color/ud_text"
+        app:title="@string/diagnostics_title"
+        app:titleTextAppearance="@style/TextAppearance.UD.Headline" />
+
+    <ScrollView
+        android:id="@+id/diagnosticsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="24dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/page_padding">
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/diagnosticsIncludeIds"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/diagnostics_include_ids"
+                android:textAppearance="@style/TextAppearance.UD.Subtitle" />
+
+            <TextView
+                android:id="@+id/diagnosticsIncludeIdsHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/diagnostics_include_ids_off"
+                android:textAppearance="@style/TextAppearance.UD.Body"
+                android:textColor="@color/ud_muted"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/diagnosticsCopy"
+                    style="@style/Widget.UD.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/diagnostics_copy" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/diagnosticsShare"
+                    style="@style/Widget.UD.Button.Outlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:minHeight="48dp"
+                    android:text="@string/diagnostics_share" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/diagnosticsScreenTest"
+                style="@style/Widget.UD.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/diagnostics_screen_test" />
+
+            <LinearLayout
+                android:id="@+id/diagnosticsSections"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/diagnosticsLoading"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap"
+                    android:text="@string/diagnostics_loading"
+                    android:textAppearance="@style/TextAppearance.UD.Body" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

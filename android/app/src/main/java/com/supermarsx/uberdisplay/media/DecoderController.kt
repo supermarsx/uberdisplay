@@ -7,6 +7,7 @@ import android.view.Surface
 import com.supermarsx.uberdisplay.Diagnostics
 import com.supermarsx.uberdisplay.protocol.CodecConstants
 import com.supermarsx.uberdisplay.protocol.Packet
+import com.supermarsx.uberdisplay.transport.ClientDisplay
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
@@ -46,7 +47,18 @@ data class DecoderStatus(
     val msSinceDecoderStart: Long? = null,
     val msSinceLastFrame: Long? = null,
     val msSinceLastPicture: Long? = null,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /** From the running decoder's start to its first picture on the surface; null until then. */
+    val firstPictureMs: Long? = null,
+    /** Measured rate of access units arriving from the host: the stream's real frame rate. */
+    val streamFps: Float = 0f,
+    /**
+     * Frames per second the running decoder says it supports at the stream's size; null
+     * while no decoder runs or when it does not say.
+     */
+    val decoderMaxFps: Int? = null,
+    /** How the running decoder was set up, see [DecoderTuning]; null while none runs. */
+    val tuning: DecoderTuning? = null
 )
 
 /**
@@ -59,7 +71,9 @@ data class DecoderStatus(
  */
 class DecoderController(
     private val requestKeyframe: () -> Unit = HostCommands::requestKeyframe,
-    private val nowNs: () -> Long = System::nanoTime
+    private val nowNs: () -> Long = System::nanoTime,
+    /** The refresh rate of the display the picture is shown on, 0 while unknown. */
+    private val displayHz: () -> Int = { ClientDisplay.refreshHz }
 ) {
     private data class Config(val codecId: Int, val mime: String, val width: Int, val height: Int) {
         val valid: Boolean get() = width > 0 && height > 0
@@ -81,6 +95,8 @@ class DecoderController(
     private val startLimiter = RateLimiter(RESTART_INTERVAL_MS)
     private val errorLogLimiter = RateLimiter(ERROR_LOG_INTERVAL_MS)
     private val fpsMeter = FpsMeter()
+    private val streamMeter = FpsMeter()
+    private val releasePolicy = FrameReleasePolicy()
 
     // Guarded by lock.
     private var maxInputSize = DEFAULT_MAX_INPUT_SIZE
@@ -122,6 +138,7 @@ class DecoderController(
             dropped.set(0)
             skipped.set(0)
             fpsMeter.reset()
+            streamMeter.reset()
             gate.reset()
             lastFrameNs = 0
             lastPictureNs = 0
@@ -162,6 +179,11 @@ class DecoderController(
         }
     }
 
+    /** The size of the last stream the PC configured; it stays known after that stream ends. */
+    @Volatile
+    var lastStreamSize: Pair<Int, Int>? = null
+        private set
+
     fun onConfigure(packet: Packet.Configure) {
         synchronized(lock) {
             val codecId = packet.codecId ?: CodecConstants.CODEC_ID_H264
@@ -180,6 +202,7 @@ class DecoderController(
             val next = Config(codecId, mime, packet.width, packet.height)
             val changed = next != config
             config = next
+            lastStreamSize = packet.width to packet.height
             // A new size or codec needs a new decoder; an unchanged Configure only announces
             // a new stream, which the running decoder picks up at its first keyframe.
             if (changed || session == null) startDecoder()
@@ -189,7 +212,9 @@ class DecoderController(
     fun onFrame(data: ByteArray, timestamp100ns: Long? = null, keyframe: Boolean = false) {
         if (data.isEmpty()) return
         received.incrementAndGet()
-        lastFrameNs = nowNs()
+        val now = nowNs()
+        lastFrameNs = now
+        streamMeter.mark(now / 1_000_000)
         synchronized(lock) {
             feedDecoder(data, timestamp100ns, keyframe, retried = false)
         }
@@ -229,7 +254,11 @@ class DecoderController(
             msSinceDecoderStart = current?.let { since(it.startedNs) },
             msSinceLastFrame = since(lastFrameNs),
             msSinceLastPicture = since(lastPictureNs),
-            lastError = lastError
+            lastError = lastError,
+            firstPictureMs = current?.firstPictureMs,
+            streamFps = streamMeter.fps(now / 1_000_000),
+            decoderMaxFps = current?.maxFps,
+            tuning = current?.tuning
         )
     }
 
@@ -251,24 +280,37 @@ class DecoderController(
         try {
             codec = MediaCodec.createDecoderByType(cfg.mime)
             val name = codec.name
-            try {
-                codec.configure(buildFormat(cfg, name, tuned = lowLatency), target, null, 0)
-            } catch (e: Exception) {
-                if (!lowLatency) throw e
-                // Some decoders reject a tuning key outright; plain settings still decode.
-                Diagnostics.logError("decoder_configure_tuned_failed $name ${describe(e)}", e)
-                codec.reset()
-                codec.configure(buildFormat(cfg, name, tuned = false), target, null, 0)
+            val maxFps = supportedFps(codec, cfg)
+            // The rate to be ready for: what arrives now, or what the display can show.
+            val rate = decoderTargetRate(streamMeter.fps(nowMs()), displayHz(), maxFps)
+            // Some decoders reject a tuning key outright; each step asks for less, and
+            // plain settings still decode.
+            val steps = if (lowLatency) DecoderTuning.values().toList() else listOf(DecoderTuning.PLAIN)
+            var tuning = steps.first()
+            for ((i, step) in steps.withIndex()) {
+                tuning = step
+                try {
+                    codec.configure(buildFormat(cfg, name, step, rate), target, null, 0)
+                    break
+                } catch (e: Exception) {
+                    if (i == steps.lastIndex) throw e
+                    Diagnostics.logError("decoder_configure_failed $name tuning=$step ${describe(e)}", e)
+                    codec.reset()
+                }
             }
             codec.start()
-            val started = CodecSession(codec, name, isHardware(codec, name), nowNs())
+            val started = CodecSession(codec, name, isHardware(codec, name), nowNs(), maxFps, tuning)
             session = started
             clock.reset()
             started.thread.start()
             Diagnostics.logInfo(
                 "decoder_init $name hw=${started.hardware} mime=${cfg.mime} ${cfg.width}x${cfg.height} " +
-                    "max_input=$maxInputSize low_latency=$lowLatency"
+                    "max_input=$maxInputSize low_latency=$lowLatency tuning=$tuning rate=$rate " +
+                    "max_fps=${maxFps ?: "unknown"}"
             )
+            if (maxFps != null && rate > maxFps) {
+                Diagnostics.logInfo("decoder_rate_limit $name supports $maxFps fps at this size, display is $rate Hz")
+            }
             // A new decoder has no reference pictures and no parameter sets.
             gate.needKeyframe(nowMs())
         } catch (e: Exception) {
@@ -281,23 +323,34 @@ class DecoderController(
         }
     }
 
-    private fun buildFormat(cfg: Config, decoderName: String, tuned: Boolean): MediaFormat {
+    private fun buildFormat(cfg: Config, decoderName: String, tuning: DecoderTuning, rate: Int): MediaFormat {
         val format = MediaFormat.createVideoFormat(cfg.mime, cfg.width, cfg.height)
         // The default input buffer of many decoders is smaller than a 2560x1600 keyframe.
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInputSize)
-        if (!tuned) return format
+        if (tuning == DecoderTuning.PLAIN) return format
         // A display stream wants the newest frame now, not smooth playback later.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            format.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
+            // Without a rate a decoder plans for 30 or 60 pictures a second.
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, rate)
+            format.setInteger(MediaFormat.KEY_OPERATING_RATE, decoderOperatingRate(tuning, rate))
+            // 0 is realtime.
             format.setInteger(MediaFormat.KEY_PRIORITY, 0)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             for ((key, value) in lowLatencyVendorKeys(decoderName)) format.setInteger(key, value)
         }
         return format
+    }
+
+    /** What this decoder says it supports at the stream's size, in whole frames per second. */
+    private fun supportedFps(codec: MediaCodec, cfg: Config): Int? = try {
+        codec.codecInfo.getCapabilitiesForType(cfg.mime).videoCapabilities
+            ?.let { DeviceDisplay.supportedFps(it, cfg.width, cfg.height) }
+    } catch (_: Exception) {
+        null
     }
 
     private fun isHardware(codec: MediaCodec, name: String): Boolean {
@@ -455,8 +508,10 @@ class DecoderController(
         val codec: MediaCodec,
         val name: String,
         val hardware: Boolean,
-        val startedNs: Long
-    ) {
+        val startedNs: Long,
+        val maxFps: Int?,
+        val tuning: DecoderTuning
+    ) : FrameReleasePolicy.Output {
         @Volatile
         var running = true
 
@@ -468,6 +523,9 @@ class DecoderController(
 
         @Volatile
         var pictureShown = false
+
+        @Volatile
+        var firstPictureMs: Long? = null
 
         @Volatile
         var outputWidth = 0
@@ -485,47 +543,20 @@ class DecoderController(
             return if (pending != NO_INPUT) pending else codec.dequeueInputBuffer(timeoutUs)
         }
 
+        private val info = MediaCodec.BufferInfo()
+
         /**
          * Shows each picture as soon as the decoder has it, without waiting for the next
-         * access unit. If several are ready at once only the newest is shown.
+         * access unit and without holding it for a later refresh; see [FrameReleasePolicy]
+         * for what is shown and what is dropped. Runs on the drain thread only.
          */
         private fun drain() {
-            val info = MediaCodec.BufferInfo()
-            val newer = MediaCodec.BufferInfo()
             try {
                 while (running) {
-                    val index = codec.dequeueOutputBuffer(info, OUTPUT_WAIT_US)
-                    if (!running) return
-                    if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        readOutputFormat()
-                        continue
-                    }
-                    if (index < 0) continue
-                    decoded.incrementAndGet()
-                    var latest = index
-                    var endOfStream = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    while (running) {
-                        val next = codec.dequeueOutputBuffer(newer, 0)
-                        if (next == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                            readOutputFormat()
-                            continue
-                        }
-                        if (next < 0) break
-                        codec.releaseOutputBuffer(latest, false)
-                        skipped.incrementAndGet()
-                        decoded.incrementAndGet()
-                        latest = next
-                        endOfStream = newer.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    }
-                    if (!running) return
-                    if (endOfStream) {
-                        codec.releaseOutputBuffer(latest, false)
-                        continue
-                    }
-                    // "Now" as the render time: show at the next vsync, never hold back.
-                    val now = System.nanoTime()
-                    codec.releaseOutputBuffer(latest, now)
-                    pictureRendered()
+                    val pass = releasePolicy.drain(this, OUTPUT_WAIT_US, System::nanoTime)
+                    if (pass.decoded > 0) decoded.addAndGet(pass.decoded.toLong())
+                    if (pass.skipped > 0) skipped.addAndGet(pass.skipped.toLong())
+                    if (pass.shown && running) pictureRendered()
                 }
             } catch (e: Exception) {
                 // Expected when the codec is stopped under us; a real error otherwise.
@@ -534,6 +565,33 @@ class DecoderController(
                     failed = true
                 }
             }
+        }
+
+        override fun next(waitUs: Long): Int {
+            var wait = waitUs
+            while (running) {
+                val index = codec.dequeueOutputBuffer(info, wait)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    readOutputFormat()
+                    // The picture the new format belongs to is usually right behind it.
+                    wait = 0
+                    continue
+                }
+                return if (index < 0) FrameReleasePolicy.NONE else index
+            }
+            return FrameReleasePolicy.NONE
+        }
+
+        override fun endOfStream(): Boolean = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+
+        override fun drop(index: Int) {
+            codec.releaseOutputBuffer(index, false)
+        }
+
+        override fun show(index: Int, renderTimeNs: Long) {
+            // With a render time the surface shows the picture at the next refresh at or
+            // after it, and a later picture for the same refresh replaces this one.
+            codec.releaseOutputBuffer(index, renderTimeNs)
         }
 
         private fun readOutputFormat() {
@@ -557,6 +615,7 @@ class DecoderController(
             fpsMeter.mark(now / 1_000_000)
             lastPictureNs = now
             if (!pictureShown) {
+                firstPictureMs = (now - startedNs) / 1_000_000
                 pictureShown = true
                 Diagnostics.logInfo("decoder_first_picture $name after ${(now - startedNs) / 1_000_000} ms")
                 try {
@@ -620,6 +679,7 @@ internal class DecoderTimestamps {
         val next = if (prior == null) {
             wireUs ?: 0L
         } else {
+            // Only the order matters to the decoder; the step is not the stream's frame period.
             wireUs?.coerceAtLeast(prior + 1) ?: (prior + 16_667L)
         }
         previousUs = next

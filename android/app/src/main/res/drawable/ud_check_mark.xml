@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-selector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/ud_mark_indeterminate" android:drawable="@drawable/ud_check_dash" app:state_indeterminate="true" />
+    <item android:id="@+id/ud_mark_on" android:drawable="@drawable/ud_check_tick" android:state_checked="true" />
+    <item android:id="@+id/ud_mark_off" android:drawable="@drawable/ud_mark_none" />
+    <transition android:drawable="@drawable/ud_check_tick_anim" android:fromId="@id/ud_mark_off" android:toId="@id/ud_mark_on" />
+</animated-selector>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:key="cat_about" android:title="@string/settings_category_about" app:iconSpaceReserved="false">
+        <Preference android:key="about_app" android:title="@string/app_name" android:summary="@string/about_app_summary" android:icon="@drawable/ic_mark" android:selectable="false" />
+        <Preference android:key="app_version" android:title="@string/pref_version" app:iconSpaceReserved="false" />
+        <Preference android:key="about_device" android:title="@string/pref_about_device" app:iconSpaceReserved="false" />
+        <Preference android:key="about_docs" android:title="@string/pref_about_docs" android:summary="@string/about_docs_url" app:iconSpaceReserved="false" />
+        <Preference android:key="about_source" android:title="@string/pref_about_source" android:summary="@string/about_source_url" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_about_credits" android:title="@string/about_category_credits" app:iconSpaceReserved="false">
+        <Preference android:key="about_license" android:title="@string/pref_about_license" android:summary="@string/pref_about_license_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="licenses_open" android:title="@string/pref_licenses" android:summary="@string/pref_licenses_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="about_credits" android:title="@string/about_credits_title" app:iconSpaceReserved="false" />
+        <Preference android:key="about_host_third_party" android:title="@string/libraries_host_title" android:summary="@string/about_host_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_about_help" android:title="@string/about_category_help" app:iconSpaceReserved="false">
+        <com.supermarsx.uberdisplay.help.HelpPreference android:key="help_open" android:title="@string/pref_help_title" android:summary="@string/pref_help_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="about_diagnostics" android:title="@string/diagnostics_open_title" android:summary="@string/about_diagnostics_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="replay_guide" android:title="@string/pref_replay_guide" android:summary="@string/pref_replay_guide_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="app_permissions" android:title="@string/pref_permissions" android:summary="@string/pref_permissions_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

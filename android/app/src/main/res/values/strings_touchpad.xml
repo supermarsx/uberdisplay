@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home, session screen and setup guide -->
+    <string name="action_touchpad_title">Touchpad</string>
+    <string name="action_touchpad_body">Use this device as a touchpad for the PC. No picture is needed.</string>
+    <string name="touchpad_title">Touchpad</string>
+    <string name="touchpad_surface">Touchpad surface</string>
+    <string name="touchpad_connected">Connected. Touchpad input is sent to the PC.</string>
+    <string name="touchpad_unsupported">This PC\'s UberDisplay Host does not support the touchpad yet</string>
+    <string name="touchpad_keys">Keys</string>
+    <string name="touchpad_help">Help</string>
+    <string name="touchpad_help_title">Touchpad gestures</string>
+    <string name="touchpad_help_text">One finger moves the pointer.\nTap: left click. Two-finger tap: right click. Three-finger tap: middle click.\nTap, then touch again and move: drag.\nTwo fingers moving together: scroll. Two fingers moving apart or together: zoom.\nThree or four fingers swiping: the actions chosen in Settings, Input.\nPen: hovering moves the pointer, the tip is the left button and the side button is the right button.\n\nEvery gesture can be changed or switched off in Settings, Input, under the Touchpad headings.</string>
+    <string name="touchpad_button_left">Left</string>
+    <string name="touchpad_button_middle">Middle</string>
+    <string name="touchpad_button_right">Right</string>
+    <string name="guide_touchpad_title">Touchpad</string>
+    <string name="guide_touchpad_body">Touchpad makes this device a touchpad for the PC: move the pointer, tap to click, scroll with two fingers. It works over Wi-Fi and USB and shows no picture.</string>
+    <string name="guide_more_touchpad_summary">Scrolling, zoom, swipes, the button and scroll strips, pen and palm options.</string>
+
+    <!-- Settings: pointer and taps -->
+    <string name="settings_category_touchpad">Touchpad: pointer and taps</string>
+    <string name="pref_touchpad_speed">Pointer speed (percent)</string>
+    <string name="pref_touchpad_speed_summary">How far the pointer travels for the same finger movement.</string>
+    <string name="pref_touchpad_accel">Pointer acceleration</string>
+    <string name="pref_touchpad_tap_click">Tap to click</string>
+    <string name="pref_touchpad_tap_click_summary">A short one-finger tap is a left click.</string>
+    <string name="pref_touchpad_tap_two">Two-finger tap is a right click</string>
+    <string name="pref_touchpad_tap_three">Three-finger tap is a middle click</string>
+    <string name="pref_touchpad_tap_drag">Tap and drag</string>
+    <string name="pref_touchpad_tap_drag_summary">Tap, then touch again at once and move to drag. Lifting the finger ends the drag. Needs tap to click.</string>
+    <string name="pref_touchpad_drag_lock">Drag lock</string>
+    <string name="pref_touchpad_drag_lock_summary">A drag stays on after the finger lifts, until the next tap. Needs tap and drag.</string>
+    <string name="pref_touchpad_haptics">Vibrate on click</string>
+    <string name="pref_touchpad_haptics_summary">A short tick when a tap, a strip button or the pen presses a mouse button.</string>
+    <string name="pref_touchpad_left_handed">Left-handed layout</string>
+    <string name="pref_touchpad_left_handed_summary">Swaps the left and right buttons of the button strip and moves the scroll strip and the scrolling edge to the left side. Taps stay a left click.</string>
+
+    <!-- Settings: scrolling and zoom -->
+    <string name="settings_category_touchpad_scroll">Touchpad: scrolling and zoom</string>
+    <string name="pref_touchpad_scroll">Two-finger scrolling</string>
+    <string name="pref_touchpad_scroll_summary">Two fingers moving together scroll up and down.</string>
+    <string name="pref_touchpad_scroll_horizontal">Horizontal scrolling</string>
+    <string name="pref_touchpad_scroll_horizontal_summary">Two fingers moving sideways scroll left and right. Needs two-finger scrolling.</string>
+    <string name="pref_touchpad_scroll_natural">Natural scroll direction</string>
+    <string name="pref_touchpad_scroll_natural_summary">On: the content follows the fingers. Off: it moves the opposite way, like a mouse wheel.</string>
+    <string name="pref_touchpad_scroll_speed">Scroll speed (percent)</string>
+    <string name="pref_touchpad_scroll_inertia">Scrolling after the fingers lift</string>
+    <string name="pref_touchpad_pinch_zoom">Pinch to zoom</string>
+    <string name="pref_touchpad_pinch_zoom_summary">Two fingers moving apart or together send Ctrl with the mouse wheel.</string>
+    <string name="pref_touchpad_edge_scroll">Edge scrolling</string>
+    <string name="pref_touchpad_edge_scroll_summary">One finger along the right edge of the pad scrolls up and down. Not used while the scroll strip is shown.</string>
+    <string name="pref_touchpad_scroll_strip">Scroll strip</string>
+    <string name="pref_touchpad_scroll_strip_summary">Shows a strip along the right edge of the pad; one finger on it scrolls up and down.</string>
+
+    <!-- Settings: swipes -->
+    <string name="settings_category_touchpad_swipes">Touchpad: three- and four-finger swipes</string>
+    <string name="pref_touchpad_swipe3_up">Three fingers up</string>
+    <string name="pref_touchpad_swipe3_down">Three fingers down</string>
+    <string name="pref_touchpad_swipe3_left">Three fingers left</string>
+    <string name="pref_touchpad_swipe3_right">Three fingers right</string>
+    <string name="pref_touchpad_swipe4_up">Four fingers up</string>
+    <string name="pref_touchpad_swipe4_down">Four fingers down</string>
+    <string name="pref_touchpad_swipe4_left">Four fingers left</string>
+    <string name="pref_touchpad_swipe4_right">Four fingers right</string>
+    <string name="pref_touchpad_custom_a">Custom shortcut A</string>
+    <string name="pref_touchpad_custom_b">Custom shortcut B</string>
+    <string name="pref_touchpad_custom_c">Custom shortcut C</string>
+
+    <!-- Settings: buttons, pen and palm -->
+    <string name="settings_category_touchpad_surface">Touchpad: buttons, pen and palm</string>
+    <string name="pref_touchpad_buttons">Button strip</string>
+    <string name="pref_touchpad_palm_size">Ignore large contacts</string>
+    <string name="pref_touchpad_palm_size_summary">A palm or the side of the hand resting on the pad does not move the pointer or click.</string>
+    <string name="pref_touchpad_palm_pen">Ignore fingers while the pen is near</string>
+    <string name="pref_touchpad_palm_pen_summary">While the pen hovers or touches, and for a moment after it leaves, only the pen and the button strip are used.</string>
+    <string name="pref_touchpad_pen_note">Pen</string>
+    <string name="pref_touchpad_pen_note_summary">The pen moves the pointer while it hovers or touches, without acceleration. The tip is the left button. The side button is the right button, or holds the key chosen for it in Pen settings.</string>
+
+    <string-array name="touchpad_accel_entries">
+        <item>Off</item>
+        <item>Low</item>
+        <item>Medium</item>
+        <item>High</item>
+        <item>Left to the PC</item>
+    </string-array>
+    <string-array name="touchpad_accel_values">
+        <item>off</item>
+        <item>low</item>
+        <item>medium</item>
+        <item>high</item>
+        <item>host</item>
+    </string-array>
+    <string-array name="touchpad_inertia_entries">
+        <item>Stops at once</item>
+        <item>Short glide</item>
+        <item>Normal glide</item>
+        <item>Long glide</item>
+    </string-array>
+    <string-array name="touchpad_inertia_values">
+        <item>off</item>
+        <item>short</item>
+        <item>normal</item>
+        <item>long</item>
+    </string-array>
+    <string-array name="touchpad_buttons_entries">
+        <item>Hidden</item>
+        <item>Bottom</item>
+        <item>Top</item>
+        <item>Left</item>
+        <item>Right</item>
+    </string-array>
+    <string-array name="touchpad_buttons_values">
+        <item>hidden</item>
+        <item>bottom</item>
+        <item>top</item>
+        <item>left</item>
+        <item>right</item>
+    </string-array>
+    <string-array name="touchpad_action_entries">
+        <item>Nothing</item>
+        <item>Task view (Win+Tab)</item>
+        <item>Show desktop (Win+D)</item>
+        <item>Switch app (Alt+Tab)</item>
+        <item>Next virtual desktop (Ctrl+Win+Right)</item>
+        <item>Previous virtual desktop (Ctrl+Win+Left)</item>
+        <item>Custom shortcut A</item>
+        <item>Custom shortcut B</item>
+        <item>Custom shortcut C</item>
+    </string-array>
+    <string-array name="touchpad_action_values">
+        <item>none</item>
+        <item>task_view</item>
+        <item>show_desktop</item>
+        <item>switch_app</item>
+        <item>desktop_next</item>
+        <item>desktop_prev</item>
+        <item>custom_a</item>
+        <item>custom_b</item>
+        <item>custom_c</item>
+    </string-array>
+</resources>

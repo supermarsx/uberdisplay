@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
+
+        <View
+            android:id="@+id/touchpadDot"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:background="@drawable/dot" />
+
+        <TextView
+            android:id="@+id/touchpadStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_weight="1"
+            android:minWidth="220dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/link_waiting"
+            android:textAppearance="@style/TextAppearance.UD.Subtitle"
+            android:textSize="16sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadHelp"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/touchpad_help" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadKeys"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/touchpad_keys" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadKeysResize"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/frame_adjust"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadLayoutEdit"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/tp_layout_edit" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadSettings"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/settings" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadRotate"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/rotate" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/touchpadClose"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/close" />
+    </LinearLayout>
+    </HorizontalScrollView>
+
+    <FrameLayout
+        android:id="@+id/touchpadContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.supermarsx.uberdisplay.input.touchpad.TouchpadView
+            android:id="@+id/touchpadView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- Marks touches and the pen. Watches only: takes no input and is drawn on the device alone. -->
+        <com.supermarsx.uberdisplay.ui.TouchFeedbackView
+            android:id="@+id/touchpadFeedback"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no" />
+
+        <!-- The on-screen keyboard of the Second screen, with the same size and position. -->
+        <com.supermarsx.uberdisplay.input.PcKeyboardView
+            android:id="@+id/touchpadKeyboard"
+            android:layout_width="match_parent"
+            android:layout_height="280dp"
+            android:layout_gravity="bottom"
+            android:background="@color/ud_scrim"
+            android:padding="6dp"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

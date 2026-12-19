@@ -1,0 +1,17 @@
+<resources>
+    <string name="orientation_title">Orientation</string>
+    <string name="orientation_follows">Orientation: follows the device</string>
+    <string name="orientation_locked_landscape">Locked: landscape</string>
+    <string name="orientation_locked_portrait">Locked: portrait</string>
+    <string name="orientation_locked_landscape_reverse">Locked: landscape, flipped</string>
+    <string name="orientation_locked_portrait_reverse">Locked: portrait, flipped</string>
+    <string name="rotate_auto">Rotate · auto</string>
+    <string name="rotate_locked_landscape">Rotate · locked landscape</string>
+    <string name="rotate_locked_portrait">Rotate · locked portrait</string>
+    <string name="rotate_locked_landscape_reverse">Rotate · locked landscape, flipped</string>
+    <string name="rotate_locked_portrait_reverse">Rotate · locked portrait, flipped</string>
+    <string name="orientation_follow_action">Follow the device</string>
+    <string name="orientation_mismatch_portrait">Session screens are locked to portrait, but the device is held in landscape.</string>
+    <string name="orientation_mismatch_landscape">Session screens are locked to landscape, but the device is held in portrait.</string>
+    <string name="orientation_chooser_note">Applies to Second screen, Keyboard and Macro pad. Long-press Rotate to go back to following the device.</string>
+</resources>

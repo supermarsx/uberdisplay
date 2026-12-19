@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Connection status. -->
+    <string name="hosts_connected_to_over">Connected to %1$s over %2$s</string>
+    <string name="hosts_connected_usb">Connected to a PC over USB</string>
+    <string name="hosts_over_wifi">Wi-Fi</string>
+    <string name="hosts_over_ethernet">Ethernet</string>
+    <string name="hosts_over_usb">USB</string>
+    <string name="hosts_over_network">the network</string>
+    <string name="hosts_listening">Listening, no PC connected</string>
+    <string name="hosts_not_listening">Not listening</string>
+
+    <!-- The PCs screen. -->
+    <string name="hosts_title">PCs</string>
+    <string name="hosts_open">PCs</string>
+    <string name="hosts_pref_allowed_summary">Allow, block or forget each PC on the PCs screen.</string>
+    <string name="hosts_intro">Every PC this device remembers. A PC is recognised by its address, or by the cable on USB; its own name and ID are known once it has been paired.</string>
+    <string name="hosts_empty">No PC has connected yet. Open a session screen, then connect from UberDisplay Host on your PC.</string>
+    <string name="hosts_connected_now">Connected now</string>
+    <string name="hosts_name_usb_adb">PC on the USB cable (USB debugging)</string>
+    <string name="hosts_name_usb_direct">PC on the USB cable (direct USB)</string>
+    <string name="hosts_name_unknown">Paired PC</string>
+    <string name="hosts_detail_name">Name from the PC: %1$s</string>
+    <string name="hosts_detail_id">ID: %1$s</string>
+    <string name="hosts_detail_address">Last address: %1$s</string>
+    <string name="hosts_detail_route">Route: %1$s</string>
+    <string name="hosts_detail_first">First connected: %1$s</string>
+    <string name="hosts_detail_last">Last connected: %1$s</string>
+    <string name="hosts_detail_approval">Access: %1$s</string>
+    <string name="hosts_detail_paired">Paired: %1$s</string>
+    <string name="hosts_value_unknown">not known</string>
+    <string name="hosts_value_none">none</string>
+    <string name="hosts_value_never">not yet</string>
+    <string name="hosts_value_yes">yes</string>
+    <string name="hosts_value_no">no</string>
+    <string name="hosts_route_wifi">Wi-Fi</string>
+    <string name="hosts_route_ethernet">Ethernet</string>
+    <string name="hosts_route_network">Network</string>
+    <string name="hosts_route_usb_adb">USB debugging</string>
+    <string name="hosts_route_usb_tether">USB tethering</string>
+    <string name="hosts_route_usb_direct">Direct USB</string>
+    <string name="hosts_route_unknown">not known</string>
+    <string name="hosts_approval_allowed">allowed</string>
+    <string name="hosts_approval_blocked">blocked</string>
+    <string name="hosts_approval_ask">follows the \"Who can connect\" setting</string>
+    <string name="hosts_action_rename">Rename</string>
+    <string name="hosts_action_access">Allow or block</string>
+    <string name="hosts_action_forget">Forget</string>
+    <string name="hosts_rename_title">Name for this PC</string>
+    <string name="hosts_rename_help">Shown on this device only. Leave it empty to remove the name.</string>
+    <string name="hosts_access_title">Access for %1$s</string>
+    <string name="hosts_access_allow">Allow: connects without a question</string>
+    <string name="hosts_access_ask">Follow the \"Who can connect\" setting</string>
+    <string name="hosts_access_block">Block: never connects</string>
+    <string name="hosts_forget_title">Forget %1$s?</string>
+    <string name="hosts_forget_message">The PC is removed from this list, together with its name and the choice to allow or block it. It is listed again the next time it connects.</string>
+    <string name="hosts_blocked_note">Blocked. A connection from this address is closed before anything is read.</string>
+    <string name="hosts_shared_address_note">Every PC that connects through this route is recognised as the same PC.</string>
+</resources>

@@ -35,6 +35,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var addressPort: TextView
     private lateinit var addressHint: TextView
     private lateinit var modeToggle: MaterialButtonToggleGroup
+    private lateinit var usbPanel: View
+    private lateinit var usbKindToggle: MaterialButtonToggleGroup
+    private lateinit var usbSummary: TextView
+    private lateinit var usbStatus: TextView
+    private lateinit var usbAction: com.google.android.material.button.MaterialButton
+    private var usbFacts: com.supermarsx.uberdisplay.ui.UsbStatus.Facts? = null
     private lateinit var prefs: SharedPreferences
     private var lastState: ConnectionState = ConnectionState.IDLE
 
@@ -75,6 +81,11 @@ class MainActivity : AppCompatActivity() {
         addressPort = findViewById(R.id.addressPort)
         addressHint = findViewById(R.id.addressHint)
         modeToggle = findViewById(R.id.modeToggle)
+        usbPanel = findViewById(R.id.usbPanel)
+        usbKindToggle = findViewById(R.id.usbKindToggle)
+        usbSummary = findViewById(R.id.usbSummary)
+        usbStatus = findViewById(R.id.usbStatus)
+        usbAction = findViewById(R.id.usbAction)
 
         findViewById<TextView>(R.id.versionText).text =
             getString(
@@ -96,6 +107,28 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putString("connection_mode", mode).apply()
             }
             renderMode()
+            refreshUsb()
+        }
+
+        usbKindToggle.check(usbKindButton(SessionUi.usbKind(this)))
+        usbKindToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val kind = when (checkedId) {
+                R.id.usbKindAccessory -> com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ACCESSORY
+                R.id.usbKindTether -> com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_TETHER
+                R.id.usbKindAdb -> com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ADB
+                else -> com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_AUTO
+            }
+            if (SessionUi.usbKind(this) != kind) {
+                SessionUi.setUsbKind(this, kind)
+                usbFacts = null
+            }
+            renderMode()
+            refreshUsb()
+        }
+        usbAction.setOnClickListener {
+            usbFacts?.let { com.supermarsx.uberdisplay.ui.UsbStatus.runAction(this, it) }
+            refreshUsb()
         }
 
         findViewById<View>(R.id.settingsButton).setOnClickListener {
@@ -110,11 +143,26 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.macroButton).setOnClickListener {
             startActivity(Intent(this, com.supermarsx.uberdisplay.ui.MacroDeckActivity::class.java))
         }
+        findViewById<View>(R.id.touchpadButton).setOnClickListener {
+            startActivity(Intent(this, com.supermarsx.uberdisplay.ui.TouchpadActivity::class.java))
+        }
+        findViewById<View>(R.id.deckButton).setOnClickListener {
+            startActivity(Intent(this, com.supermarsx.uberdisplay.ui.DeckActivity::class.java))
+        }
         findViewById<View>(R.id.sonarPenButton).setOnClickListener {
             startActivity(Intent(this, SonarPenCalibrationActivity::class.java))
         }
         findViewById<View>(R.id.guideButton).setOnClickListener {
             startActivity(Intent(this, OnboardingActivity::class.java))
+        }
+        findViewById<View>(R.id.hostsButton).setOnClickListener {
+            startActivity(
+                Intent(this, com.supermarsx.uberdisplay.settings.SettingsActivity::class.java)
+                    .putExtra(com.supermarsx.uberdisplay.settings.SettingsActivity.EXTRA_TAB, R.xml.prefs_pcs)
+            )
+        }
+        findViewById<View>(R.id.pairButton).setOnClickListener {
+            startActivity(Intent(this, com.supermarsx.uberdisplay.pairing.PairActivity::class.java))
         }
 
         bindConnectionState()
@@ -124,8 +172,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         if (!::prefs.isInitialized || !::modeToggle.isInitialized) return
         com.supermarsx.uberdisplay.sync.DeviceSync.addAppliedListener(profileApplied)
-        // "Start listening when the app opens": the PC can connect before a screen is picked.
-        if (prefs.getBoolean("connection_auto_listen", false)) SessionUi.ensureStarted(this)
+        // Listening while the app is open is ListenerLifecycle's job, for every screen.
     }
 
     override fun onStop() {
@@ -138,7 +185,10 @@ class MainActivity : AppCompatActivity() {
         if (!::prefs.isInitialized || !::modeToggle.isInitialized) return
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         modeToggle.check(if (SessionUi.isUsbMode(this)) R.id.modeUsb else R.id.modeWifi)
+        // A PC may have opened the direct USB link while another app was in front.
+        com.supermarsx.uberdisplay.transport.AccessoryLink.refresh()
         renderMode()
+        refreshUsb()
         updateRootStatus()
         updateSonarPenStatus()
     }
@@ -179,26 +229,102 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The listener can be running while Home is in front, so keep the status true.
-                var last: Pair<SessionUi.Link, String>? = null
+                var last: Any? = null
                 while (isActive) {
                     // The address too: one PC can take over from another between two looks.
-                    val link = SessionUi.link() to
-                        com.supermarsx.uberdisplay.transport.TransportStatus.lastHostAddress
+                    // And whether this device is announced on the network, shown below it.
+                    val link = Triple(
+                        SessionUi.link(),
+                        com.supermarsx.uberdisplay.transport.TransportStatus.lastHostAddress,
+                        com.supermarsx.uberdisplay.transport.Discovery.state
+                    )
                     if (link != last) {
                         last = link
                         renderMode()
                     }
+                    // Cable, debugging, accessory and tether come and go without telling us.
+                    refreshUsb()
                     delay(1000)
                 }
             }
         }
     }
 
+    private fun usbKindButton(kind: String): Int = when (kind) {
+        com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ACCESSORY -> R.id.usbKindAccessory
+        com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_TETHER -> R.id.usbKindTether
+        com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ADB -> R.id.usbKindAdb
+        else -> R.id.usbKindAuto
+    }
+
+    private var usbRefreshing = false
+
+    /** Reads the USB facts off the main thread (some checks are slow) and shows them. */
+    private fun refreshUsb() {
+        if (!SessionUi.isUsbMode(this) || usbRefreshing) return
+        usbRefreshing = true
+        val context = applicationContext
+        lifecycleScope.launch {
+            val facts = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.supermarsx.uberdisplay.ui.UsbStatus.gather(context)
+                }
+            } catch (_: RuntimeException) {
+                null
+            } finally {
+                usbRefreshing = false
+            }
+            // The mode may have been switched while this was being read.
+            if (facts != null && facts.chosen == SessionUi.usbKind(context) && facts != usbFacts) {
+                usbFacts = facts
+                renderMode()
+            }
+        }
+    }
+
+    /** The USB mode selector under the Wi-Fi / USB choice, its one-line status and the details. */
+    private fun renderUsbPanel(usb: Boolean) {
+        usbPanel.visibility = if (usb) View.VISIBLE else View.GONE
+        if (!usb) return
+        val kind = SessionUi.usbKind(this)
+        // Settings may have changed it; keep both places in step.
+        val button = usbKindButton(kind)
+        if (usbKindToggle.checkedButtonId != button) usbKindToggle.check(button)
+        val facts = usbFacts?.takeIf { it.chosen == kind }
+        if (facts == null) {
+            usbSummary.setText(R.string.device_checking)
+            usbStatus.text = ""
+            usbAction.visibility = View.GONE
+            return
+        }
+        val status = com.supermarsx.uberdisplay.ui.UsbStatus
+        usbSummary.text = status.nextText(this, facts)
+        usbStatus.text = status.detected(this, facts).joinToString("\n")
+        val label = status.actionLabel(facts)
+        usbAction.visibility = if (label == 0) View.GONE else View.VISIBLE
+        if (label != 0) usbAction.setText(label)
+    }
+
     private fun renderMode() {
         val usb = SessionUi.isUsbMode(this)
+        // Pairing by QR belongs to the network path: it sits under the Wi-Fi address and
+        // is not offered while USB is chosen.
+        findViewById<View>(R.id.pairButton).visibility = if (usb) View.GONE else View.VISIBLE
+        // In Automatic the texts follow the path in effect, once it has been worked out.
+        val kind = SessionUi.usbKind(this).let { chosen ->
+            usbFacts?.takeIf { it.chosen == chosen }?.kind
+                ?: if (chosen == com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_AUTO) {
+                    com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ADB
+                } else chosen
+        }
+        val accessory = usb && kind == com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_ACCESSORY
+        val tether = usb && kind == com.supermarsx.uberdisplay.transport.ConnectionSettings.USB_TETHER
+        renderUsbPanel(usb)
         val link = SessionUi.link()
+        findViewById<TextView>(R.id.discoveryStatus).text = com.supermarsx.uberdisplay.ui.HostText
+            .discovery(this, com.supermarsx.uberdisplay.transport.Discovery.state)
         if (link == SessionUi.Link.LINKED) {
-            // Which PC it is: the address, as the protocol carries no host name.
+            // Which PC it is and how it is connected: its name when known, else its address.
             statusText.text = SessionUi.connectedText(this)
             statusDetail.setText(R.string.home_connected_detail)
             statusDot.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ud_ok)
@@ -207,15 +333,50 @@ class MainActivity : AppCompatActivity() {
             statusDetail.setText(R.string.home_error_detail)
             statusDot.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ud_danger)
         } else {
-            statusText.setText(R.string.home_ready)
+            // Say plainly whether a PC could connect right now.
+            val life = com.supermarsx.uberdisplay.ui.ListenerLifecycle
+            val port = com.supermarsx.uberdisplay.transport.TransportStatus.tcpPort
+            statusText.text = when {
+                link == SessionUi.Link.WAITING -> getString(R.string.home_listening_port, port)
+                life.idleStopped -> getString(R.string.home_not_listening_idle, life.idleStopMinutes)
+                SessionUi.paused -> getString(R.string.home_not_listening_paused)
+                else -> getString(R.string.home_not_listening)
+            }
             statusDetail.setText(
-                if (usb) R.string.home_ready_detail_usb else R.string.home_ready_detail_wifi
+                when {
+                    accessory -> R.string.home_ready_detail_usb_direct
+                    tether -> R.string.home_ready_detail_usb_tether
+                    usb -> R.string.home_ready_detail_usb
+                    else -> R.string.home_ready_detail_wifi
+                }
             )
-            statusDot.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ud_ok)
+            SessionUi.setDot(statusDot, link)
+        }
+        // A low battery is said on Home, under whatever the connection state is.
+        com.supermarsx.uberdisplay.power.BatterySaver.warning(this)?.let {
+            statusDetail.text = getString(R.string.home_detail_with_warning, statusDetail.text, it)
         }
 
         val addresses = SessionUi.addresses(this)
         when {
+            accessory -> {
+                // Nothing to type on the PC: the cable itself is the address.
+                addressText.setText(R.string.address_usb)
+                addressPort.visibility = View.GONE
+                addressHint.setText(R.string.address_usb_direct_hint)
+            }
+            tether -> {
+                val active = usbFacts?.takeIf { it.kind == kind }?.tether
+                if (active == null) {
+                    addressText.setText(R.string.address_tether_off)
+                    addressHint.setText(R.string.address_usb_tether_off_hint)
+                } else {
+                    addressText.text = active.address
+                    addressHint.setText(R.string.address_usb_tether_hint)
+                }
+                addressPort.visibility = View.VISIBLE
+                addressPort.text = getString(R.string.address_port, SessionUi.port(this))
+            }
             usb -> {
                 addressText.setText(R.string.address_usb)
                 // The host forwards the cable to this port.

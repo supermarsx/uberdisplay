@@ -1,0 +1,32 @@
+<resources>
+    <string name="pref_session_auto_open">Open Second screen when the PC starts streaming</string>
+    <string name="pref_session_auto_open_summary">When a PC connected from another screen of the app starts sending video. If off, the app asks first.</string>
+    <string name="stream_prompt_title">The PC is streaming</string>
+    <string name="stream_prompt_message">The connected PC started sending video. Open Second screen to show it.</string>
+    <string name="stream_prompt_open">Open Second screen</string>
+    <string name="stream_prompt_dismiss">Not now</string>
+    <string name="home_listening_port">Listening on port %1$d. No PC connected.</string>
+    <string name="home_not_listening">Not listening.</string>
+    <string name="home_not_listening_paused">Not listening. Listening was paused on a session screen.</string>
+    <string name="home_not_listening_port">Not listening. Port %1$d could not be opened; choose another port in Settings.</string>
+    <string name="home_detail_with_warning">%1$s\n%2$s</string>
+    <string name="usb_row_needs_tether">Only for the USB mode Tethering. Choose it under USB mode above.</string>
+    <string name="usb_row_needs_accessory">Only for the USB mode Direct accessory. Choose it under USB mode above.</string>
+    <string name="usb_mode_auto_short">Automatic</string>
+    <string name="usb_auto_line">Automatic: using %1$s. %2$s</string>
+    <string name="usb_auto_using_accessory">the direct accessory link</string>
+    <string name="usb_auto_using_tether">USB tethering</string>
+    <string name="usb_auto_using_adb">the debugging bridge</string>
+    <string name="usb_auto_why_connected">A PC is connected this way.</string>
+    <string name="usb_auto_why_accessory">A PC has opened the accessory link, which is preferred.</string>
+    <string name="usb_auto_why_tether">No accessory link from the PC; tethering is on.</string>
+    <string name="usb_auto_why_adb">No accessory link from the PC, tethering is off.</string>
+    <string name="usb_auto_why_nothing">Automatic: no USB path is usable. No accessory link from the PC, tethering is off, USB debugging is off.</string>
+    <string name="usb_auto_better_accessory">Choosing direct USB in UberDisplay Host would use the accessory link instead.</string>
+    <string name="usb_auto_better_both">Choosing direct USB in UberDisplay Host, or switching on USB tethering, would use a better path.</string>
+    <string name="usb_auto_better_tether">Switching on USB tethering would use a better path.</string>
+    <string name="usb_auto_help">Automatic keeps every USB path usable and uses the best one available, in this order: direct accessory (needs no debugging and no network setup), USB tethering (a network link over the cable), debugging bridge (needs USB debugging and adb on the PC). The first PC to connect is served; a second is refused.</string>
+    <string name="hosts_pair_usb_title">Pairing uses Wi-Fi or Ethernet</string>
+    <string name="hosts_pair_usb_message">The connection is set to USB. Pairing with a code sets up a network connection to the PC. Switch the connection to Wi-Fi or Ethernet to pair.</string>
+    <string name="hosts_pair_usb_switch">Switch and pair</string>
+</resources>

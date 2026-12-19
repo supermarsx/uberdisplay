@@ -1,0 +1,9 @@
+<resources>
+    <!-- Theme attribute: default style of every HourglassView. -->
+    <attr name="hourglassStyle" format="reference" />
+
+    <declare-styleable name="HourglassView">
+        <!-- Colour of the frame, glass and sand. Defaults to the theme's gold. -->
+        <attr name="hourglassColor" format="color" />
+    </declare-styleable>
+</resources>

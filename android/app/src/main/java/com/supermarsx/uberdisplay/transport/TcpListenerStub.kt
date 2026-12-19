@@ -1,20 +1,16 @@
 package com.supermarsx.uberdisplay.transport
 
-import com.supermarsx.uberdisplay.AppServices
 import com.supermarsx.uberdisplay.Diagnostics
-import com.supermarsx.uberdisplay.media.CodecCapabilities
-import com.supermarsx.uberdisplay.protocol.FramedPacketWriter
-import com.supermarsx.uberdisplay.protocol.Packet
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketTimeoutException
 
 /**
  * Accepts one host at a time on the configured TCP port. The same listener serves Wi-Fi,
- * Ethernet and USB: over USB the host reaches it through `adb forward`, which arrives here
- * as a loopback connection.
+ * Ethernet and two of the USB modes: through `adb forward` the host arrives as a loopback
+ * connection, and with USB tethering on the tether's network interface. The socket is bound
+ * to every interface, so a tether that comes up later is covered without a restart.
  */
 class TcpListenerStub(
     port: Int = TcpTransportStub.DEFAULT_PORT
@@ -65,7 +61,11 @@ class TcpListenerStub(
             serverSocket = null
             thread?.interrupt()
             thread = null
-            TransportStatus.tcpActive = false
+            // The session thread reports its own end a moment later; a caller that restarts
+            // the listener right away must already see the link as down.
+            if (TransportStatus.linkTransport != HostSession.TRANSPORT_ACCESSORY) {
+                TransportStatus.tcpActive = false
+            }
             TransportStatus.tcpState = TransportStatus.State.STOPPED
         }
     }
@@ -100,7 +100,6 @@ class TcpListenerStub(
                 if (current(token)) {
                     running = false
                     serverSocket = null
-                    TransportStatus.tcpActive = false
                     TransportStatus.tcpState = TransportStatus.State.STOPPED
                 }
             }
@@ -135,58 +134,25 @@ class TcpListenerStub(
         val remote = socket.inetAddress
         val address = remote?.hostAddress ?: "?"
         val loopback = remote?.isLoopbackAddress == true
-        var admitted = false
         try {
             clientSocket = socket
-            // Decide whether this host may stay before reading anything from it.
-            if (!admit(socket, config, address, loopback) || !current(token)) {
-                TransportStatus.tcpRejected += 1
-                Diagnostics.logInfo("tcp_rejected")
-                return
-            }
-            admitted = true
-            TransportStatus.tcpConnections += 1
-            TransportStatus.lastTcpConnectionAt = System.currentTimeMillis()
-            TransportStatus.lastHostAddress = address
             // An input-only session (for example the keyboard) can be silent for a long
             // time, so by default rely on TCP keep-alive instead of a read timeout.
             socket.soTimeout = config.idleTimeoutSec * 1000
             socket.keepAlive = config.keepAlive
             socket.tcpNoDelay = config.noDelay
-            // Never replay input that was queued while no host was connected.
-            TransportOutbox.tcpQueue.drain()
-            val senderLoop = TcpSenderLoop(TransportOutbox.tcpQueue, config.sendPollMs.toLong())
-            senderLoop.start(socket.getOutputStream())
-            // Nothing decoded for an earlier host carries over to this one.
-            AppServices.decoderController.onSessionStarted()
-            sendCapabilities()
-            // DeviceInfo follows the first Capabilities; profile sync starts from there.
-            HostLink.connected(address)
-            // The panel may still be switching modes; tell the host if the rate changes.
-            ClientDisplay.onRefreshChanged = { if (clientSocket === socket) sendCapabilities() }
-            TransportStatus.tcpActive = true
-            try {
-                TcpPacketLoop().run(socket.getInputStream())
-            } catch (_: SocketTimeoutException) {
-                Diagnostics.logInfo("tcp_idle_timeout")
-            } finally {
-                senderLoop.stop()
-            }
+            // The session itself is the same whatever carries it; see HostSession.
+            HostSession(
+                config = config,
+                admit = { admit(socket, config, address, loopback) },
+                stillWanted = { current(token) }
+            ).run(socket.getInputStream(), socket.getOutputStream(), address)
         } catch (e: Exception) {
-            if (admitted && current(token)) Diagnostics.logError("tcp_session_ended ${e.javaClass.simpleName}: ${e.message}")
+            if (current(token)) Diagnostics.logError("tcp_connection_failed ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             runCatching { socket.close() }
-            if (admitted) {
-                HostLink.disconnected()
-                ClientDisplay.onRefreshChanged = null
-                // Frees the codec; the next host starts a new stream with its own Configure.
-                AppServices.decoderController.onSessionEnded()
-            }
-            // A newer run may already own these; only clear what is still ours.
-            if (clientSocket === socket) {
-                clientSocket = null
-                TransportStatus.tcpActive = false
-            }
+            // A newer run may already own this; only clear what is still ours.
+            if (clientSocket === socket) clientSocket = null
         }
     }
 
@@ -201,35 +167,16 @@ class TcpListenerStub(
             runCatching { NetworkInterface.getByInetAddress(local)?.name }.getOrNull(),
             loopback || local?.isLoopbackAddress == true
         )
-        if (!HostPolicy.networkAllows(config.network, kind)) return false
-        return when (HostPolicy.decide(config, address, loopback)) {
+        if (!HostPolicy.networkAllows(config.network, kind, config.usbTether)) return false
+        val allowed = when (HostPolicy.decide(config, address, loopback, kind)) {
             HostPolicy.Decision.ALLOW -> true
             HostPolicy.Decision.DENY -> false
             HostPolicy.Decision.ASK -> HostApprovals.ask(address, loopback)
         }
+        // How this host arrived, for the list of remembered PCs.
+        if (allowed) TransportStatus.lastHostRoute = HostRegistry.routeOf(kind)
+        return allowed
     }
-
-    /**
-     * `data_type 17`, `codecMask u32le`, `flags u32le`, then `refreshHz u16le`: the refresh
-     * rate of this tablet's display in whole Hz (0 = unknown), so the host need not send
-     * more frames than can be shown.
-     */
-    private fun sendCapabilities() {
-        // Listing the codecs is slow, and the answer does not change while the app runs.
-        val codecMask = cachedCodecMask ?: CodecCapabilities.getCodecMask().also { cachedCodecMask = it }
-        val packet = Packet.Capabilities(
-            codecMask = codecMask,
-            flags = com.supermarsx.uberdisplay.protocol.DeviceProtocol.CLIENT_CAP_FLAGS,
-            refreshHz = ClientDisplay.refreshHz
-        )
-        val framed = FramedPacketWriter().write(packet)
-        if (framed.isNotEmpty()) {
-            TransportOutbox.tcpQueue.enqueue(framed)
-        }
-    }
-
-    @Volatile
-    private var cachedCodecMask: Int? = null
 
     private companion object {
         const val BIND_ATTEMPTS = 5

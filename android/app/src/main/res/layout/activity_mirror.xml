@@ -45,14 +45,10 @@
                     android:orientation="vertical"
                     android:padding="28dp">
 
-                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                    <com.supermarsx.uberdisplay.ui.HourglassView
                         android:id="@+id/waitingSpinner"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:indeterminate="true"
-                        app:indicatorColor="@color/ud_primary"
-                        app:indicatorSize="36dp"
-                        app:trackThickness="3dp" />
+                        android:layout_width="48dp"
+                        android:layout_height="48dp" />
 
                     <TextView
                         android:id="@+id/waitingTitle"
@@ -87,6 +83,15 @@
         </androidx.constraintlayout.widget.ConstraintLayout>
     </FrameLayout>
 
+    <!-- Marks touches and the pen. Watches only: takes no input and is drawn on the device alone. -->
+    <com.supermarsx.uberdisplay.ui.TouchFeedbackView
+        android:id="@+id/touchFeedback"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
+
     <com.supermarsx.uberdisplay.input.PcKeyboardView
         android:id="@+id/keyboardOverlay"
         android:layout_width="match_parent"
@@ -96,16 +101,22 @@
         android:padding="6dp"
         android:visibility="gone" />
 
-    <!-- Floating controls: a small handle plus a panel that can be hidden. -->
-    <LinearLayout
+    <!-- Shown only while the picture is zoomed or moved in Zoom mode. -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/pictureResetZoom"
+        style="@style/Widget.UD.Button.Tonal"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="10dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:alpha="0.85"
+        android:minHeight="36dp"
+        android:text="@string/picture_reset_zoom"
+        android:textSize="13sp"
+        android:visibility="gone" />
 
+    <!-- Floating controls: a small movable handle plus a panel that can be hidden. Both are
+         direct children, placed by MenuButtonController. -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/controlsHandle"
             style="@style/Widget.UD.Button.Tonal"
@@ -120,7 +131,7 @@
             android:id="@+id/controlsPanel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginHorizontal="12dp"
             android:clickable="true"
             android:focusable="false"
             app:cardBackgroundColor="@color/ud_scrim">
@@ -191,6 +202,31 @@
                             android:layout_marginStart="8dp"
                             android:text="@string/rotate" />
 
+                        <!-- Picture mode: how the picture is placed, the zoom step, and two-finger zoom. -->
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pictureModeButton"
+                            style="@style/Widget.UD.Button.Outlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/pref_picture_mode" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pictureZoomButton"
+                            style="@style/Widget.UD.Button.Outlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/picture_mode_zoom" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pictureLocalZoomButton"
+                            style="@style/Widget.UD.Button.Outlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/picture_menu_local_zoom_off" />
+
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/sessionToggleButton"
                             style="@style/Widget.UD.Button.Outlined"
@@ -206,6 +242,23 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:text="@string/shortcuts" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/diagnosticsButton"
+                            style="@style/Widget.UD.Button.Outlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/diagnostics_title" />
+
+                        <com.supermarsx.uberdisplay.help.HelpButton
+                            android:id="@+id/helpButton"
+                            style="@style/Widget.UD.Button.Outlined"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:tag="second-screen"
+                            android:text="@string/help_title" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/disconnectButton"
@@ -245,5 +298,4 @@
                     android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-    </LinearLayout>
 </com.supermarsx.uberdisplay.ui.InputSurfaceLayout>

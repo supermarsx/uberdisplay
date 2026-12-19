@@ -15,6 +15,7 @@ class InputSenderStub : InputSender {
         val packet = Packet.Touch(points = points)
         val bytes = writer.write(packet)
         senderQueue.enqueue(bytes)
+        InputStats.touchPackets.incrementAndGet()
         Log.d(
             "InputSenderStub",
             "touch action=${event.actionMasked} pointers=${points.size} bytes=${bytes.size}"
@@ -39,6 +40,7 @@ class InputSenderStub : InputSender {
         )
         val bytes = writer.write(packet)
         senderQueue.enqueue(bytes)
+        InputStats.penPackets.incrementAndGet()
         Log.d(
             "InputSenderStub",
             "pen action=${event.actionMasked} pressure=$pressure bytes=${bytes.size}"
@@ -49,17 +51,20 @@ class InputSenderStub : InputSender {
     fun sendPenRaw(flags: Int, x: Int, y: Int, pressure: Int, rotation: Int, tilt: Int) {
         val packet = Packet.Pen(flags, x, y, pressure, rotation, tilt)
         senderQueue.enqueue(writer.write(packet))
+        InputStats.penPackets.incrementAndGet()
     }
 
     fun sendTouchPoints(points: List<Packet.TouchPoint>) {
         if (points.isEmpty()) return
         senderQueue.enqueue(writer.write(Packet.Touch(points = points)))
+        InputStats.touchPackets.incrementAndGet()
     }
 
     override fun sendKey(keyCode: Int, down: Boolean) {
         val packet = Packet.Keyboard(keyCode = keyCode, down = down)
         val bytes = writer.write(packet)
         senderQueue.enqueue(bytes)
+        InputStats.keyPackets.incrementAndGet()
         Log.d("InputSenderStub", "key code=$keyCode down=$down bytes=${bytes.size}")
     }
 

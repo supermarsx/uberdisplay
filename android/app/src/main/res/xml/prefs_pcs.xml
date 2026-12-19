@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:key="cat_pcs_now" android:title="@string/pcs_category_now" app:iconSpaceReserved="false">
+        <Preference android:key="pcs_status" android:title="@string/pcs_status_title" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="pcs_pair" android:title="@string/pair_title" android:summary="@string/pcs_pair_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_pcs_list" android:title="@string/pcs_category_list" app:iconSpaceReserved="false">
+        <Preference android:key="pcs_empty" android:title="@string/pcs_empty_title" android:summary="@string/pcs_empty_summary" android:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_allowed" android:title="@string/settings_category_allowed" app:iconSpaceReserved="false">
+        <ListPreference android:key="connection_allow" android:title="@string/pref_conn_allow"
+            android:entries="@array/connection_allow_entries" android:entryValues="@array/connection_allow_values"
+            android:defaultValue="anyone" android:summary="%s" app:iconSpaceReserved="false" />
+        <EditTextPreference android:key="connection_single_host" android:title="@string/pref_conn_single_host"
+            android:dialogMessage="@string/pref_conn_single_host_help" app:iconSpaceReserved="false" />
+        <Preference android:key="connection_approved_manage" android:title="@string/pref_conn_approved"
+            app:iconSpaceReserved="false" />
+        <Preference android:key="connection_allow_note" android:title="@string/pref_conn_allow_note"
+            android:summary="@string/pref_conn_allow_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_pcs_forget" android:title="@string/pcs_category_forget" app:iconSpaceReserved="false">
+        <Preference android:key="pcs_forget_all" android:title="@string/pcs_forget_all_title" android:summary="@string/pcs_forget_all_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

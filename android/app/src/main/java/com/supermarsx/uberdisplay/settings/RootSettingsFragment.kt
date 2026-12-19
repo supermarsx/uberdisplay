@@ -24,6 +24,7 @@ import android.content.Intent
 import com.supermarsx.uberdisplay.transport.TransportStatus
 import com.supermarsx.uberdisplay.protocol.ProtocolConstants
 import com.supermarsx.uberdisplay.transport.ConnectionSettings
+import com.supermarsx.uberdisplay.transport.HostRegistry
 import com.supermarsx.uberdisplay.transport.KnownHosts
 import com.supermarsx.uberdisplay.sync.DeviceSync
 import com.supermarsx.uberdisplay.ui.SessionUi
@@ -33,6 +34,8 @@ import com.supermarsx.uberdisplay.actionmenu.ActionMenuSender
 class RootSettingsFragment : PreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val screen = requireArguments().getInt(ARG_SCREEN)
+        // Before the rows exist: a list row stores its default the moment it is created.
+        GesturePrefs.migrate(preferenceManager.sharedPreferences)
         setPreferencesFromResource(screen, rootKey)
         // Each tab holds a subset of the preferences; every hook below skips what is absent.
         wireSonarPenPreferences()
@@ -45,6 +48,15 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         wireConnection()
         wireSync()
         wirePenTest()
+        PenButtonPrefs.wire(this)
+        PicturePrefs.wire(this)
+        TouchFeedbackPrefs.wire(this)
+        GesturePrefs.wire(this)
+        KeyFeedbackPrefs.wire(this)
+        TouchpadLayoutPrefs.wire(this)
+        DeckPrefs.wire(this)
+        PcsPrefs.wire(this)
+        KeyboardLocaleUi.wire(this)
         wireLicenses()
         updateTransportStatus()
     }
@@ -90,7 +102,7 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
             }
         }
         val live = listOf(
-            "connection_allow", "connection_network", "connection_mode", "connection_no_delay",
+            "connection_allow", "connection_network", "connection_mode", "connection_usb_mode", "connection_no_delay",
             "connection_keep_alive", "connection_send_poll", "connection_idle_timeout"
         )
         for (key in live) {
@@ -106,7 +118,7 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         findPreference<Preference>("connection_auto_listen")?.setOnPreferenceChangeListener { _, value ->
             // Nothing else is holding the listener open while Settings is in front.
             view?.post {
-                if (value == true) SessionUi.ensureStarted(context) else SessionUi.stop()
+                com.supermarsx.uberdisplay.ui.ListenerLifecycle.evaluate()
                 updateTransportStatus()
             }
             true
@@ -119,6 +131,19 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
             updateTransportStatus()
             // The listener thread reports its state a moment later.
             view?.postDelayed({ if (isAdded) updateTransportStatus() }, 600)
+            true
+        }
+        findPreference<Preference>("usb_tether_settings")?.setOnPreferenceClickListener {
+            if (!com.supermarsx.uberdisplay.transport.UsbTether.openSettings(context)) {
+                android.widget.Toast.makeText(context, R.string.usb_tether_no_settings, android.widget.Toast.LENGTH_LONG).show()
+            }
+            true
+        }
+        findPreference<Preference>("usb_accessory_connect")?.setOnPreferenceClickListener {
+            // Connecting needs the listener; a session screen normally starts it.
+            SessionUi.ensureStarted(context)
+            com.supermarsx.uberdisplay.transport.AccessoryLink.connectFromUser()
+            view?.postDelayed({ if (isAdded) updateAddress() }, 600)
             true
         }
         findPreference<Preference>("usb_developer_options")?.setOnPreferenceClickListener {
@@ -153,58 +178,11 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
             )
             true
         }
-        findPreference<Preference>("hosts_seen_list")?.setOnPreferenceClickListener {
-            showHostsSeen()
+        findPreference<Preference>("pcs_open")?.setOnPreferenceClickListener {
+            (activity as? SettingsActivity)?.showTab(R.xml.prefs_pcs)
             true
         }
         updateSync()
-    }
-
-    private fun describeHost(host: KnownHosts.Host, connected: Boolean): String {
-        val context = requireContext()
-        val name = if (KnownHosts.isLoopback(host.address)) {
-            getString(R.string.host_usb_long)
-        } else {
-            host.address
-        }
-        val seen = if (connected) {
-            getString(R.string.hosts_seen_now)
-        } else {
-            android.text.format.DateUtils.formatDateTime(
-                context, host.lastConnectedMs,
-                android.text.format.DateUtils.FORMAT_SHOW_DATE or
-                    android.text.format.DateUtils.FORMAT_SHOW_TIME or
-                    android.text.format.DateUtils.FORMAT_ABBREV_MONTH
-            )
-        }
-        return getString(R.string.hosts_seen_line, name, seen)
-    }
-
-    /** The PCs this tablet has met, newest first; the one connected now is marked. */
-    private fun hostLines(limit: Int): List<String> {
-        val prefs = preferenceManager.sharedPreferences ?: return emptyList()
-        val hosts = KnownHosts.load(prefs)
-        val current = if (TransportStatus.tcpActive) TransportStatus.lastHostAddress else ""
-        val lines = hosts.take(limit).map { describeHost(it, it.address == current) }
-        return if (hosts.size > limit) lines + getString(R.string.hosts_seen_more, hosts.size - limit) else lines
-    }
-
-    private fun showHostsSeen() {
-        val prefs = preferenceManager.sharedPreferences ?: return
-        val lines = hostLines(KnownHosts.MAX_HOSTS)
-        val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.pref_hosts_seen)
-            .setPositiveButton(android.R.string.ok, null)
-        if (lines.isEmpty()) {
-            builder.setMessage(R.string.hosts_seen_none)
-        } else {
-            builder.setMessage(lines.joinToString("\n"))
-                .setNeutralButton(R.string.hosts_seen_forget) { _, _ ->
-                    KnownHosts.forget(prefs)
-                    updateSync()
-                }
-        }
-        builder.show()
     }
 
     /** Sync status, the PCs seen, and a name the PC may just have given this tablet. */
@@ -214,8 +192,6 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         val context = requireContext()
         status.summary = DeviceSync.statusText(context)
         findPreference<Preference>("profile_sync_now")?.isEnabled = DeviceSync.enabled
-        findPreference<Preference>("hosts_seen_list")?.summary =
-            hostLines(3).ifEmpty { listOf(getString(R.string.hosts_seen_none)) }.joinToString("\n")
         findPreference<EditTextPreference>("device_name")?.let { pref ->
             val stored = preferenceManager.sharedPreferences?.getString("device_name", null).orEmpty()
             if (pref.text.orEmpty() != stored) pref.text = stored
@@ -238,6 +214,28 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
 
     private fun updateConnectionDependents() {
         val settings = SessionUi.settings(requireContext())
+        // The USB mode is a sub-setting of "USB cable": greyed out while Wi-Fi is chosen.
+        findPreference<ListPreference>("connection_usb_mode")?.let { pref ->
+            pref.isEnabled = settings.usbMode
+            // Home may have changed it while this screen was in the background.
+            if (pref.value != settings.usbKind) pref.value = settings.usbKind
+        }
+        // Shown always; a row that does not apply to the chosen USB mode is disabled and
+        // its summary says which mode it belongs to.
+        fun modeRow(key: String, applies: Boolean, summary: Int, reason: Int) {
+            findPreference<Preference>(key)?.apply {
+                isEnabled = applies
+                setSummary(if (applies) summary else reason)
+            }
+        }
+        modeRow(
+            "usb_tether_settings", settings.usbTether,
+            R.string.usb_action_tether_summary, R.string.usb_row_needs_tether
+        )
+        modeRow(
+            "usb_accessory_connect", settings.usbAccessory,
+            R.string.usb_action_connect_summary, R.string.usb_row_needs_accessory
+        )
         findPreference<Preference>("connection_single_host")?.isEnabled = settings.allow == "single"
         findPreference<Preference>("connection_approved_manage")?.apply {
             isEnabled = settings.allow == "approved"
@@ -280,12 +278,23 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
 
     private fun updateAddress() {
         val context = requireContext()
-        findPreference<Preference>("usb_check")?.summary =
-            com.supermarsx.uberdisplay.ui.UsbCheck.describe(context)
         val pref = findPreference<Preference>("device_address") ?: return
+        val usbStatus = com.supermarsx.uberdisplay.ui.UsbStatus
+        val settings = SessionUi.settings(context)
+        val facts = if (settings.usbMode) usbStatus.gather(context) else null
+        findPreference<Preference>("usb_check")?.summary =
+            if (facts == null) getString(R.string.usb_status_not_usb) else usbStatus.text(context, facts)
+        findPreference<Preference>("aoap_status")?.summary = when {
+            !settings.usbAccessory -> getString(R.string.aoap_status_summary)
+            facts != null -> usbStatus.nextText(context, facts)
+            else -> getString(R.string.aoap_status_waiting)
+        }
         val port = getString(R.string.address_port, SessionUi.port(context))
         val addresses = SessionUi.addresses(context)
         pref.summary = when {
+            settings.usbAccessory -> getString(R.string.address_usb)
+            settings.usbTether -> (facts?.tether?.address ?: getString(R.string.address_tether_off)) +
+                "  ·  " + port
             SessionUi.isUsbMode(context) -> getString(R.string.address_usb) + "  ·  " + port
             addresses.isEmpty() -> getString(R.string.address_none_hint)
             else -> addresses.joinToString("\n") + "\n" + port
@@ -330,7 +339,48 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
-        findPreference<Preference>("about_app")?.summary = getString(R.string.home_tagline)
+        findPreference<Preference>("about_app")?.summary = getString(R.string.about_app_summary)
+        findPreference<Preference>("about_host_third_party")?.apply {
+            // Only when the host's own list was bundled with this build.
+            isVisible = LibrariesActivity.credits(context)?.hostListBundled == true
+            setOnPreferenceClickListener {
+                startActivity(
+                    Intent(context, LibrariesActivity::class.java)
+                        .putExtra(LibrariesActivity.EXTRA_SHOW_TEXT, LibrariesActivity.HOST_LIST)
+                        .putExtra(LibrariesActivity.EXTRA_TITLE, getString(R.string.libraries_host_title))
+                )
+                true
+            }
+        }
+        findPreference<Preference>("about_credits")?.apply {
+            val credits = LibrariesActivity.credits(context)
+            if (credits == null) {
+                summary = getString(R.string.about_credits_unavailable)
+                isSelectable = false
+                return@apply
+            }
+            summary = getString(R.string.about_credits_fonts, credits.fonts.joinToString(", ") { it.first }) +
+                "\n" + resources.getQuantityString(
+                    R.plurals.about_credits_artwork, credits.works.size, credits.works.size
+                )
+            setOnPreferenceClickListener {
+                val lines = ArrayList<String>()
+                lines += getString(R.string.about_credits_fonts_header)
+                credits.fonts.mapTo(lines) { getString(R.string.about_credits_font_line, it.first, it.second) }
+                lines += ""
+                lines += getString(R.string.about_credits_artwork_header)
+                credits.works.mapTo(lines) {
+                    getString(R.string.about_credits_work_line, it.title, it.artist, it.date)
+                }
+                if (credits.note.isNotEmpty()) lines += listOf("", credits.note)
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.about_credits_title)
+                    .setMessage(lines.joinToString("\n"))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                true
+            }
+        }
         findPreference<Preference>("about_device")?.summary = getString(
             R.string.about_device_summary,
             listOfNotNull(android.os.Build.MANUFACTURER, android.os.Build.MODEL).joinToString(" "),
@@ -571,12 +621,6 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         val host = activity as? SettingsActivity ?: return
         val key = host.takeHighlight(requireArguments().getInt(ARG_SCREEN)) ?: return
         val target = findPreference<Preference>(key) ?: return
-        // A setting folded away under "Advanced" has no row until its group is opened.
-        target.parent?.let { group ->
-            if (group.initialExpandedChildrenCount != Int.MAX_VALUE) {
-                group.initialExpandedChildrenCount = Int.MAX_VALUE
-            }
-        }
         scrollToPreference(key)
         flash(key, FLASH_TRIES)
     }
@@ -630,6 +674,36 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+        wireMenuButton()
+    }
+
+    /** The Menu button rows: the reset, and the two rows that depend on the auto-hide choice. */
+    private fun wireMenuButton() {
+        val mode = findPreference<ListPreference>("menu_button_auto_hide") ?: return
+        fun update(value: String?) {
+            // Shown disabled with the reason rather than hidden.
+            findPreference<Preference>("menu_button_hide_delay")?.apply {
+                isEnabled = value != "never"
+                setSummary(if (isEnabled) R.string.pref_menu_button_delay_summary else R.string.pref_menu_button_delay_off)
+            }
+            findPreference<Preference>("menu_button_idle_opacity")?.apply {
+                isEnabled = value != "never" && value != "hide"
+                setSummary(if (isEnabled) R.string.pref_menu_button_opacity_summary else R.string.pref_menu_button_opacity_off)
+            }
+        }
+        update(mode.value)
+        mode.setOnPreferenceChangeListener { _, value ->
+            update(value as? String)
+            true
+        }
+        findPreference<Preference>("menu_button_reset")?.setOnPreferenceClickListener {
+            val context = requireContext()
+            com.supermarsx.uberdisplay.ui.MenuButtonController.resetPositions(
+                androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+            )
+            android.widget.Toast.makeText(context, R.string.menu_button_reset_done, android.widget.Toast.LENGTH_SHORT).show()
+            true
+        }
     }
 
     private fun wireMacros() {
@@ -647,7 +721,8 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         val shortcutKeys = listOf(
             "gesture_two_finger_tap", "gesture_three_finger_tap", "pen_macro_click",
             "pen_macro_double_click", "pen_macro_swipe_up", "pen_macro_swipe_down",
-            "pen_macro_swipe_left", "pen_macro_swipe_right", "sonarpen_button_macro"
+            "pen_macro_swipe_left", "pen_macro_swipe_right", "sonarpen_button_macro",
+            "touchpad_custom_a", "touchpad_custom_b", "touchpad_custom_c"
         )
         for (key in shortcutKeys) {
             findPreference<Preference>(key)?.setOnPreferenceChangeListener { _, value ->
@@ -704,8 +779,139 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         }.getOrNull()
     }
 
+    // region this device
+
+    private fun updateDeviceDisplay() {
+        if (findPreference<Preference>("device_display_now") == null &&
+            findPreference<Preference>("device_display_report") == null
+        ) return
+        val context = requireContext().applicationContext
+        // Listing the decoders is slow the first time.
+        Thread({
+            val snapshot = try {
+                com.supermarsx.uberdisplay.media.DeviceDisplay.probe(context)
+            } catch (e: RuntimeException) {
+                Diagnostics.logError("display_probe_failed", e)
+                return@Thread
+            }
+            Diagnostics.logInfo("display_caps " + com.supermarsx.uberdisplay.media.DeviceDisplay.summary(snapshot))
+            view?.post { if (isAdded) showDeviceDisplay(snapshot) }
+        }, "display-probe").start()
+    }
+
+    private fun showDeviceDisplay(snapshot: com.supermarsx.uberdisplay.media.DeviceDisplay.Snapshot) {
+        val display = com.supermarsx.uberdisplay.media.DeviceDisplay
+        val now = getString(
+            R.string.device_now_summary, snapshot.current.width, snapshot.current.height,
+            display.formatHz(snapshot.current.refresh), snapshot.densityDpi
+        )
+        val max = snapshot.maxResolution
+        val most = getString(
+            R.string.device_max_summary, max.width, max.height, display.formatHz(snapshot.maxRefresh),
+            display.hdrNames(snapshot.hdrMask).joinToString(", ").ifEmpty { getString(R.string.device_hdr_none) }
+        )
+        val modes = snapshot.modes.map {
+            getString(R.string.device_mode_line, it.width, it.height, display.formatHz(it.refresh))
+        }
+        val codecs = snapshot.codecs.map {
+            getString(
+                R.string.device_codec_line, display.codecName(it.codecId),
+                getString(if (it.hardware) R.string.device_codec_hardware else R.string.device_codec_software),
+                it.maxWidth, it.maxHeight, it.maxFpsAtMax
+            ) + (display.rateFor(snapshot, it.codecId)?.let { rate ->
+                getString(R.string.device_codec_rate_at, rate.fps, rate.width, rate.height)
+            } ?: "")
+        }.ifEmpty { listOf(getString(R.string.device_codecs_none)) }
+        val note = getString(R.string.device_natural_note)
+        findPreference<Preference>("device_display_now")?.summary = now
+        findPreference<Preference>("device_display_max")?.summary = most
+        findPreference<Preference>("device_display_codecs")?.summary = codecs.joinToString("\n")
+        fun dialog(title: Int, lines: List<String>) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(title)
+                .setMessage(lines.joinToString("\n"))
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
+        findPreference<Preference>("device_display_modes")?.apply {
+            summary = resources.getString(R.string.device_modes_summary, modes.size)
+            setOnPreferenceClickListener {
+                dialog(R.string.pref_device_modes, modes + "" + note)
+                true
+            }
+        }
+        findPreference<Preference>("device_display_report")?.apply {
+            summary = now + "\n" + most
+            setOnPreferenceClickListener {
+                dialog(
+                    R.string.pref_device_report,
+                    listOf(getString(R.string.pref_device_now) + ": " + now, most, "") +
+                        codecs + "" + (listOf(getString(R.string.pref_device_modes) + ":") + modes) + "" + note
+                )
+                true
+            }
+        }
+    }
+
+    // endregion
+
+    // What the cable, the accessory and the tether are doing changes without telling us.
+    private val usbTicker = object : Runnable {
+        override fun run() {
+            if (!isAdded || !isResumed) return
+            updateAddress()
+            view?.postDelayed(this, 2000)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        view?.removeCallbacks(usbTicker)
+    }
+
+    /** The Battery rows of the Advanced tab: live state, the system screen, the list. */
+    private fun updateBattery() {
+        val context = context ?: return
+        findPreference<Preference>("battery_status")?.summary =
+            com.supermarsx.uberdisplay.power.BatterySaver.describe(context)
+        findPreference<Preference>("battery_optimisation")?.apply {
+            setSummary(
+                if (com.supermarsx.uberdisplay.power.BatterySaver.exempt(context)) R.string.battery_optimisation_exempt
+                else R.string.battery_optimisation_restricted
+            )
+            setOnPreferenceClickListener {
+                if (!com.supermarsx.uberdisplay.power.BatterySaver.openOptimisationSettings(context)) {
+                    setSummary(R.string.battery_optimisation_unavailable)
+                }
+                true
+            }
+        }
+        val mode = findPreference<androidx.preference.ListPreference>("battery_saver_mode")
+        val below = findPreference<Preference>("battery_saver_below")
+        below?.isEnabled = mode?.value == com.supermarsx.uberdisplay.power.BatteryPolicy.MODE_BELOW
+        mode?.setOnPreferenceChangeListener { _, value ->
+            below?.isEnabled = value == com.supermarsx.uberdisplay.power.BatteryPolicy.MODE_BELOW
+            view?.post { updateBattery() }
+            true
+        }
+        findPreference<Preference>("permissions_open")?.setOnPreferenceClickListener {
+            startActivity(Intent(context, com.supermarsx.uberdisplay.ui.PermissionsActivity::class.java))
+            true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        // The refresh rates on offer are the display's own, read each time the tab shows.
+        findPreference<ListPreference>(com.supermarsx.uberdisplay.ui.RefreshMode.KEY)
+            ?.let { com.supermarsx.uberdisplay.ui.RefreshSetting.bind(it) }
+        updateDeviceDisplay()
+        updateBattery()
+        if (findPreference<Preference>("usb_check") != null) {
+            com.supermarsx.uberdisplay.transport.AccessoryLink.refresh()
+            view?.removeCallbacks(usbTicker)
+            view?.postDelayed(usbTicker, 2000)
+        }
         updateRootStatus()
         updateSonarPenStatus()
         updateTransportStatus()
@@ -758,6 +964,21 @@ class RootSettingsFragment : PreferenceFragmentCompat() {
         diagnosticsPref?.setOnPreferenceChangeListener { _, newValue ->
             Diagnostics.setEnabled(newValue as Boolean)
             true
+        }
+        findPreference<Preference>("screen_test_open")?.setOnPreferenceClickListener {
+            startActivity(
+                Intent(requireContext(), com.supermarsx.uberdisplay.screentest.ScreenTestActivity::class.java)
+            )
+            true
+        }
+        // The Advanced tab and the About tab each have a row that opens the screen.
+        for (key in listOf("diagnostics_open", "about_diagnostics")) {
+            findPreference<Preference>(key)?.setOnPreferenceClickListener {
+                startActivity(
+                    Intent(requireContext(), com.supermarsx.uberdisplay.diagnostics.DiagnosticsActivity::class.java)
+                )
+                true
+            }
         }
     }
 

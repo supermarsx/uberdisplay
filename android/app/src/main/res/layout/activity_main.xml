@@ -127,6 +127,24 @@
                                 android:text="@string/home_ready_detail_wifi"
                                 android:textAppearance="@style/TextAppearance.UD.Body" />
 
+                            <TextView
+                                android:id="@+id/discoveryStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="@string/discovery_not_announced"
+                                android:textAppearance="@style/TextAppearance.UD.Body"
+                                android:textSize="13sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/hostsButton"
+                                style="@style/Widget.UD.Button.Tonal"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:minHeight="48dp"
+                                android:text="@string/hosts_open" />
+
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
@@ -167,6 +185,15 @@
                                     android:textSize="13sp" />
                             </LinearLayout>
 
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/pairButton"
+                                style="@style/Widget.UD.Button.Tonal"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:minHeight="48dp"
+                                android:text="@string/pair_title" />
+
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -202,6 +229,95 @@
                                     android:text="@string/mode_usb"
                                     app:icon="@drawable/ic_usb" />
                             </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                            <LinearLayout
+                                android:id="@+id/usbPanel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <com.google.android.material.button.MaterialButtonToggleGroup
+                                    android:id="@+id/usbKindToggle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    app:selectionRequired="true"
+                                    app:singleSelection="true">
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/usbKindAuto"
+                                        style="@style/Widget.UD.Button.Toggle"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:minHeight="48dp"
+                                        android:text="@string/usb_mode_auto_short" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/usbKindAdb"
+                                        style="@style/Widget.UD.Button.Toggle"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:minHeight="48dp"
+                                        android:text="@string/usb_mode_adb_short" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/usbKindAccessory"
+                                        style="@style/Widget.UD.Button.Toggle"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:minHeight="48dp"
+                                        android:text="@string/usb_mode_accessory_short" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/usbKindTether"
+                                        style="@style/Widget.UD.Button.Toggle"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:minHeight="48dp"
+                                        android:text="@string/usb_mode_tether_short" />
+                                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                                <TextView
+                                    android:id="@+id/usbSummary"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:textAppearance="@style/TextAppearance.UD.Body"
+                                    android:textColor="@color/ud_primary"
+                                    android:textSize="13sp" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="16dp"
+                                    android:text="@string/usb_status_title"
+                                    android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                                <TextView
+                                    android:id="@+id/usbStatus"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:lineSpacingExtra="2dp"
+                                    android:textAppearance="@style/TextAppearance.UD.Body"
+                                    android:textSize="13sp" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/usbAction"
+                                    style="@style/Widget.UD.Button.Tonal"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:minHeight="48dp"
+                                    android:visibility="gone" />
+                            </LinearLayout>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -355,6 +471,98 @@
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/touchpadButton"
+                        style="@style/Widget.UD.Card.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/gap">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="@dimen/card_padding">
+
+                            <ImageView
+                                android:layout_width="56dp"
+                                android:layout_height="56dp"
+                                android:background="@drawable/bg_icon_tile"
+                                android:importantForAccessibility="no"
+                                android:padding="14dp"
+                                android:src="@drawable/ic_touchpad"
+                                app:tint="@color/ud_gold" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="16dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/action_touchpad_title"
+                                    android:textAppearance="@style/TextAppearance.UD.Title" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/action_touchpad_body"
+                                    android:textAppearance="@style/TextAppearance.UD.Body" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/deckButton"
+                        style="@style/Widget.UD.Card.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/gap">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="@dimen/card_padding">
+
+                            <ImageView
+                                android:layout_width="56dp"
+                                android:layout_height="56dp"
+                                android:background="@drawable/bg_icon_tile"
+                                android:importantForAccessibility="no"
+                                android:padding="14dp"
+                                android:src="@drawable/ic_deck"
+                                app:tint="@color/ud_gold" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="16dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/action_deck_title"
+                                    android:textAppearance="@style/TextAppearance.UD.Title" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="@string/action_deck_body"
+                                    android:textAppearance="@style/TextAppearance.UD.Body" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/gap">
@@ -460,6 +668,13 @@
                     android:layout_weight="1"
                     android:textAppearance="@style/TextAppearance.UD.Body"
                     android:textSize="13sp" />
+
+                <com.supermarsx.uberdisplay.help.HelpButton
+                    android:id="@+id/helpButton"
+                    style="@style/Widget.UD.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/help_title" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/guideButton"

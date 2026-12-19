@@ -1,0 +1,307 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ======================================================================
+         Progress. Indeterminate progress is the hourglass: use
+         com.supermarsx.uberdisplay.ui.HourglassView in layouts. A stock ProgressBar
+         gets the same glass as its indeterminate drawable from the theme, and bars
+         that show a real amount are gold.
+         ====================================================================== -->
+    <style name="Widget.UD.Hourglass" parent="">
+        <item name="hourglassColor">@color/ud_gold</item>
+    </style>
+
+    <style name="Widget.UD.ProgressBar" parent="Widget.AppCompat.ProgressBar">
+        <item name="android:indeterminateDrawable">@drawable/ud_hourglass_spinner</item>
+        <item name="android:indeterminateTint">@null</item>
+        <item name="android:minWidth">24dp</item>
+        <item name="android:minHeight">24dp</item>
+        <item name="android:maxWidth">48dp</item>
+        <item name="android:maxHeight">48dp</item>
+    </style>
+
+    <style name="Widget.UD.ProgressBar.Small">
+        <item name="android:minWidth">16dp</item>
+        <item name="android:minHeight">16dp</item>
+        <item name="android:maxWidth">16dp</item>
+        <item name="android:maxHeight">16dp</item>
+    </style>
+
+    <style name="Widget.UD.ProgressBar.Large">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:maxWidth">96dp</item>
+        <item name="android:maxHeight">96dp</item>
+    </style>
+
+    <style name="Widget.UD.ProgressBar.Horizontal" parent="Widget.AppCompat.ProgressBar.Horizontal">
+        <item name="android:progressTint">@color/ud_gold</item>
+        <item name="android:progressBackgroundTint">@color/ud_border</item>
+        <item name="android:secondaryProgressTint">@color/ud_gold</item>
+        <item name="android:indeterminateTint">@color/ud_gold</item>
+    </style>
+
+    <style name="Widget.UD.LinearProgress" parent="Widget.Material3.LinearProgressIndicator">
+        <item name="indicatorColor">@color/ud_gold</item>
+        <item name="trackColor">@color/ud_raised_high</item>
+        <item name="trackCornerRadius">2dp</item>
+    </style>
+
+    <style name="Widget.UD.CircularProgress" parent="Widget.Material3.CircularProgressIndicator">
+        <item name="indicatorColor">@color/ud_gold</item>
+        <item name="trackColor">@color/ud_raised_high</item>
+    </style>
+
+    <!-- ======================================================================
+         Selection controls.
+         ====================================================================== -->
+    <style name="Widget.UD.CheckBox" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="android:button">@drawable/ud_checkbox</item>
+        <item name="buttonCompat">@drawable/ud_checkbox</item>
+        <item name="buttonIcon">@null</item>
+        <item name="buttonTint">@null</item>
+        <item name="buttonIconTint">@null</item>
+        <item name="useMaterialThemeColors">false</item>
+        <item name="android:textAppearance">@style/TextAppearance.UD.ListRow</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+        <item name="android:paddingStart">8dp</item>
+    </style>
+
+    <style name="Widget.UD.RadioButton" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="android:button">@drawable/ud_radio</item>
+        <item name="buttonCompat">@drawable/ud_radio</item>
+        <item name="buttonTint">@null</item>
+        <item name="useMaterialThemeColors">false</item>
+        <item name="android:textAppearance">@style/TextAppearance.UD.ListRow</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+        <item name="android:paddingStart">8dp</item>
+    </style>
+
+    <!-- The switch used on the Home screen: Material 3 track and thumb in the theme's own
+         primary and surface colours. Named so every switch goes through one style. -->
+    <style name="Widget.UD.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch" />
+
+    <!-- A plain SwitchCompat, should a screen use one, coloured to match. -->
+    <style name="Widget.UD.SwitchCompat" parent="Widget.Material3.CompoundButton.Switch">
+        <item name="useMaterialThemeColors">false</item>
+        <item name="thumbTint">@color/ud_switch_compat_thumb</item>
+        <item name="trackTint">@color/ud_switch_compat_track</item>
+    </style>
+
+    <style name="Widget.UD.SeekBar" parent="Widget.AppCompat.SeekBar">
+        <item name="android:progressDrawable">@drawable/ud_seekbar_track</item>
+        <item name="android:thumb">@drawable/ud_seekbar_thumb</item>
+        <item name="android:thumbTint">@null</item>
+        <item name="android:progressTint">@null</item>
+        <item name="android:progressBackgroundTint">@null</item>
+        <item name="android:minHeight">4dp</item>
+        <item name="android:maxHeight">4dp</item>
+        <item name="android:splitTrack">false</item>
+        <item name="tickMarkTint">@color/ud_rule_gold</item>
+    </style>
+
+    <style name="Widget.UD.Slider" parent="Widget.Material3.Slider">
+        <item name="thumbColor">@color/ud_rule_gold</item>
+        <item name="trackColorActive">@color/ud_rule_gold</item>
+        <item name="trackColorInactive">@color/ud_slider_inactive</item>
+        <item name="tickColorActive">@color/ud_ink</item>
+        <item name="tickColorInactive">@color/ud_rule_gold</item>
+        <item name="haloColor">@color/ud_highlight</item>
+    </style>
+
+    <!-- Filter chips, such as "changed only" in the settings search. -->
+    <style name="Widget.UD.Chip.Filter" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/ud_chip_fill</item>
+        <item name="chipStrokeColor">@color/ud_rule_gold</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipCornerRadius">4dp</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.UD.Small</item>
+        <item name="checkedIcon">@drawable/ud_chip_check</item>
+        <item name="checkedIconTint">@color/ud_rule_gold</item>
+        <item name="android:textAppearance">@style/TextAppearance.UD.Tab</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+        <item name="rippleColor">@color/ud_ripple_gold</item>
+        <item name="chipSurfaceColor">@android:color/transparent</item>
+    </style>
+
+    <style name="ShapeAppearance.UD.Small" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+
+    <style name="ShapeAppearance.UD.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/ud_dialog_corner</item>
+    </style>
+
+    <!-- Inter, medium: rows in dialogs, dropdowns and choice lists. -->
+    <style name="TextAppearance.UD.ListRow" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/ud_text_medium</item>
+        <item name="fontFamily">@font/ud_text_medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textColor">@color/ud_choice_text</item>
+    </style>
+
+    <style name="Widget.UD.CheckedTextView" parent="Widget.Material3.CheckedTextView">
+        <item name="android:textAppearance">@style/TextAppearance.UD.ListRow</item>
+        <item name="android:textColor">@color/ud_choice_text</item>
+        <item name="android:checkMarkTint">@null</item>
+        <item name="checkMarkTint">@null</item>
+        <item name="drawableTint">@null</item>
+    </style>
+
+    <!-- ======================================================================
+         Dialogs. One overlay serves MaterialAlertDialogBuilder (materialAlertDialogTheme)
+         and the plain AlertDialog.Builder the settings library uses (alertDialogTheme).
+         ====================================================================== -->
+    <style name="ThemeOverlay.UD.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/Widget.UD.AlertDialog</item>
+        <!-- Used by the plain AlertDialog; Material dialogs build the same plate themselves. -->
+        <item name="android:windowBackground">@drawable/ud_dialog_window</item>
+        <item name="android:windowMinWidthMajor">@dimen/ud_dialog_min_width_major</item>
+        <item name="android:windowMinWidthMinor">@dimen/ud_dialog_min_width_minor</item>
+        <item name="android:windowElevation" tools:targetApi="lollipop">0dp</item>
+        <item name="colorSurface">@color/ud_raised</item>
+        <item name="colorControlHighlight">@color/ud_highlight</item>
+
+        <item name="materialAlertDialogTitleTextStyle">@style/Widget.UD.AlertDialog.Title</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/Widget.UD.AlertDialog.Body</item>
+        <item name="android:windowTitleStyle">@style/Widget.UD.AlertDialog.Title</item>
+
+        <item name="buttonBarButtonStyle">@style/Widget.UD.Button.Dialog</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.UD.Button.Dialog.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.UD.Button.Dialog</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.UD.Button.Dialog</item>
+
+        <item name="android:checkedTextViewStyle" tools:targetApi="lollipop">@style/Widget.UD.CheckedTextView</item>
+        <item name="checkedTextViewStyle">@style/Widget.UD.CheckedTextView</item>
+        <item name="android:listChoiceIndicatorMultiple">@drawable/ud_checkbox</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/ud_radio</item>
+        <item name="listChoiceIndicatorMultipleAnimated">@drawable/ud_checkbox</item>
+        <item name="listChoiceIndicatorSingleAnimated">@drawable/ud_radio</item>
+        <item name="listDividerAlertDialog">@drawable/ud_list_divider</item>
+        <item name="textColorAlertDialogListItem">@color/ud_choice_text</item>
+    </style>
+
+    <style name="Widget.UD.AlertDialog" parent="MaterialAlertDialog.Material3">
+        <item name="android:layout">@layout/ud_alert_dialog</item>
+        <item name="listItemLayout">@layout/ud_dialog_item</item>
+        <item name="singleChoiceItemLayout">@layout/ud_dialog_item_single</item>
+        <item name="multiChoiceItemLayout">@layout/ud_dialog_item_multi</item>
+        <item name="backgroundTint">@color/ud_raised</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.UD.Dialog</item>
+        <item name="shapeAppearanceOverlay">@null</item>
+        <item name="backgroundInsetStart">@dimen/ud_dialog_inset</item>
+        <item name="backgroundInsetEnd">@dimen/ud_dialog_inset</item>
+        <item name="backgroundInsetTop">@dimen/ud_dialog_inset</item>
+        <item name="backgroundInsetBottom">@dimen/ud_dialog_inset</item>
+    </style>
+
+    <style name="Widget.UD.AlertDialog.Title" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textAppearance">@style/TextAppearance.UD.Title</item>
+        <item name="android:textColor">@color/ud_text</item>
+    </style>
+
+    <style name="Widget.UD.AlertDialog.Body" parent="MaterialAlertDialog.Material3.Body.Text">
+        <item name="android:textAppearance">@style/TextAppearance.UD.Body</item>
+        <item name="android:textColor">@color/ud_muted</item>
+    </style>
+
+    <!-- Dialog buttons: the app's text button, and the outlined (gold rule) button for the
+         main action. -->
+    <style name="Widget.UD.Button.Dialog" parent="Widget.UD.Button.Text">
+        <item name="android:minWidth">64dp</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+        <item name="android:layout_marginStart">8dp</item>
+    </style>
+
+    <style name="Widget.UD.Button.Dialog.Positive" parent="Widget.UD.Button.Outlined">
+        <item name="android:minWidth">72dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.14</item>
+        <item name="android:layout_marginStart">8dp</item>
+    </style>
+
+    <!-- ======================================================================
+         Dropdowns, popup menus, the toolbar overflow and spinners.
+         ====================================================================== -->
+    <style name="TextAppearance.UD.PopupItem" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/ud_text_medium</item>
+        <item name="fontFamily">@font/ud_text_medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textColor">@color/ud_btn_text</item>
+    </style>
+
+    <style name="TextAppearance.UD.PopupItem.Small">
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="Widget.UD.PopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/ud_popup_surface</item>
+        <item name="android:popupElevation" tools:targetApi="lollipop">4dp</item>
+    </style>
+
+    <style name="Widget.UD.PopupMenu.Overflow" parent="Widget.Material3.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/ud_popup_surface</item>
+        <item name="android:popupElevation" tools:targetApi="lollipop">4dp</item>
+    </style>
+
+    <style name="Widget.UD.PopupMenu.Context" parent="Widget.Material3.PopupMenu.ContextMenu">
+        <item name="android:popupBackground">@drawable/ud_popup_surface</item>
+        <item name="android:popupElevation" tools:targetApi="lollipop">4dp</item>
+    </style>
+
+    <style name="Widget.UD.ListPopupWindow" parent="Widget.Material3.PopupMenu.ListPopupWindow">
+        <item name="android:popupBackground">@drawable/ud_popup_surface</item>
+        <item name="android:popupElevation" tools:targetApi="lollipop">4dp</item>
+    </style>
+
+    <style name="Widget.UD.DropDownListView" parent="Widget.AppCompat.ListView.DropDown">
+        <item name="android:divider">@drawable/ud_popup_divider</item>
+        <item name="android:dividerHeight">1dp</item>
+    </style>
+
+    <style name="Widget.UD.Spinner" parent="Widget.AppCompat.Spinner">
+        <item name="android:popupBackground">@drawable/ud_popup_surface</item>
+        <item name="android:popupElevation" tools:targetApi="lollipop">4dp</item>
+        <item name="android:backgroundTint">@color/ud_rule_gold</item>
+        <item name="backgroundTint">@color/ud_rule_gold</item>
+    </style>
+
+    <style name="Widget.UD.DropDownItem.Spinner" parent="Widget.AppCompat.DropDownItem.Spinner">
+        <item name="android:textAppearance">@style/TextAppearance.UD.PopupItem</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <!-- ======================================================================
+         Settings (the preference library).
+         ====================================================================== -->
+    <style name="PreferenceThemeOverlay.UD" parent="PreferenceThemeOverlay">
+        <item name="preferenceCategoryStyle">@style/Preference.UD.Category</item>
+        <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.UD.SectionHeading</item>
+        <item name="preferenceCategoryTitleTextColor">@color/ud_gold</item>
+        <item name="switchPreferenceCompatStyle">@style/Preference.UD.SwitchPreferenceCompat</item>
+    </style>
+
+    <!-- Section headings: see res/layout/ud_preference_category.xml. -->
+    <style name="Preference.UD.Category" parent="Preference.Category.Material">
+        <item name="android:layout">@layout/ud_preference_category</item>
+    </style>
+
+    <style name="Preference.UD.SwitchPreferenceCompat" parent="Preference.SwitchPreferenceCompat.Material">
+        <item name="android:widgetLayout">@layout/ud_pref_widget_switch</item>
+    </style>
+
+    <!-- Cormorant Garamond, gold, a clear step above the 16sp row titles. -->
+    <style name="TextAppearance.UD.SectionHeading" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/ud_display</item>
+        <item name="fontFamily">@font/ud_display</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">@dimen/ud_section_heading_text</item>
+        <item name="android:letterSpacing">0.02</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/ud_gold</item>
+    </style>
+</resources>

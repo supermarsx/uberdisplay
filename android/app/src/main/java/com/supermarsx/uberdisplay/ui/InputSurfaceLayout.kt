@@ -17,17 +17,28 @@ class InputSurfaceLayout @JvmOverloads constructor(
 ) : FrameLayout(context, attrs) {
     var router: PointerRouter? = null
 
+    /** The touch feedback overlay, which only watches the events handled here. */
+    var feedback: TouchFeedbackView? = null
+
+    /** "Local zoom": takes two-finger gestures for the picture before they reach the router. */
+    var pictureGestures: PictureGestures? = null
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val router = router ?: return super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // Deliver stylus samples as they arrive instead of once per frame.
             requestUnbufferedDispatch(event)
         }
-        return router.onTouch(this, event)
+        val handled = pictureGestures?.handle(event) { router.onTouch(this, it) } ?: router.onTouch(this, event)
+        // After forwarding, so the marks cost the PC nothing and know what was sent.
+        feedback?.observe(event)
+        return handled
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         val router = router ?: return super.onHoverEvent(event)
-        return router.onHover(this, event) || super.onHoverEvent(event)
+        val handled = router.onHover(this, event)
+        feedback?.observe(event)
+        return handled || super.onHoverEvent(event)
     }
 }

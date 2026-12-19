@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_category_kbd_feedback">Keyboard feedback</string>
+
+    <string name="pref_kbd_fb_support">What this device supports</string>
+    <string name="kbd_fb_support_none">No vibration motor, so nothing here can vibrate. Sound and visual feedback work.</string>
+    <string name="kbd_fb_support_line">Vibration motor: yes. Strength control (amplitude): %1$s. Built-in effects: %2$s.</string>
+    <string name="kbd_fb_support_effects">click %1$s, tick %2$s, heavy click %3$s</string>
+    <string name="kbd_fb_support_effects_old">not on this Android version (needs Android 10)</string>
+    <string name="kbd_fb_yes">yes</string>
+    <string name="kbd_fb_no">no</string>
+    <string name="kbd_fb_unknown">not reported</string>
+    <string name="kbd_fb_mode_amplitude">Vibration here is one pulse with the strength and duration set below.</string>
+    <string name="kbd_fb_mode_predefined">Vibration here uses the built-in effects: light is a tick, normal a click, strong a heavy click.</string>
+    <string name="kbd_fb_mode_plain">Vibration here is one pulse at the motor\'s only strength; a stronger setting makes it longer.</string>
+
+    <string name="pref_kbd_fb_haptics_summary">Also used by the macro pad.</string>
+    <string name="pref_kbd_fb_sound_summary">A click made by the app itself. Also used by the macro pad.</string>
+    <string name="pref_kbd_fb_strength_off">Not used while every vibration switch is off.</string>
+    <string name="pref_kbd_fb_duration">Vibration duration (ms)</string>
+    <string name="pref_kbd_fb_duration_summary">How long one pulse lasts. Shared by the keys, the macro pad, the touchpad click and the session controls.</string>
+    <string name="pref_kbd_fb_duration_fixed">Not used: without strength control this device plays built-in effects of a fixed length.</string>
+    <string name="pref_kbd_fb_haptic_down">Vibrate when a key goes down</string>
+    <string name="pref_kbd_fb_haptic_down_summary">The pulse at the moment a key is pressed.</string>
+    <string name="pref_kbd_fb_haptic_up">Vibrate when a key comes up</string>
+    <string name="pref_kbd_fb_haptic_up_summary">A lighter pulse at the moment a key is let go.</string>
+    <string name="pref_kbd_fb_needs_haptics">Not used while Vibrate on key press is off.</string>
+    <string name="pref_kbd_fb_modifiers">Modifier keys</string>
+    <string name="pref_kbd_fb_space_enter">Space and Enter</string>
+    <string name="pref_kbd_fb_repeat_start">When key repeat starts</string>
+    <string name="pref_kbd_fb_repeat">Each repeated key</string>
+    <string name="pref_kbd_fb_needs_any">Not used while key vibration and key sound are both off.</string>
+    <string name="pref_kbd_fb_needs_repeat">Not used while key repeat is off.</string>
+    <string name="pref_kbd_fb_system">System touch feedback setting</string>
+    <string name="kbd_fb_system_respect_on">Followed: vibrates only while touch feedback is on in the system settings. It is on now.</string>
+    <string name="kbd_fb_system_respect_off">Followed: touch feedback is off in the system settings now, so nothing vibrates.</string>
+    <string name="kbd_fb_system_override">Overridden: vibrates whatever the system\'s touch feedback setting says. Do not disturb and battery saver can still stop it.</string>
+    <string name="pref_kbd_fb_controls">Vibrate on session controls</string>
+    <string name="pref_kbd_fb_controls_summary">A light pulse on the buttons of the Menu panel and of the keyboard, touchpad and macro pad bars.</string>
+    <string name="pref_kbd_fb_no_motor">This device has no vibration motor.</string>
+    <string name="pref_kbd_fb_sound_type">Key sound</string>
+    <string name="pref_kbd_fb_sound_volume">Key sound volume (percent)</string>
+    <string name="pref_kbd_fb_sound_volume_summary">Relative to the volume chosen under Sound follows.</string>
+    <string name="pref_kbd_fb_sound_stream">Sound follows</string>
+    <string name="pref_kbd_fb_sound_up">Sound when a key comes up</string>
+    <string name="pref_kbd_fb_sound_up_summary">A quieter, higher click at the moment a key is let go.</string>
+    <string name="pref_kbd_fb_needs_sound">Not used while Sound on key press is off.</string>
+    <string name="pref_kbd_fb_visual">Key press visual</string>
+    <string name="pref_kbd_fb_visual_ms">Visual duration (ms)</string>
+    <string name="pref_kbd_fb_visual_ms_summary">How long a key stays lit, or its preview stays up, after the key is let go.</string>
+    <string name="pref_kbd_fb_visual_ms_off">Not used while the key press visual is None.</string>
+    <string name="pref_kbd_fb_test">Test key feedback</string>
+    <string name="pref_kbd_fb_test_summary">Plays the vibration and the sound of one key press with the settings above.</string>
+    <string name="kbd_fb_test_silent">Nothing to play: touch feedback is off in the system settings and that setting is followed.</string>
+
+    <string name="perm_vibrate">Vibration</string>
+    <string name="perm_vibrate_purpose">Lets the keyboard, the macro pad, the touchpad click and the session controls vibrate. Given by the system when the app is installed.</string>
+
+    <string-array name="kbd_fb_adjust_entries">
+        <item>Same as other keys</item>
+        <item>Lighter</item>
+        <item>Stronger</item>
+        <item>None</item>
+    </string-array>
+    <string-array name="kbd_fb_adjust_values">
+        <item>same</item>
+        <item>lighter</item>
+        <item>stronger</item>
+        <item>off</item>
+    </string-array>
+    <string-array name="kbd_fb_system_entries">
+        <item>Follow the system setting</item>
+        <item>Always vibrate</item>
+    </string-array>
+    <string-array name="kbd_fb_system_values">
+        <item>respect</item>
+        <item>override</item>
+    </string-array>
+    <string-array name="kbd_fb_sound_type_entries">
+        <item>Soft</item>
+        <item>Mechanical</item>
+        <item>Typewriter</item>
+    </string-array>
+    <string-array name="kbd_fb_sound_type_values">
+        <item>soft</item>
+        <item>mechanical</item>
+        <item>typewriter</item>
+    </string-array>
+    <string-array name="kbd_fb_sound_stream_entries">
+        <item>Media volume</item>
+        <item>System sounds volume</item>
+    </string-array>
+    <string-array name="kbd_fb_sound_stream_values">
+        <item>media</item>
+        <item>system</item>
+    </string-array>
+    <string-array name="kbd_fb_visual_entries">
+        <item>Highlight</item>
+        <item>Popup preview</item>
+        <item>None</item>
+    </string-array>
+    <string-array name="kbd_fb_visual_values">
+        <item>highlight</item>
+        <item>popup</item>
+        <item>none</item>
+    </string-array>
+</resources>

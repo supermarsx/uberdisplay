@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bottom sand: piles up during the drain, then slides to the neck during the turn. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0,0 L0.7,0.576 C0.82,0.576 0.88,1 1,1" />

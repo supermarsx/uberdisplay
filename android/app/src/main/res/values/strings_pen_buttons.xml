@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pen settings: side button assignments -->
+    <string name="pen_button_hold_title">Side button held while drawing</string>
+    <string name="pen_button_click_title">Side-button click while hovering</string>
+    <string name="pen_button_double_title">Side-button double-click while hovering</string>
+    <string name="pen_button_long_title">Side-button long-press while hovering</string>
+    <string name="pen_button_click_keys_title">Key combination for click</string>
+    <string name="pen_button_double_keys_title">Key combination for double-click</string>
+    <string name="pen_button_long_keys_title">Key combination for long-press</string>
+    <string name="pen_button_click_macro_title">Macro for click</string>
+    <string name="pen_button_double_macro_title">Macro for double-click</string>
+    <string name="pen_button_long_macro_title">Macro for long-press</string>
+    <string name="pen_button_keys_empty">No key combination set</string>
+    <string name="pen_button_keys_unused">Used when the action above is \"Send a key combination\".</string>
+    <string name="pen_button_macro_unused">Used when the action above is \"Run a macro from the macro pad\".</string>
+    <string name="pen_button_macro_unset">No macro chosen</string>
+    <string name="pen_button_macro_missing">%1$s (no longer on the macro pad)</string>
+    <string name="pen_button_click_ms_summary">A press shorter than this is a click. Holding the button still for this long is a long-press.</string>
+    <string name="pen_button_double_ms_summary">A second click that starts within this time makes a double-click. A single click waits this long only while a double-click action is assigned.</string>
+
+    <string name="pen_button_scope_title">Where these assignments apply</string>
+    <string name="pen_button_scope_summary">There is one set of assignments and it is used on the Second screen. The Keyboard and Macro pad screens do not read the pen button. The link to the PC carries pen, touch and keyboard input, not mouse buttons or a scroll wheel, so middle-click is not offered. The barrel button and the right-click action both use the pen barrel button, which Windows treats as a right-click. Pan or scroll sends the pen as a finger and needs touch input allowed on the PC.</string>
+    <string name="pen_button_sdk_title">Not possible without Samsung\'s S Pen Remote SDK</string>
+    <string name="pen_button_sdk_summary">Air Actions and the S Pen button used away from the screen (Bluetooth remote clicks and gestures) are delivered only through Samsung\'s S Pen Remote SDK, which this app does not include. The side button is read while the pen hovers over or touches the screen. If the system sends a stylus button key event (Android 14 and later, with some Bluetooth pens), it is treated as the side button. The pen test shows which events this device reports.</string>
+
+    <string-array name="pen_button_hold_entries">
+        <item>Barrel button, passed to the PC (right-click in most apps)</item>
+        <item>Eraser</item>
+        <item>Pan or scroll (the pen drags as a finger)</item>
+        <item>Hold Ctrl</item>
+        <item>Hold Alt</item>
+        <item>Hold Shift</item>
+        <item>Hold Space (pan in most drawing apps)</item>
+        <item>Nothing</item>
+    </string-array>
+    <string-array name="pen_button_hold_values">
+        <item>barrel</item>
+        <item>eraser</item>
+        <item>pan</item>
+        <item>ctrl</item>
+        <item>alt</item>
+        <item>shift</item>
+        <item>space</item>
+        <item>none</item>
+    </string-array>
+
+    <string-array name="pen_button_action_entries">
+        <item>Nothing</item>
+        <item>Right-click at the pen position</item>
+        <item>Switch between pen and eraser</item>
+        <item>Show or hide the session menu</item>
+        <item>Show or hide the on-screen keyboard</item>
+        <item>Rotate (opens the orientation chooser)</item>
+        <item>Turn touch input on or off</item>
+        <item>Undo (Ctrl+Z)</item>
+        <item>Redo (Ctrl+Y)</item>
+        <item>Run a macro from the macro pad</item>
+        <item>Send a key combination</item>
+    </string-array>
+    <string-array name="pen_button_action_values">
+        <item>none</item>
+        <item>right_click</item>
+        <item>eraser_toggle</item>
+        <item>menu</item>
+        <item>keyboard</item>
+        <item>rotate</item>
+        <item>touch</item>
+        <item>undo</item>
+        <item>redo</item>
+        <item>macro</item>
+        <item>keys</item>
+    </string-array>
+
+    <!-- Shown until the macro pad has been read. -->
+    <string-array name="pen_button_macro_entries">
+        <item>@string/pen_button_macro_unset</item>
+    </string-array>
+    <string-array name="pen_button_macro_values">
+        <item></item>
+    </string-array>
+
+    <!-- Session feedback -->
+    <string name="pen_button_eraser_on">Pen acts as an eraser</string>
+    <string name="pen_button_eraser_off">Pen acts as a pen</string>
+    <string name="pen_button_touch_on">Touch input on</string>
+    <string name="pen_button_touch_off">Touch input off</string>
+    <string name="pen_button_macro_gone">The macro \"%1$s\" is no longer on the macro pad</string>
+
+    <!-- Action names with their detail, for the pen test -->
+    <string name="pen_button_action_keys">Send %1$s</string>
+    <string name="pen_button_action_macro">Run the macro \"%1$s\"</string>
+
+    <!-- Pen test: button events -->
+    <string name="pen_test_buttons_heading">Button events</string>
+    <string name="pen_test_buttons_note">Assigned actions are named here and not run. Open a Second screen session to use them.</string>
+    <string name="pen_test_buttons_state">Side button (primary): %1$s
+Second button (secondary): %2$s
+Eraser end: %3$s
+Hover: %4$s
+Held while drawing: %5$s
+Last recognised: %6$s
+Last key event: %7$s</string>
+    <string name="pen_test_pressed">pressed</string>
+    <string name="pen_test_pressed_key">pressed (key event)</string>
+    <string name="pen_test_not_pressed">not pressed</string>
+    <string name="pen_test_in_use">in use</string>
+    <string name="pen_test_not_in_use">not in use</string>
+    <string name="pen_test_yes">yes</string>
+    <string name="pen_test_no">no</string>
+    <string name="pen_test_none_yet">none yet</string>
+    <string name="pen_test_gesture_line">%1$s (number %2$d): %3$s</string>
+    <string name="pen_test_key_line">%1$s, %2$s, from %3$s</string>
+    <string name="pen_test_key_down">down</string>
+    <string name="pen_test_key_up">up</string>
+    <string name="pen_test_key_unknown_device">an unknown device</string>
+    <string name="pen_gesture_click">Click</string>
+    <string name="pen_gesture_double_click">Double-click</string>
+    <string name="pen_gesture_long_press">Long-press</string>
+    <string name="pen_gesture_flick_up">Flick up</string>
+    <string name="pen_gesture_flick_down">Flick down</string>
+    <string name="pen_gesture_flick_left">Flick left</string>
+    <string name="pen_gesture_flick_right">Flick right</string>
+</resources>

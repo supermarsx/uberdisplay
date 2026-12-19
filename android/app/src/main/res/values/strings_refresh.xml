@@ -1,0 +1,19 @@
+<resources>
+    <string name="pref_refresh">Refresh rate</string>
+    <string name="pref_refresh_summary">The refresh rate session screens ask the display for. Faster rates use more battery.</string>
+    <string name="refresh_auto">Automatic (highest)</string>
+    <string name="refresh_auto_hz">Automatic (highest, %1$s Hz)</string>
+    <string name="refresh_hz">%1$s Hz</string>
+    <string name="refresh_summary">%1$s. Faster rates use more battery.</string>
+    <string name="refresh_summary_capped">%1$s. Limited to %2$s Hz while the battery saver is on.</string>
+    <string name="refresh_summary_missing">%1$s Hz is not available on this display. Using %2$s Hz.</string>
+    <string name="refresh_summary_single">This display has one refresh rate, %1$s Hz.</string>
+    <string name="device_codec_rate_at">; %1$d fps at %2$d × %3$d</string>
+    <!-- Shown until the display's own rates are read; the list is filled at runtime. -->
+    <string-array name="refresh_fallback_entries">
+        <item>@string/refresh_auto</item>
+    </string-array>
+    <string-array name="refresh_fallback_values" translatable="false">
+        <item>auto</item>
+    </string-array>
+</resources>

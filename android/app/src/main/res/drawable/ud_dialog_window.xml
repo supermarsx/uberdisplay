@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Window background of dialogs built by the plain AlertDialog (the settings library
+     uses it): the same raised plate the Material dialogs get. The gold border is drawn by
+     the dialog layout on top. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="@dimen/ud_dialog_inset">
+    <shape android:shape="rectangle">
+        <corners android:radius="@dimen/ud_dialog_corner" />
+        <solid android:color="@color/ud_raised" />
+    </shape>
+</inset>

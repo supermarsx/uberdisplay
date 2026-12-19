@@ -18,9 +18,9 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Opt-in Android accessory owner. Instantiate and close on the foreground owner
- * thread, and call connectFromUser from its USB button only. Perform reads and
- * writes on worker threads. This does not start a decoder or the Windows host.
+ * Android accessory owner: permission, open and detach for one accessory at a
+ * time. Instantiate, call and close on one thread (AccessoryLink uses the main
+ * thread). Perform reads and writes on worker threads.
  */
 final class AndroidAoapSession implements Closeable {
     interface Listener {
@@ -140,9 +140,10 @@ final class AndroidAoapSession implements Closeable {
         return gate.current();
     }
 
-    private static boolean matchesProfile(UsbAccessory accessory) {
+    /** Same match as res/xml/aoap_accessory.xml: manufacturer and model, any version. */
+    static boolean matchesProfile(UsbAccessory accessory) {
         return accessory != null && "UberDisplay".equals(accessory.getManufacturer())
-                && "AOAP".equals(accessory.getModel()) && "1".equals(accessory.getVersion());
+                && "AOAP".equals(accessory.getModel());
     }
 
     private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {

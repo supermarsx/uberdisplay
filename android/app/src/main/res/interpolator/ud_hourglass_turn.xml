@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The eased half-rotation over the last 30% of the cycle. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0,0 L0.7,0 C0.82,0 0.88,1 1,1" />

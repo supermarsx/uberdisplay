@@ -1,0 +1,58 @@
+<resources>
+    <string name="settings_category_battery">Battery</string>
+    <string name="battery_status_title">Battery now</string>
+    <string name="battery_line">%1$s, %2$s. %3$s.</string>
+    <string name="battery_level">%1$d%%</string>
+    <string name="battery_level_unknown">Level unknown</string>
+    <string name="battery_charging">charging</string>
+    <string name="battery_on_battery">on battery</string>
+    <string name="battery_saver_on">Battery saver in UberDisplay: on</string>
+    <string name="battery_saver_off">Battery saver in UberDisplay: off</string>
+    <string name="battery_warning">Battery at %1$d%% and not charging.</string>
+    <string name="battery_optimisation_title">System battery optimisation</string>
+    <string name="battery_optimisation_exempt">Not restricted. The system lets UberDisplay keep running. Tap to open the system list.</string>
+    <string name="battery_optimisation_restricted">Restricted. The system may stop the listener or a session when the screen is off or the app is in the background. Tap to open the system list, choose All apps, find UberDisplay and switch optimisation off.</string>
+    <string name="battery_optimisation_unavailable">This device has no system screen for battery optimisation.</string>
+    <string name="battery_vendor_note_title">Sleeping apps on Samsung devices</string>
+    <string name="battery_vendor_note">Samsung devices can also put apps to sleep on their own. If UberDisplay stops in the background, open the system Settings, then Battery, then Background usage limits, and make sure UberDisplay is not under Sleeping apps or Deep sleeping apps.</string>
+    <string name="pref_battery_mode">Battery saver</string>
+    <string name="pref_battery_below">Battery saver level</string>
+    <string name="pref_battery_below_summary">For the choice Below a battery level: the saver is on at or below this percentage while not charging.</string>
+    <string name="pref_battery_cap_refresh">Limit refresh rate to 60 Hz while saving</string>
+    <string name="pref_battery_cap_refresh_summary">Session screens ask the display for at most 60 Hz while the battery saver is on.</string>
+    <string name="pref_battery_dim">Dim an idle session screen while saving</string>
+    <string name="pref_battery_dim_summary">After one minute without a touch or key, the session screen is dimmed. Any touch restores it.</string>
+    <string name="pref_battery_awake_charging">Keep the screen awake only while charging</string>
+    <string name="pref_battery_awake_charging_summary">On battery, session screens follow the system screen timeout. Needs Keep the screen awake in Display to be on.</string>
+    <string name="pref_battery_idle_stop">Stop listening when no PC connects</string>
+    <string name="pref_battery_idle_stop_summary">%s. Listening starts again when the app is opened again.</string>
+    <string name="pref_battery_warn">Low battery warning level</string>
+    <string name="pref_battery_warn_summary">Home shows a warning at or below this percentage while not charging. 0 switches it off.</string>
+    <string name="home_not_listening_idle">Not listening. Stopped after %1$d minutes with no PC. Open a session screen to listen again.</string>
+    <string-array name="battery_mode_entries">
+        <item>Off</item>
+        <item>When the system battery saver is on</item>
+        <item>Below a battery level</item>
+        <item>Always</item>
+    </string-array>
+    <string-array name="battery_mode_values">
+        <item>off</item>
+        <item>system</item>
+        <item>below</item>
+        <item>always</item>
+    </string-array>
+    <string-array name="battery_idle_stop_entries">
+        <item>Never</item>
+        <item>After 5 minutes</item>
+        <item>After 15 minutes</item>
+        <item>After 30 minutes</item>
+        <item>After 60 minutes</item>
+    </string-array>
+    <string-array name="battery_idle_stop_values">
+        <item>0</item>
+        <item>5</item>
+        <item>15</item>
+        <item>30</item>
+        <item>60</item>
+    </string-array>
+</resources>

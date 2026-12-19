@@ -46,10 +46,12 @@ import com.supermarsx.uberdisplay.ui.SessionUi
 class SettingsActivity : AppCompatActivity() {
     private val tabs = listOf(
         R.string.tab_connection to R.xml.prefs_connection,
+        R.string.tab_pcs to R.xml.prefs_pcs,
         R.string.tab_display to R.xml.prefs_display,
         R.string.tab_input to R.xml.prefs_input,
         R.string.tab_pen to R.xml.prefs_pen,
-        R.string.tab_advanced to R.xml.prefs_advanced
+        R.string.tab_advanced to R.xml.prefs_advanced,
+        R.string.tab_about to R.xml.prefs_about
     )
 
     private lateinit var prefs: SharedPreferences
@@ -243,7 +245,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Every value-holding setting across the five tabs, with its default. */
+    /** Every value-holding setting across the tabs, with its default. */
     fun allDefaults(): Map<String, SettingsDefaults.Spec> {
         val all = LinkedHashMap<String, SettingsDefaults.Spec>()
         for ((_, xml) in tabs) all.putAll(SettingsDefaults.load(resources, xml))
@@ -338,6 +340,12 @@ class SettingsActivity : AppCompatActivity() {
         pager.post { currentFragment()?.highlightPending() }
     }
 
+    /** Shows the tab made from the preference XML [screen], for a link row on another tab. */
+    fun showTab(screen: Int) {
+        val tab = tabs.indexOfFirst { it.second == screen }
+        if (tab >= 0) pager.setCurrentItem(tab, true)
+    }
+
     /** Hands a tab the setting it should scroll to, once. */
     fun takeHighlight(screen: Int): String? {
         val pending = pendingHighlight ?: return null
@@ -421,7 +429,7 @@ class SettingsActivity : AppCompatActivity() {
         UberDisplayApp.applyTheme(this)
         UberDisplayApp.applyRuntimeSettings(prefs)
         AppServices.connectionController.configure(SessionUi.settings(this))
-        if (prefs.getBoolean("connection_auto_listen", false)) SessionUi.ensureStarted(this) else SessionUi.stop()
+        com.supermarsx.uberdisplay.ui.ListenerLifecycle.evaluate()
         recreate()
     }
 
@@ -537,8 +545,10 @@ class SettingsActivity : AppCompatActivity() {
 
 private val TAB_BACKDROPS = intArrayOf(
     R.drawable.bg_tab_connection, // Connection
+    R.drawable.bg_tab_connection, // PCs: shares the Connection painting until it has its own
     R.drawable.bg_tab_display, // Display
     R.drawable.bg_tab_input, // Input
     R.drawable.bg_tab_pen, // Pen
-    R.drawable.bg_tab_advanced // Advanced
+    R.drawable.bg_tab_advanced, // Advanced
+    R.drawable.bg_settings // About
 )

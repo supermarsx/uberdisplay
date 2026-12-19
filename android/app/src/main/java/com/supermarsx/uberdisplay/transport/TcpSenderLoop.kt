@@ -25,6 +25,7 @@ class TcpSenderLoop(
                         TransportStatus.tcpPacketsOut += 1
                         for (chunk in chunks) {
                             output.write(chunk)
+                            TransportStatus.bytesOut += chunk.size
                         }
                         output.flush()
                     } catch (_: Exception) {
@@ -43,7 +44,21 @@ class TcpSenderLoop(
 
     fun stop() {
         running = false
-        thread?.interrupt()
+        val worker = thread
         thread = null
+        worker?.interrupt()
+        // So nothing of this session is written after the caller moves on. A write that is
+        // stuck is not waited for: closing the stream is what ends it.
+        if (worker != null && worker !== Thread.currentThread()) {
+            try {
+                worker.join(STOP_WAIT_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+
+    private companion object {
+        const val STOP_WAIT_MS = 200L
     }
 }

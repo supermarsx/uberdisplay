@@ -200,6 +200,8 @@ class DevicePacketTest {
         // codecMask 3, flags 3 (names + profile sync), as the host sends them.
         val packet = reader.read(bytes(17, 3, 0, 0, 0, 3, 0, 0, 0)) as Packet.Capabilities
         assertEquals(DeviceProtocol.CAP_FLAG_DEVICE_INFO or DeviceProtocol.CAP_FLAG_PROFILE_SYNC, packet.flags)
-        assertEquals(3, DeviceProtocol.CLIENT_CAP_FLAGS)
+        // Bit 2 asks the host for HostInfo; bit 3 says positions are relative to the picture.
+        assertEquals(0x8, DeviceProtocol.CAP_FLAG_PICTURE_RECT)
+        assertEquals(15, DeviceProtocol.CLIENT_CAP_FLAGS)
     }
 }

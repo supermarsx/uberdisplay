@@ -5,24 +5,30 @@
         <SwitchPreferenceCompat android:key="use_root_module" android:title="@string/root_module_toggle" android:defaultValue="false" app:iconSpaceReserved="false" />
         <Preference android:key="root_module_status" android:title="@string/root_module_status_title" android:summary="@string/root_module_status_unknown" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
+    <PreferenceCategory android:key="cat_battery" android:title="@string/settings_category_battery" app:iconSpaceReserved="false">
+        <Preference android:key="battery_status" android:title="@string/battery_status_title" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="battery_optimisation" android:title="@string/battery_optimisation_title" android:summary="@string/battery_optimisation_restricted" app:iconSpaceReserved="false" />
+        <ListPreference android:key="battery_saver_mode" android:title="@string/pref_battery_mode" android:entries="@array/battery_mode_entries" android:entryValues="@array/battery_mode_values" android:defaultValue="system" android:summary="%s" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="battery_saver_below" android:title="@string/pref_battery_below" android:summary="@string/pref_battery_below_summary" app:min="5" android:max="80" android:defaultValue="30" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="battery_cap_refresh" android:title="@string/pref_battery_cap_refresh" android:summary="@string/pref_battery_cap_refresh_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="battery_dim_idle" android:title="@string/pref_battery_dim" android:summary="@string/pref_battery_dim_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="battery_awake_charging_only" android:title="@string/pref_battery_awake_charging" android:summary="@string/pref_battery_awake_charging_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="battery_idle_stop_min" android:title="@string/pref_battery_idle_stop" android:entries="@array/battery_idle_stop_entries" android:entryValues="@array/battery_idle_stop_values" android:defaultValue="0" android:summary="@string/pref_battery_idle_stop_summary" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="battery_warn_pct" android:title="@string/pref_battery_warn" android:summary="@string/pref_battery_warn_summary" app:min="0" android:max="50" android:defaultValue="15" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="battery_vendor_note" android:title="@string/battery_vendor_note_title" android:summary="@string/battery_vendor_note" android:selectable="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_permissions" android:title="@string/perm_title" app:iconSpaceReserved="false">
+        <Preference android:key="permissions_open" android:title="@string/perm_title" android:summary="@string/perm_open_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
     <PreferenceCategory android:key="cat_diagnostics" android:title="@string/settings_category_diagnostics" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat android:key="diagnostics_enabled" android:title="@string/diagnostics_enabled_title" android:summary="@string/diagnostics_enabled_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="diagnostics_open" android:title="@string/diagnostics_open_title" android:summary="@string/diagnostics_open_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="device_display_report" android:title="@string/pref_device_report" android:summary="@string/device_checking" app:iconSpaceReserved="false" />
         <Preference android:key="status_color_legend" android:title="@string/status_color_legend_title" android:summary="@string/status_color_legend_summary" android:selectable="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:key="cat_backup" android:title="@string/settings_category_backup" app:iconSpaceReserved="false">
         <Preference android:key="settings_export" android:title="@string/pref_export" android:summary="@string/pref_export_summary" app:iconSpaceReserved="false" />
         <Preference android:key="settings_import" android:title="@string/pref_import" android:summary="@string/pref_import_summary" app:iconSpaceReserved="false" />
         <Preference android:key="settings_reset_all" android:title="@string/pref_reset_all" android:summary="@string/pref_reset_all_summary" app:iconSpaceReserved="false" />
-    </PreferenceCategory>
-    <PreferenceCategory android:key="cat_about" android:title="@string/settings_category_about" app:iconSpaceReserved="false">
-        <Preference android:key="about_app" android:title="@string/app_name" android:icon="@drawable/ic_mark" android:selectable="false" />
-        <Preference android:key="app_version" android:title="@string/pref_version" app:iconSpaceReserved="false" />
-        <Preference android:key="about_device" android:title="@string/pref_about_device" app:iconSpaceReserved="false" />
-        <Preference android:key="about_docs" android:title="@string/pref_about_docs" android:summary="@string/about_docs_url" app:iconSpaceReserved="false" />
-        <Preference android:key="about_source" android:title="@string/pref_about_source" android:summary="@string/about_source_url" app:iconSpaceReserved="false" />
-        <Preference android:key="about_license" android:title="@string/pref_about_license" android:summary="@string/pref_about_license_summary" app:iconSpaceReserved="false" />
-        <Preference android:key="licenses_open" android:title="@string/pref_licenses" android:summary="@string/pref_licenses_summary" app:iconSpaceReserved="false" />
-        <Preference android:key="replay_guide" android:title="@string/pref_replay_guide" android:summary="@string/pref_replay_guide_summary" app:iconSpaceReserved="false" />
-        <Preference android:key="app_permissions" android:title="@string/pref_permissions" android:summary="@string/pref_permissions_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 </PreferenceScreen>

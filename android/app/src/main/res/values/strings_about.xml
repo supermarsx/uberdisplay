@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_about">About</string>
+    <string name="about_app_summary">Shows the screen of a Windows PC on this device and sends touch, pen and keys back to it.</string>
+    <string name="about_category_credits">Licences and credits</string>
+    <string name="about_category_help">Help</string>
+    <string name="about_credits_title">Artwork and fonts</string>
+    <string name="about_credits_fonts">Fonts: %1$s</string>
+    <plurals name="about_credits_artwork">
+        <item quantity="one">Artwork: %1$d painting in the public domain</item>
+        <item quantity="other">Artwork: %1$d paintings in the public domain</item>
+    </plurals>
+    <string name="about_credits_unavailable">The list of artwork and fonts is not included in this build.</string>
+    <string name="about_credits_fonts_header">Fonts</string>
+    <string name="about_credits_artwork_header">Artwork</string>
+    <string name="about_credits_font_line">%1$s, %2$s</string>
+    <string name="about_credits_work_line">%1$s, %2$s, %3$s</string>
+    <string name="about_host_summary">Components used by the Windows host and the documentation site. They are not part of this app.</string>
+    <string name="about_diagnostics_summary">Live state of the app and this device, with an event log and a report to copy or share.</string>
+</resources>

@@ -40,9 +40,24 @@ object SessionUi {
     fun isUsbMode(context: Context): Boolean =
         prefs(context).getString("connection_mode", "tcp") == "aoap"
 
+    /** How the cable is used when USB is chosen: debugging bridge, direct accessory or tethering. */
+    fun usbKind(context: Context): String = settings(context).usbKind
+
+    /** Stores the USB mode; Home and Settings both write it here and both read it back. */
+    fun setUsbKind(context: Context, kind: String) {
+        val prefs = prefs(context)
+        val value = ConnectionSettings.usbKind(kind)
+        if (prefs.getString(ConnectionSettings.KEY_USB_KIND, ConnectionSettings.USB_AUTO) != value) {
+            prefs.edit().putString(ConnectionSettings.KEY_USB_KIND, value).apply()
+        }
+        // A running listener takes the new mode at once.
+        AppServices.connectionController.configure(settings(context))
+    }
+
     /**
-     * USB sessions also arrive on the TCP listener (through `adb forward`), so the link
-     * state only ever depends on that listener.
+     * The TCP listener runs in every mode (`adb forward` and tethering arrive on it) and
+     * a host on the direct USB link sets the same "active" flag, so the link state only
+     * ever depends on these two.
      */
     fun link(): Link = when {
         TransportStatus.tcpActive -> Link.LINKED
@@ -50,26 +65,12 @@ object SessionUi {
         else -> Link.OFF
     }
 
-    /** "Connected to 192.168.1.20": the protocol has no host name, so the address is shown. */
-    fun connectedText(context: Context): String {
-        val address = TransportStatus.lastHostAddress
-        return when {
-            address.isEmpty() || address == "?" -> context.getString(R.string.link_connected)
-            com.supermarsx.uberdisplay.transport.KnownHosts.isLoopback(address) ->
-                context.getString(R.string.link_connected_usb)
-            else -> context.getString(R.string.link_connected_to, address)
-        }
-    }
+    /** "Connected to Studio PC over Wi-Fi": the PC's name when known, else its address. */
+    fun connectedText(context: Context): String = HostText.connected(context)
 
     /** [text] followed by which PC is connected, for the status line of a session screen. */
     fun withHost(context: Context, text: String): String {
-        val address = TransportStatus.lastHostAddress
-        if (address.isEmpty() || address == "?") return text
-        val host = if (com.supermarsx.uberdisplay.transport.KnownHosts.isLoopback(address)) {
-            context.getString(R.string.host_usb)
-        } else {
-            address
-        }
+        val host = HostText.connectedHost(context) ?: return text
         return context.getString(R.string.link_with_host, text, host)
     }
 
@@ -90,23 +91,44 @@ object SessionUi {
             if (isUsbMode(context)) controller.startAoap() else controller.startTcp()
         }
         controller.markConnected()
+        // Picks up a PC that opened the direct USB link while no screen was listening.
+        com.supermarsx.uberdisplay.transport.AccessoryLink.refresh()
+        com.supermarsx.uberdisplay.transport.DiscoveryAdvertiser.refresh()
     }
 
     /**
-     * Called when a session screen goes out of view. Depending on the Connection settings
-     * the listener keeps running, stops after a grace period, or stops now.
+     * Called when a session screen goes out of view.
      */
     fun release(context: Context) {
-        val prefs = prefs(context)
+        (context as? Activity)?.let { com.supermarsx.uberdisplay.power.BatterySaver.release(it) }
         handler.removeCallbacks(delayedStop)
-        if (prefs.getBoolean("connection_auto_listen", false)) return
-        val graceSec = prefs.getString("connection_grace", "0")?.toIntOrNull() ?: 0
-        if (graceSec > 0) handler.postDelayed(delayedStop, graceSec * 1000L) else stop()
+        // Leaving the screen ends its pause; whether to keep listening is one decision for
+        // the whole app (in front: yes), see ListenerLifecycle.
+        paused = false
+        ListenerLifecycle.schedule()
+    }
+
+    /** True while the user has paused listening on a session screen. */
+    @Volatile
+    var paused = false
+        private set
+
+    /** The session screen's Pause: nothing listens until [resume] or the screen is left. */
+    fun pause() {
+        paused = true
+        stop()
+    }
+
+    fun resume(context: Context) {
+        paused = false
+        ensureStarted(context)
     }
 
     fun stop() {
         handler.removeCallbacks(delayedStop)
         AppServices.connectionController.stop()
+        // Stops announcing this device on the network along with the listener.
+        com.supermarsx.uberdisplay.transport.DiscoveryAdvertiser.refresh()
     }
 
     /** Stops and starts the listener so a new port takes effect. False if it was not running. */
@@ -152,7 +174,21 @@ object SessionUi {
     /** How a waiting screen should describe reaching this tablet. */
     fun waitingText(context: Context): String {
         val addresses = addresses(context)
+        // In Automatic, describe the path that is in effect.
+        val kind = usbKind(context).let {
+            if (it == ConnectionSettings.USB_AUTO && isUsbMode(context)) UsbStatus.gather(context).kind else it
+        }
         return when {
+            isUsbMode(context) && kind == ConnectionSettings.USB_ACCESSORY ->
+                context.getString(R.string.keyboard_waiting_usb_direct)
+            isUsbMode(context) && kind == ConnectionSettings.USB_TETHER -> {
+                val tether = com.supermarsx.uberdisplay.transport.UsbTether.current()
+                if (tether == null) {
+                    context.getString(R.string.keyboard_waiting_usb_tether_off)
+                } else {
+                    context.getString(R.string.keyboard_waiting_usb_tether, tether.address, port(context))
+                }
+            }
             isUsbMode(context) -> context.getString(R.string.keyboard_waiting_usb)
             addresses.isEmpty() -> context.getString(R.string.keyboard_waiting_none)
             else -> context.getString(
@@ -167,12 +203,20 @@ object SessionUi {
     fun applyDisplayPrefs(activity: Activity) {
         val prefs = prefs(activity)
         val window = activity.window
-        if (prefs.getBoolean("display_keep_awake", true)) {
+        // The Battery settings can limit both of these; see BatteryPolicy.
+        val battery = com.supermarsx.uberdisplay.power.BatterySaver.limits(activity)
+        if (battery.keepAwake) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
+        // Before the lock is applied the screen still shows how the device is really held.
+        noticeOrientationLock(
+            activity,
+            activity.resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        )
         activity.requestedOrientation = when (prefs.getString("display_orientation", "auto")) {
             "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             "landscape_reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
@@ -180,7 +224,9 @@ object SessionUi {
             "portrait_reverse" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        applyRefreshRate(activity, prefs.getBoolean("display_hfr", true))
+        applyRefreshRate(activity, battery.maxRefreshHz)
+        // Starts (or, with the saver off, cancels) the wait before an idle screen is dimmed.
+        com.supermarsx.uberdisplay.power.BatterySaver.userActive(activity)
         trackRefreshRate(activity)
 
         val fullscreen = prefs.getBoolean("display_fullscreen", true)
@@ -206,41 +252,95 @@ object SessionUi {
         return order[(index + 1) % order.size]
     }
 
-    /** Steps through the fixed orientations and back to following the tablet. */
-    fun rotate(activity: Activity) {
-        val prefs = prefs(activity)
-        val landscape = activity.resources.configuration.orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val next = nextOrientation(prefs.getString("display_orientation", "auto"), landscape)
-        prefs.edit().putString("display_orientation", next).apply()
-        applyDisplayPrefs(activity)
-        // "Follow the tablet" looks the same as before, so say where the cycle is.
-        val values = activity.resources.getStringArray(R.array.orientation_values)
-        val entries = activity.resources.getStringArray(R.array.orientation_entries)
-        entries.getOrNull(values.indexOf(next))?.let { label ->
-            rotateToast?.cancel()
-            rotateToast = android.widget.Toast.makeText(
-                activity.applicationContext, label, android.widget.Toast.LENGTH_SHORT
-            ).also { it.show() }
+    /**
+     * Makes [button] the Rotate control of a session screen: it always says which mode is
+     * in effect, a tap opens the chooser, and a long press goes straight back to following
+     * the device.
+     */
+    fun bindRotate(activity: Activity, button: View) {
+        rotateButtons[activity] = button
+        updateRotateLabel(activity)
+        button.setOnClickListener { rotate(activity) }
+        button.setOnLongClickListener {
+            setOrientation(activity, OrientationMode.AUTO)
+            true
         }
     }
 
+    private val rotateButtons = java.util.WeakHashMap<Activity, View>()
+    private val orientationChecked = java.util.WeakHashMap<Activity, Boolean>()
+
+    private fun updateRotateLabel(activity: Activity) {
+        val button = rotateButtons[activity] ?: return
+        val value = prefs(activity).getString(OrientationMode.KEY, OrientationMode.AUTO)
+        val label = activity.getString(OrientationMode.buttonText(value))
+        (button as? android.widget.TextView)?.text = label
+        button.contentDescription = activity.getString(OrientationMode.statusText(value))
+    }
+
+    /** Stores the orientation mode and applies it to [activity] at once. */
+    fun setOrientation(activity: Activity, value: String) {
+        val next = OrientationMode.normalize(value)
+        prefs(activity).edit().putString(OrientationMode.KEY, next).apply()
+        applyDisplayPrefs(activity)
+        updateRotateLabel(activity)
+        rotateToast?.cancel()
+        rotateToast = android.widget.Toast.makeText(
+            activity.applicationContext, OrientationMode.statusText(next), android.widget.Toast.LENGTH_SHORT
+        ).also { it.show() }
+    }
+
+    /** The Rotate chooser: every mode by name, the current one marked. */
+    fun rotate(activity: Activity) {
+        val current = OrientationMode.normalize(prefs(activity).getString(OrientationMode.KEY, null))
+        val entries = activity.resources.getStringArray(R.array.orientation_entries)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+            .setTitle(OrientationMode.statusText(current))
+            .setSingleChoiceItems(entries, OrientationMode.VALUES.indexOf(current)) { dialog, which ->
+                OrientationMode.VALUES.getOrNull(which)?.let { setOrientation(activity, it) }
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .apply {
+                // One tap back to automatic whenever a lock is in effect.
+                if (OrientationMode.isLocked(current)) {
+                    setNeutralButton(R.string.orientation_follow_action) { _, _ ->
+                        setOrientation(activity, OrientationMode.AUTO)
+                    }
+                }
+            }
+            .show()
+    }
+
+    /**
+     * Once per screen: says so when the screen is locked one way while the device is held
+     * the other, with one tap back to following the device. [landscapeNow] is how the
+     * device was held before the lock was applied.
+     */
+    private fun noticeOrientationLock(activity: Activity, landscapeNow: Boolean) {
+        if (orientationChecked.put(activity, true) != null) return
+        val value = prefs(activity).getString(OrientationMode.KEY, null)
+        if (!OrientationMode.mismatch(value, landscapeNow)) return
+        val root = activity.findViewById<View>(android.R.id.content) ?: return
+        com.google.android.material.snackbar.Snackbar
+            .make(root, OrientationMode.mismatchText(value), ORIENTATION_NOTICE_MS)
+            .setAction(R.string.orientation_follow_action) { setOrientation(activity, OrientationMode.AUTO) }
+            .show()
+    }
+
+    private const val ORIENTATION_NOTICE_MS = 8_000
+
     private var rotateToast: android.widget.Toast? = null
 
-    /** Asks for the panel's fastest mode at the current resolution (120 Hz where available). */
-    private fun applyRefreshRate(activity: Activity, highRefresh: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
-        val window = activity.window
-        val display = window.decorView.display ?: return
-        val current = display.mode
-        val target = if (!highRefresh) 0 else display.supportedModes
-            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-            .maxByOrNull { it.refreshRate }?.modeId ?: 0
-        val attributes = window.attributes
-        if (attributes.preferredDisplayModeId != target) {
-            attributes.preferredDisplayModeId = target
-            window.attributes = attributes
-        }
+    /**
+     * Asks the display for the rate chosen in Display settings at the current resolution:
+     * its fastest mode by default (whatever that is: 120, 144, 240 Hz or more), the chosen
+     * one otherwise, and never more than [capHz] while the battery saver limits it.
+     */
+    private fun applyRefreshRate(activity: Activity, capHz: Int? = null) {
+        val prefs = prefs(activity)
+        RefreshSetting.migrate(prefs)
+        RefreshSetting.apply(activity, RefreshSetting.choice(prefs), capHz)
     }
 
     private var trackedDisplayId = android.view.Display.DEFAULT_DISPLAY

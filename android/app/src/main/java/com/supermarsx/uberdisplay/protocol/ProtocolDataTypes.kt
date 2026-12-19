@@ -26,4 +26,20 @@ object ProtocolDataTypes {
     const val PROFILE_PUSH = 22
     const val PROFILE_ACK = 23
     const val PROFILE_REQUEST = 24
+    const val DISPLAY_CAPS = 25
+
+    /** Host -> device: the PC's id, name and app version. */
+    const val HOST_INFO = 26
+
+    /** Device -> host: relative pointer input from the Touchpad screen. */
+    const val MOUSE_EVENT = 27
+
+    /** Device -> host: a button the host defined was pressed, released or is held (id only). */
+    const val HOST_ACTION = 28
+
+    /** Host -> device: how a `HostAction` went, or (with an empty id) which page to show. */
+    const val HOST_ACTION_RESULT = 29
+
+    /** Device -> host: characters to type as they are (28 and 29 belong to host actions). */
+    const val TEXT_INPUT = 30
 }

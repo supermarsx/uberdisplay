@@ -84,4 +84,98 @@ sealed class Packet {
     class ProfileChunk(val transferId: Int, val offset: Int, val data: ByteArray) : Packet()
     data class ProfileAck(val transferId: Int, val status: Int, val timestampMs: Long) : Packet()
     data class ProfileRequest(val reason: Int) : Packet()
+
+    /** One video codec's best decoder: the largest picture it takes and how fast at that size. */
+    data class DisplayCodec(
+        /** The ids of `Configure.codecId` ([CodecConstants]). */
+        val codecId: Int,
+        val hardware: Boolean,
+        val maxWidth: Int,
+        val maxHeight: Int,
+        val maxFpsAtMax: Int
+    )
+
+    data class DisplayMode(val width: Int, val height: Int, val hz: Int)
+
+    /**
+     * What this tablet's screen and decoders can do (Client -> Host, data type 25). Sizes are
+     * in the device's natural orientation. [hdrMask]: bit 0 HDR10, bit 1 HLG, bit 2 HDR10+,
+     * bit 3 Dolby Vision. At most 32 [modes] and 255 [codecs] go on the wire.
+     */
+    /** The PC's identity, sent after its `Capabilities`. [hostId] is 32 hex characters. */
+    data class HostInfo(
+        val version: Int,
+        val hostId: String,
+        val name: String,
+        val appVersion: String,
+        /** The PC's active keyboard layout as a Windows layout id (`00000407`); empty when not sent. */
+        val keyboardLayout: String = ""
+    ) : Packet()
+
+    data class DisplayCaps(
+        val version: Int = DeviceProtocol.DISPLAY_CAPS_VERSION,
+        val currentWidth: Int,
+        val currentHeight: Int,
+        val currentHz: Int,
+        val maxWidth: Int,
+        val maxHeight: Int,
+        val maxHz: Int,
+        val densityDpi: Int,
+        val hdrMask: Int,
+        val codecs: List<DisplayCodec>,
+        val modes: List<DisplayMode>
+    ) : Packet()
+
+    /**
+     * Relative pointer input (Client -> Host, data type 27). [buttons] is the full current
+     * state (`DeviceProtocol.MOUSE_*`); [dx], [dy], [wheelV] and [wheelH] are `i16` on the
+     * wire and are clamped when written; 120 wheel units are one notch.
+     */
+    data class MouseEvent(
+        val version: Int = DeviceProtocol.MOUSE_EVENT_VERSION,
+        val buttons: Int = 0,
+        val dx: Int = 0,
+        val dy: Int = 0,
+        val wheelV: Int = 0,
+        val wheelH: Int = 0,
+        val flags: Int = 0
+    ) : Packet()
+
+    /**
+     * A press of a button the host defined (Client -> Host, data type 28). Only the [id] of
+     * the button travels; what it does is known to the host alone. [phase] is one of
+     * `DeviceProtocol.HOST_ACTION_PRESS`, `_RELEASE` or `_REPEAT`.
+     */
+    data class HostAction(
+        val version: Int = DeviceProtocol.HOST_ACTION_VERSION,
+        val phase: Int = 0,
+        val id: String = ""
+    ) : Packet()
+
+    /**
+     * How a [HostAction] went (Host -> Client, data type 29). [status] is one of
+     * `DeviceProtocol.HOST_RESULT_*`. The optional tail: [state] 1 or 2 for the two states
+     * of a toggle button (0 otherwise), and the [group] and [page] of host-defined buttons
+     * to show now. With an empty [id] the packet answers no press and only switches the page.
+     */
+    data class HostActionResult(
+        val version: Int = DeviceProtocol.HOST_ACTION_VERSION,
+        val status: Int = 0,
+        val id: String = "",
+        val message: String = "",
+        val state: Int = 0,
+        val group: String = "",
+        val page: String = ""
+    ) : Packet()
+
+    /**
+     * Characters for the host to type as they are, whatever its keyboard layout (Client ->
+     * Host, data type 30). At most `DeviceProtocol.TEXT_INPUT_MAX_BYTES` bytes of UTF-8 go
+     * on the wire; the writer cuts longer text at a character boundary.
+     */
+    data class TextInput(
+        val version: Int = DeviceProtocol.TEXT_INPUT_VERSION,
+        val flags: Int = 0,
+        val text: String = ""
+    ) : Packet()
 }

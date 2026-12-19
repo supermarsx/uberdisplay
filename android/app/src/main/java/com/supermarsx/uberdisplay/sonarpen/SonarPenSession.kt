@@ -6,6 +6,7 @@ import androidx.preference.PreferenceManager
 import com.greenbulb.sonarpen.SonarPenCallBack
 import com.greenbulb.sonarpen.SonarPenUtilities
 import com.supermarsx.uberdisplay.Diagnostics
+import com.supermarsx.uberdisplay.input.InputStats
 import com.supermarsx.uberdisplay.input.Macro
 
 /**
@@ -35,10 +36,12 @@ class SonarPenSession(private val activity: Activity, private val surface: View)
             pen.setSkipFingerTouchEvent(prefs.getBoolean("sonarpen_pen_only", false))
             pen.addSonarPenCallback(object : SonarPenCallBack {
                 override fun onSonarPenButtonPressed() {
+                    InputStats.sonarPenButtonPresses.incrementAndGet()
                     Macro.run(prefs.getString("sonarpen_button_macro", "") ?: "")
                 }
 
                 override fun onSonarPenStatusChange(state: Int) {
+                    InputStats.sonarPenLastState = state
                     Diagnostics.logInfo("sonarpen_state $state")
                 }
             })
@@ -46,6 +49,7 @@ class SonarPenSession(private val activity: Activity, private val surface: View)
             pen.reloadOnResume()
             if (pen.start() == pen.NO_ERROR) {
                 sdk = pen
+                InputStats.sonarPenRunning = true
             } else {
                 Diagnostics.logError("sonarpen_start_failed")
                 runCatching { pen.stop() }
@@ -79,6 +83,7 @@ class SonarPenSession(private val activity: Activity, private val surface: View)
     fun stop() {
         val pen = sdk ?: return
         sdk = null
+        InputStats.sonarPenRunning = false
         try {
             pen.stop()
         } catch (_: RuntimeException) {

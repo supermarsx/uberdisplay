@@ -1,0 +1,13 @@
+<resources>
+    <!-- Dialogs: nearly full width on a phone, a fixed column on wider screens
+         (values-w600dp), so they never run edge to edge on a tablet. -->
+    <item name="ud_dialog_min_width_major" type="dimen">65%</item>
+    <item name="ud_dialog_min_width_minor" type="dimen">92%</item>
+    <dimen name="ud_dialog_corner">6dp</dimen>
+    <dimen name="ud_dialog_inset">20dp</dimen>
+
+    <!-- Settings section headings. -->
+    <dimen name="ud_section_space_above">24dp</dimen>
+    <dimen name="ud_section_space_above_first">8dp</dimen>
+    <dimen name="ud_section_heading_text">22sp</dimen>
+</resources>

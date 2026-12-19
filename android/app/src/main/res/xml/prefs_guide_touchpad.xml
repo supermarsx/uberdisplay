@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+        <SeekBarPreference android:key="touchpad_speed" android:title="@string/pref_touchpad_speed" android:summary="@string/pref_touchpad_speed_summary" app:min="10" android:max="300" android:defaultValue="100" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touchpad_tap_click" android:title="@string/pref_touchpad_tap_click" android:summary="@string/pref_touchpad_tap_click_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touchpad_tap_drag" android:title="@string/pref_touchpad_tap_drag" android:summary="@string/pref_touchpad_tap_drag_summary" android:defaultValue="true" android:dependency="touchpad_tap_click" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touchpad_scroll_natural" android:title="@string/pref_touchpad_scroll_natural" android:summary="@string/pref_touchpad_scroll_natural_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touchpad_buttons" android:title="@string/pref_touchpad_buttons" android:entries="@array/touchpad_buttons_entries" android:entryValues="@array/touchpad_buttons_values" android:defaultValue="hidden" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touchpad_left_handed" android:title="@string/pref_touchpad_left_handed" android:summary="@string/pref_touchpad_left_handed_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touchpad_style" android:title="@string/pref_touchpad_style" android:entries="@array/touchpad_style_entries" android:entryValues="@array/touchpad_style_values" android:defaultValue="motif" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touchpad_outside" android:title="@string/pref_touchpad_outside" android:entries="@array/touchpad_outside_entries" android:entryValues="@array/touchpad_outside_values" android:defaultValue="none" android:summary="@string/pref_touchpad_outside_summary" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touchpad_scale_with_size" android:title="@string/pref_touchpad_scale_with_size" android:summary="@string/pref_touchpad_scale_with_size_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <Preference android:key="touchpad_layout_note" android:title="@string/pref_touchpad_layout_note" android:summary="@string/pref_touchpad_layout_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="guide_more_touchpad" android:title="@string/guide_more_settings" android:summary="@string/guide_more_touchpad_summary" app:iconSpaceReserved="false" />
+</PreferenceScreen>

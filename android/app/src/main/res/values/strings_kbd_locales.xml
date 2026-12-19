@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kbd_locale_title">Keyboard language / layout</string>
+    <string name="kbd_locale_search_hint">Search languages and layouts</string>
+    <string name="kbd_locale_auto">Match the PC</string>
+    <string name="kbd_locale_auto_detail">The layout the PC reports, else the usual one for the language of this device, else US</string>
+    <string name="kbd_locale_none_found">No layout matches the search.</string>
+    <string name="kbd_locale_explain">The keyboard sends key positions, not characters. The layout active on the PC decides which character appears, so choose the same layout the PC uses.</string>
+
+    <!-- Summaries of the setting. %1$s is a layout name with its board, such as "German (ISO)". -->
+    <string name="kbd_locale_summary_chosen">%1$s. Choose the same layout the PC uses.</string>
+    <string name="kbd_locale_summary_pc">Match the PC: %1$s, as the PC reports.</string>
+    <string name="kbd_locale_summary_device">Match the PC: %1$s, from the language of this device, because the PC does not report its layout. Choose the same layout the PC uses.</string>
+    <string name="kbd_locale_summary_default">Match the PC: %1$s, because the PC does not report its layout and the language of this device has no layout of its own. Choose the same layout the PC uses.</string>
+    <string name="kbd_locale_name_board">%1$s (%2$s)</string>
+
+    <string name="kbd_locale_note_title">How keys are sent</string>
+    <string name="kbd_locale_note_summary">Keys are sent by position, and the layout active on the PC decides the character. The legends shown here are right only when the keyboard language above is the layout the PC uses. Dead keys and AltGr are sent as their keys and combined by the PC.</string>
+
+    <string name="kbd_locale_ime_ja">Japanese is typed through the input method on the PC: the key left of 1 switches it on and off, and the keys beside Space convert.</string>
+    <string name="kbd_locale_ime_ko">Korean is typed through the input method on the PC: the key right of Space switches between Hangul and Latin letters, the key left of Space converts to Hanja.</string>
+    <string name="kbd_locale_ime_zh">Chinese is typed through the input method on the PC, on US keys: Shift switches it between Chinese and English, Win+Space changes the input method.</string>
+
+    <string name="kbd_type_chars_title">Type the characters shown</string>
+    <string name="kbd_type_chars_summary">Sends each character itself instead of the key position, so the result does not depend on the layout set on the PC. Dead keys are combined on this device. Shortcuts with Ctrl, Alt or Win, and keys without a character, are still sent as keys. Used only with a PC whose host accepts typed characters.</string>
+    <string name="kbd_type_chars_unsupported">Not available: the host on the connected PC does not accept typed characters. Keys are sent by position.</string>
+    <string name="kbd_locale_button">Language</string>
+</resources>

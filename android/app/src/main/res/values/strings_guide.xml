@@ -1,0 +1,19 @@
+<resources>
+    <string name="guide_macro_title">Macro pad</string>
+    <string name="guide_macro_body">Macro pad is a grid of shortcut buttons. Tapping one sends its keys to the PC; Edit on that screen adds or changes buttons.</string>
+    <string name="guide_more_settings">More in Settings</string>
+    <string name="guide_more_display_summary">All screen, overlay and input options.</string>
+    <string name="guide_more_keyboard_summary">Key repeat timing, vibration strength, size and position.</string>
+    <string name="guide_more_macro_summary">Edit the buttons and the remaining macro pad options.</string>
+    <string name="guide_more_battery_summary">Saver level, refresh rate limit, dimming and the warning level.</string>
+    <string name="guide_macro_starter">Starter buttons</string>
+    <string name="guide_macro_starter_keep">Keep the current pad (%1$d buttons)</string>
+    <string name="guide_macro_starter_general">General shortcuts (copy, paste, undo and similar)</string>
+    <string name="guide_macro_starter_empty">Empty pad</string>
+    <string name="guide_macro_starter_summary_default">General shortcuts (%1$d buttons)</string>
+    <string name="guide_macro_starter_summary_custom">Current pad: %1$d buttons</string>
+    <string name="guide_macro_starter_summary_empty">Empty pad</string>
+    <string name="guide_macro_replace_title">Replace the current pad</string>
+    <string name="guide_macro_replace_message">The macro pad has %1$d buttons. Replacing it removes them. This cannot be undone.</string>
+    <string name="guide_macro_replace">Replace</string>
+</resources>

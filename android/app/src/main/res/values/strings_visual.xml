@@ -1,0 +1,4 @@
+<resources>
+    <!-- Spoken for the hourglass progress indicator when a screen gives it no description. -->
+    <string name="hourglass_in_progress">In progress</string>
+</resources>

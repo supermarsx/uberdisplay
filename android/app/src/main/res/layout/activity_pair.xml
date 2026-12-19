@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/pairToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="@color/ud_text"
+        app:title="@string/pair_title"
+        app:titleTextAppearance="@style/TextAppearance.UD.Headline" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/page_padding"
+                android:paddingBottom="24dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_max="@dimen/content_max_width">
+
+                <TextView
+                    android:id="@+id/pairIntro"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/pair_intro"
+                    android:textAppearance="@style/TextAppearance.UD.Body" />
+
+                <!-- Scanner, with the camera note over it until the camera may be used. -->
+                <FrameLayout
+                    android:id="@+id/pairScannerBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="280dp"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_address"
+                    android:padding="1dp">
+
+                    <com.journeyapps.barcodescanner.BarcodeView
+                        android:id="@+id/pairScanner"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@string/pair_scanner_description"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/pairCameraPanel"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:id="@+id/pairCameraNote"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/pair_camera_rationale"
+                            android:textAppearance="@style/TextAppearance.UD.Body" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairCameraButton"
+                            style="@style/Widget.UD.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_camera_allow" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/pairScanHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/pair_scan_hint"
+                    android:textAppearance="@style/TextAppearance.UD.Body"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <!-- Progress and result. -->
+                <LinearLayout
+                    android:id="@+id/pairStatusBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_address"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <com.supermarsx.uberdisplay.ui.HourglassView
+                        android:id="@+id/pairProgress"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginBottom="12dp" />
+
+                    <TextView
+                        android:id="@+id/pairStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:textAppearance="@style/TextAppearance.UD.Subtitle" />
+
+                    <TextView
+                        android:id="@+id/pairStatusDetail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:textAppearance="@style/TextAppearance.UD.Body" />
+
+                    <LinearLayout
+                        android:id="@+id/pairStatusButtons"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairOpen"
+                            style="@style/Widget.UD.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_open_display" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairAgain"
+                            style="@style/Widget.UD.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_again" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairDone"
+                            style="@style/Widget.UD.Button.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_done" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Without a camera: the same link as text. -->
+                <LinearLayout
+                    android:id="@+id/pairLinkBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:labelFor="@+id/pairLink"
+                        android:text="@string/pair_link_label"
+                        android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/pair_link_help"
+                        android:textAppearance="@style/TextAppearance.UD.Body"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/pairLink"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="@string/pair_link_hint"
+                        android:imeOptions="actionGo|flagNoExtractUi"
+                        android:importantForAutofill="no"
+                        android:inputType="textUri|textNoSuggestions"
+                        android:maxLength="2048"
+                        android:minHeight="48dp"
+                        android:textAppearance="@style/TextAppearance.UD.Body"
+                        android:textColor="@color/ud_text" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairPaste"
+                            style="@style/Widget.UD.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_paste" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/pairStart"
+                            style="@style/Widget.UD.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/pair_start" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </ScrollView>
+</LinearLayout>

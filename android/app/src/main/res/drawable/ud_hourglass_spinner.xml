@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hourglass as an animated drawable, for a stock ProgressBar (the theme makes it
+     the indeterminate drawable). It follows the timeline in ui/HourglassMotion: 2.4 s a
+     cycle, sand drains for the first 70%, then the glass turns over. Screens should use
+     ui/HourglassView; this keeps anything else from showing the platform spinner. With
+     animations removed the system ends it at once: a full glass, standing still. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <group android:name="turn" android:pivotX="12" android:pivotY="12">
+                <path android:fillAlpha="0.11" android:fillColor="@color/ud_gold" android:pathData="M7,3.75 C7,8 11,9.5 11,12 C11,14.5 7,16 7,20.25 L17,20.25 C17,16 13,14.5 13,12 C13,9.5 17,8 17,3.75 Z" />
+                <group>
+                    <clip-path android:pathData="M7,3.75 C7,8 11,9.5 11,12 L13,12 C13,9.5 17,8 17,3.75 Z" />
+                    <group android:name="top_sand" android:translateY="0">
+                        <path android:fillColor="@color/ud_gold" android:pathData="M6,5 h12 v7 h-12 Z" />
+                    </group>
+                </group>
+                <group>
+                    <clip-path android:pathData="M11,12 C11,14.5 7,16 7,20.25 L17,20.25 C17,16 13,14.5 13,12 Z" />
+                    <group android:name="bottom_sand" android:translateY="20.25">
+                        <path android:fillColor="@color/ud_gold" android:pathData="M6,0 h12 v7 h-12 Z" />
+                    </group>
+                    <path android:name="stream" android:pathData="M12,12 L12,20.25" android:strokeColor="@color/ud_gold" android:strokeWidth="0.8" />
+                </group>
+                <path android:pathData="M7,3.75 C7,8 11,9.5 11,12 C11,14.5 7,16 7,20.25 M17,20.25 C17,16 13,14.5 13,12 C13,9.5 17,8 17,3.75" android:strokeColor="@color/ud_gold" android:strokeLineCap="round" android:strokeWidth="1" />
+                <path android:pathData="M6,3 L18,3 M6,21 L18,21" android:strokeColor="@color/ud_gold" android:strokeLineCap="round" android:strokeWidth="1.5" />
+                <path android:fillColor="@color/ud_gold" android:pathData="M6,3m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0 M18,3m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0 M6,21m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0 M18,21m-1.1,0a1.1,1.1 0,1 0,2.2 0a1.1,1.1 0,1 0,-2.2 0" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="top_sand">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@interpolator/ud_hourglass_drain"
+                android:propertyName="translateY"
+                android:repeatCount="infinite"
+                android:valueFrom="0"
+                android:valueTo="7"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="bottom_sand">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@interpolator/ud_hourglass_pile"
+                android:propertyName="translateY"
+                android:repeatCount="infinite"
+                android:valueFrom="20.25"
+                android:valueTo="12"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="stream">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@interpolator/ud_hourglass_stream"
+                android:propertyName="strokeAlpha"
+                android:repeatCount="infinite"
+                android:valueFrom="1"
+                android:valueTo="0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="turn">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@interpolator/ud_hourglass_turn"
+                android:propertyName="rotation"
+                android:repeatCount="infinite"
+                android:valueFrom="0"
+                android:valueTo="180"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test picture runs edge to edge under everything; the controls sit above it and
+     keep clear of bars and cutouts (padding set in code from the window insets). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/screenTestRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <com.supermarsx.uberdisplay.screentest.ScreenTestView
+        android:id="@+id/screenTestView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/screen_test_picture" />
+
+    <!-- Only shown by the local decode test; sized in code to the clip's shape. -->
+    <SurfaceView
+        android:id="@+id/screenTestVideo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/screenTestOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:id="@+id/screenTestInfo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:background="@color/ud_scrim"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                android:id="@+id/screenTestReadout"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:maxWidth="520dp"
+                android:textAppearance="@style/TextAppearance.UD.Body"
+                android:textColor="@color/ud_text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/screenTestName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="520dp"
+                android:textAppearance="@style/TextAppearance.UD.Subtitle" />
+
+            <TextView
+                android:id="@+id/screenTestHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="520dp"
+                android:textAppearance="@style/TextAppearance.UD.Body"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/screenTestMenuButton"
+            style="@style/Widget.UD.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:minHeight="48dp"
+            android:text="@string/screen_test_menu" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/screenTestPanel"
+            style="@style/Widget.UD.Card"
+            android:layout_width="320dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="56dp"
+            android:layout_marginBottom="56dp"
+            android:visibility="gone">
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:id="@+id/screenTestPanelList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingVertical="8dp" />
+            </ScrollView>
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
+</FrameLayout>

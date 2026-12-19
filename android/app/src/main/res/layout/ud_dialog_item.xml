@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain row in a dialog list. -->
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/text1"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:drawablePadding="18dp"
+    android:ellipsize="end"
+    android:gravity="start|center_vertical"
+    android:minHeight="52dp"
+    android:paddingStart="?attr/dialogPreferredPadding"
+    android:paddingTop="8dp"
+    android:paddingEnd="?attr/dialogPreferredPadding"
+    android:paddingBottom="8dp"
+    android:textAlignment="viewStart"
+    android:textAppearance="@style/TextAppearance.UD.ListRow"
+    android:textColor="@color/ud_choice_text" />

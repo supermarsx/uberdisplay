@@ -226,6 +226,44 @@ class LibrariesActivity : AppCompatActivity() {
             false
         }
 
+        /** Asset path of the Windows host's own third-party list, for [EXTRA_SHOW_TEXT]. */
+        const val HOST_LIST = HOST
+
+        class Work(val title: String, val artist: String, val date: String)
+
+        /** The fonts (name to licence) and paintings that ship in the app, for the About tab. */
+        class Credits(
+            val fonts: List<Pair<String, String>>,
+            val works: List<Work>,
+            val note: String,
+            val hostListBundled: Boolean
+        )
+
+        /** Null when the generated list is missing or unreadable. */
+        fun credits(context: Context): Credits? {
+            val root = try {
+                JSONObject(readAsset(context, DATA) ?: return null)
+            } catch (_: JSONException) {
+                return null
+            }
+            val fonts = ArrayList<Pair<String, String>>()
+            root.optJSONArray("fonts")?.let { items ->
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    fonts.add(item.optString("name") to item.optString("license"))
+                }
+            }
+            val works = ArrayList<Work>()
+            val art = root.optJSONObject("artwork")
+            art?.optJSONArray("works")?.let { items ->
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    works.add(Work(item.optString("title"), item.optString("artist"), item.optString("date")))
+                }
+            }
+            return Credits(fonts, works, art?.optString("note").orEmpty(), assetExists(context, HOST))
+        }
+
         /** Component names, so settings search finds "Inter" or "Material" on the row. */
         fun searchWords(context: Context): String {
             val root = try {

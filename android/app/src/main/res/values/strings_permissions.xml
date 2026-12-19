@@ -1,0 +1,32 @@
+<resources>
+    <item name="permissionsHolder" type="id" />
+    <string name="perm_title">Permissions</string>
+    <string name="perm_open_summary">What the app may use on this device, the state of each, and where to change it.</string>
+    <string name="perm_intro">Each entry says what it is for. Optional entries can stay off; the feature that needs one asks again when it is used.</string>
+    <string name="perm_required">Required</string>
+    <string name="perm_optional">Optional</string>
+    <string name="perm_state_line">%1$s · %2$s</string>
+    <string name="perm_state_allowed">Allowed</string>
+    <string name="perm_state_not_allowed">Not allowed</string>
+    <string name="perm_state_not_needed">Not needed on this device</string>
+    <string name="perm_state_when_used">Asked by the system when a PC opens the link</string>
+    <string name="perm_action_allow">Allow</string>
+    <string name="perm_action_app_settings">Open app settings</string>
+    <string name="perm_action_battery">Open battery settings</string>
+    <string name="perm_network">Network access</string>
+    <string name="perm_network_purpose">Lets a PC connect to this device over Wi-Fi, Ethernet or the USB cable. Given by the system when the app is installed. Announcing the device on the network needs no further permission.</string>
+    <string name="perm_microphone">Microphone</string>
+    <string name="perm_microphone_purpose">Only for a SonarPen, which reports pressure through the headphone jack. Not used otherwise; no sound is recorded or sent.</string>
+    <string name="perm_camera">Camera</string>
+    <string name="perm_camera_purpose">Only for scanning the pairing code a PC shows. The pairing link can be typed instead.</string>
+    <string name="perm_usb">USB accessory access</string>
+    <string name="perm_usb_purpose">For the direct USB accessory mode. The system asks when a PC opens the link over the cable; it cannot be allowed beforehand.</string>
+    <string name="perm_battery">Run without battery restrictions</string>
+    <string name="perm_battery_purpose">Stops the system from ending the listener or a session when the screen is off or the app is in the background. Changed in the system battery settings.</string>
+    <string name="perm_calibration">SonarPen calibration data</string>
+    <string name="perm_calibration_purpose">Reads the pen calibration saved by the SonarPen calibration app, if that app is installed. Given by the system at install.</string>
+    <string name="guide_permissions_title">Permissions</string>
+    <string name="guide_permissions_body">What the app may use on this device. Most entries are optional and can be changed later under Settings, Advanced, Permissions.</string>
+    <string name="guide_battery_title">Battery</string>
+    <string name="guide_battery_body">How the app saves power, and whether the system may stop it in the background.</string>
+</resources>

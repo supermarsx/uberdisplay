@@ -18,19 +18,23 @@ data class PenSettings(
     val marginY: Float = 0f
 ) {
     companion object {
-        fun load(prefs: SharedPreferences, density: Float): PenSettings {
-            val min = prefs.getInt("pen_pressure_min", 0) / 100f
+        fun load(prefs: SharedPreferences, density: Float): PenSettings =
+            read(prefs::getInt, prefs::getString, density)
+
+        /** The same reading from any source of values (the pen test screen's compare mode). */
+        fun read(int: (String, Int) -> Int, text: (String, String?) -> String?, density: Float): PenSettings {
+            val min = int("pen_pressure_min", 0) / 100f
             return PenSettings(
                 pressureMin = min,
-                pressureMax = (prefs.getInt("pen_pressure_max", 100) / 100f)
+                pressureMax = (int("pen_pressure_max", 100) / 100f)
                     .coerceAtLeast(min + 0.05f),
-                pressureGamma = PenMath.gammaFor(prefs.getString("pen_pressure_curve", "linear")),
-                pressureSmoothing = prefs.getInt("pen_pressure_smoothing", 0) / 100f,
-                positionSmoothing = prefs.getInt("pen_position_smoothing", 0) / 100f,
-                offsetXPx = PenMath.offsetToPx(prefs.getInt("pen_offset_x", 0), density),
-                offsetYPx = PenMath.offsetToPx(prefs.getInt("pen_offset_y", 0), density),
-                marginX = prefs.getInt("pen_margin_x", 0) / 100f,
-                marginY = prefs.getInt("pen_margin_y", 0) / 100f
+                pressureGamma = PenMath.gammaFor(text("pen_pressure_curve", "linear")),
+                pressureSmoothing = int("pen_pressure_smoothing", 0) / 100f,
+                positionSmoothing = int("pen_position_smoothing", 0) / 100f,
+                offsetXPx = PenMath.offsetToPx(int("pen_offset_x", 0), density),
+                offsetYPx = PenMath.offsetToPx(int("pen_offset_y", 0), density),
+                marginX = int("pen_margin_x", 0) / 100f,
+                marginY = int("pen_margin_y", 0) / 100f
             )
         }
     }

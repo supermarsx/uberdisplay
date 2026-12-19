@@ -9,8 +9,8 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.supermarsx.uberdisplay.AppServices
 import com.supermarsx.uberdisplay.R
-import com.supermarsx.uberdisplay.transport.ConnectionSettings
 import com.supermarsx.uberdisplay.transport.HostApprovals
+import com.supermarsx.uberdisplay.transport.HostRegistry
 
 /**
  * Shows the "allow this PC?" question on whichever screen is in front when the Connection
@@ -65,9 +65,8 @@ object HostApprovalPrompt : Application.ActivityLifecycleCallbacks {
     }
 
     private fun remember(activity: Activity, address: String) {
-        val prefs = SessionUi.prefs(activity)
-        val approved = prefs.getStringSet(ConnectionSettings.KEY_APPROVED, emptySet()).orEmpty()
-        prefs.edit().putStringSet(ConnectionSettings.KEY_APPROVED, approved + address).apply()
+        // Recorded with the other remembered PCs; the approved set follows from there.
+        HostRegistry.allowAddress(SessionUi.prefs(activity), address)
         AppServices.connectionController.configure(SessionUi.settings(activity))
     }
 

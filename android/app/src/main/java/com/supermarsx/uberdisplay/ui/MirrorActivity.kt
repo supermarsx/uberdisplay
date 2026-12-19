@@ -47,9 +47,15 @@ class MirrorActivity : AppCompatActivity() {
     private lateinit var infoBanner: TextView
     private lateinit var keyboard: PcKeyboardView
     private lateinit var router: PointerRouter
+    private lateinit var picture: PictureController
+    private lateinit var touchFeedback: TouchFeedbackView
     private lateinit var frame: KeyboardFrame
     private lateinit var sonarPen: SonarPenSession
     private lateinit var resizeButton: View
+    private lateinit var touchpadOverlay: TouchpadOverlay
+    private lateinit var deckOverlay: DeckOverlay
+    private lateinit var macroOverlay: MacroOverlay
+    private lateinit var menuButton: MenuButtonController
 
     private var paused = false
     private var videoSeen = false
@@ -87,10 +93,22 @@ class MirrorActivity : AppCompatActivity() {
             val show = controlsPanel.visibility != View.VISIBLE
             // The panel and the keyboard editor share the top of the screen.
             if (show) frame.hideEditor()
+            if (show) touchpadOverlay.hideEditor()
+            if (show) deckOverlay.hideEditor()
+            if (show) macroOverlay.hideEditor()
             setControlsVisible(show)
         }
+        // Moves, fades and hides the Menu button; see the Menu button settings.
+        menuButton = MenuButtonController(
+            findViewById(R.id.mirrorRoot), controlsHandle, controlsPanel,
+            SessionUi.prefs(this), MenuButtonController.SCREEN_MIRROR
+        )
         findViewById<View>(R.id.actionMenuButton).setOnClickListener {
             startActivity(Intent(this, ActionMenuActivity::class.java))
+        }
+        findViewById<View>(R.id.diagnosticsButton).setOnClickListener {
+            // A dialog, not a screen: the session and its video keep running underneath.
+            com.supermarsx.uberdisplay.diagnostics.DiagnosticsDialog.show(supportFragmentManager)
         }
         findViewById<View>(R.id.disconnectButton).setOnClickListener {
             SessionUi.stop()
@@ -98,8 +116,8 @@ class MirrorActivity : AppCompatActivity() {
         }
         resizeButton = findViewById(R.id.keyboardResizeButton)
         frame = KeyboardFrame(findViewById(R.id.mirrorRoot), keyboard, "kbd_overlay", 46) {
-            // Keep the editor below the Menu handle, which stays on screen.
-            (controlsHandle.parent as View).top + controlsHandle.bottom
+            // Keep the editor below the Menu handle while that sits along the top edge.
+            menuButton.topReserve()
         }
         findViewById<View>(R.id.keyboardToggleButton).setOnClickListener {
             val show = keyboard.visibility != View.VISIBLE
@@ -116,18 +134,54 @@ class MirrorActivity : AppCompatActivity() {
             if (!frame.isEditing) setControlsVisible(false)
             frame.toggleEditor()
         }
-        findViewById<View>(R.id.rotateButton).setOnClickListener { SessionUi.rotate(this) }
+        // Keyboard and touchpad together over the picture. Made before the touchpad panel so
+        // that its two menu buttons come after the touchpad's.
+        deckOverlay = DeckOverlay(
+            findViewById(R.id.mirrorRoot), keyboard, resizeButton, { menuButton.topReserve() },
+            beforeShow = {
+                // The pair replaces the separate keyboard and touchpad panels.
+                if (keyboard.visibility == View.VISIBLE) findViewById<View>(R.id.keyboardToggleButton).performClick()
+                if (touchpadOverlay.isShown) touchpadOverlay.toggle()
+            },
+            beforeEdit = {
+                frame.hideEditor()
+                touchpadOverlay.hideEditor()
+                setControlsVisible(false)
+            }
+        )
+        // The touchpad as a panel over the picture; it adds its own two buttons to the menu.
+        touchpadOverlay = TouchpadOverlay(
+            findViewById(R.id.mirrorRoot), keyboard, resizeButton, { menuButton.topReserve() }
+        ) {
+            frame.hideEditor()
+            setControlsVisible(false)
+        }
+        // The macro pad as a panel over the picture; it adds its own buttons to the menu.
+        macroOverlay = MacroOverlay(
+            this, findViewById(R.id.mirrorRoot), keyboard, resizeButton, { menuButton.topReserve() },
+            showMenu = { if (controlsPanel.visibility != View.VISIBLE) toggleSessionMenu() }
+        ) {
+            frame.hideEditor()
+            touchpadOverlay.hideEditor()
+            setControlsVisible(false)
+        }
+        SessionUi.bindRotate(this, findViewById(R.id.rotateButton))
+        // The buttons of the Menu panel give the feedback of a session control.
+        com.supermarsx.uberdisplay.feedback.KeyFeedback.bindControls(controlsPanel)
         Backdrop.install(waitingOverlay as android.view.ViewGroup, R.drawable.bg_display)
         sessionToggle.setOnClickListener {
             paused = !paused
             if (paused) {
                 keyboard.releaseAll()
+                touchpadOverlay.release()
+                macroOverlay.release()
+                deckOverlay.release()
                 router.reset()
                 // Paused means nothing is listening, the microphone included.
                 sonarPen.stop()
-                SessionUi.stop()
+                SessionUi.pause()
             } else {
-                SessionUi.ensureStarted(this)
+                SessionUi.resume(this)
                 sonarPen.start()
             }
             render()
@@ -144,6 +198,28 @@ class MirrorActivity : AppCompatActivity() {
         // connected, so nothing piles up in the outbox.
         router = PointerRouter(this, SessionUi.prefs(this))
         root.router = router
+        router.buttons.host = penHost
+        // Places the picture (Picture mode) and keeps input on the same rectangle.
+        picture = PictureController(
+            this, root, listOf(findViewById(R.id.mirrorSurface), findViewById(R.id.mirrorTexture)),
+            SessionUi.prefs(this), router.picture,
+            findViewById(R.id.pictureModeButton), findViewById(R.id.pictureZoomButton),
+            findViewById(R.id.pictureLocalZoomButton), findViewById(R.id.pictureResetZoom)
+        )
+        root.pictureGestures = picture.gestures
+        // Marks touches on the device only; it watches the events the router was given.
+        touchFeedback = findViewById(R.id.touchFeedback)
+        touchFeedback.isSent = TouchFeedbackView.SentTest { x, y, kind ->
+            // Beside the picture (in the bars) nothing is sent. Fingers: what the router decided
+            // for this gesture, palm rejection included; a contact that Local zoom still holds
+            // back is shown as it is expected to go.
+            touchFeedback.defaultSent(x, y, kind) && router.picture.contains(x, y) &&
+                (kind != com.supermarsx.uberdisplay.input.TouchFeedbackTracker.KIND_TOUCH ||
+                    router.fingersSent || picture.gestures.pending)
+        }
+        root.feedback = touchFeedback
+        // The ring that fills towards a long press (Touch gestures) is drawn by the overlay.
+        router.gestures.holdUi = touchFeedback
         sonarPen = SonarPenSession(this, root)
     }
 
@@ -192,6 +268,11 @@ class MirrorActivity : AppCompatActivity() {
         }
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.supermarsx.uberdisplay.power.BatterySaver.userActive(this)
+    }
+
     override fun onStart() {
         super.onStart()
         if (!paused) SessionUi.ensureStarted(this)
@@ -212,7 +293,13 @@ class MirrorActivity : AppCompatActivity() {
         super.onResume()
         SessionUi.applyDisplayPrefs(this)
         applyKeyboardPrefs()
+        touchpadOverlay.applyPrefs()
+        deckOverlay.applyPrefs()
+        macroOverlay.applyPrefs()
         router.reload()
+        picture.reload()
+        touchFeedback.applyPrefs(SessionUi.prefs(this))
+        menuButton.reload()
         if (!paused) sonarPen.start()
         renderActionMenu()
         render()
@@ -230,7 +317,12 @@ class MirrorActivity : AppCompatActivity() {
             AppServices.decoderController.onFirstPicture = null
         }
         keyboard.releaseAll()
+        touchpadOverlay.release()
+        deckOverlay.release()
+        macroOverlay.release()
         router.reset()
+        picture.stop()
+        touchFeedback.clear()
         com.supermarsx.uberdisplay.sync.DeviceSync.removeAppliedListener(profileApplied)
         // A theme change rebuilds this screen; the PC stays connected through it.
         if (!isChangingConfigurations) SessionUi.release(this)
@@ -239,7 +331,11 @@ class MirrorActivity : AppCompatActivity() {
     // A profile pushed by the PC mid-session: take the new input settings at once.
     private val profileApplied: (Set<String>) -> Unit = { changed ->
         applyKeyboardPrefs()
+        touchpadOverlay.applyPrefs()
+        deckOverlay.applyPrefs()
+        macroOverlay.applyPrefs()
         router.reload()
+        touchFeedback.applyPrefs(SessionUi.prefs(this))
         if (Backdrop.affectedBy(changed)) Backdrop.refresh(waitingOverlay as android.view.ViewGroup)
     }
 
@@ -263,36 +359,27 @@ class MirrorActivity : AppCompatActivity() {
     private fun setControlsVisible(visible: Boolean) {
         controlsPanel.visibility = if (visible) View.VISIBLE else View.GONE
         controlsHandle.setText(if (visible) R.string.controls_hide else R.string.controls)
-        controlsHandle.alpha = if (visible) 0.85f else 0.45f
+        menuButton.onMenuVisible(visible)
+    }
+
+    /** Shows or hides the session menu, bringing a faded or hidden Menu button back first. */
+    fun toggleSessionMenu() {
+        menuButton.wake()
+        controlsHandle.performClick()
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // Only watched for the gestures that bring the Menu button back; nothing is consumed.
+        menuButton.observe(event)
+        return super.dispatchTouchEvent(event)
     }
 
     /** Draws what is really happening: listening, connected, or showing video. */
-    private var fittedFor = 0L
-
-    /** Keeps the picture's proportions: letterboxes instead of stretching to the screen. */
-    private fun fitVideo(videoWidth: Int, videoHeight: Int) {
-        val root = findViewById<View>(R.id.mirrorRoot)
-        val rootWidth = root.width
-        val rootHeight = root.height
-        if (videoWidth <= 0 || videoHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) return
-        val key = (videoWidth.toLong() shl 48) or (videoHeight.toLong() shl 32) or
-            (rootWidth.toLong() shl 16) or rootHeight.toLong()
-        if (key == fittedFor) return
-        fittedFor = key
-        val scale = minOf(rootWidth.toFloat() / videoWidth, rootHeight.toFloat() / videoHeight)
-        val width = (videoWidth * scale).toInt().coerceAtMost(rootWidth)
-        val height = (videoHeight * scale).toInt().coerceAtMost(rootHeight)
-        for (id in intArrayOf(R.id.mirrorSurface, R.id.mirrorTexture)) {
-            val view = findViewById<View>(id)
-            val params = view.layoutParams as android.widget.FrameLayout.LayoutParams
-            if (params.width != width || params.height != height) {
-                params.width = width
-                params.height = height
-                params.gravity = android.view.Gravity.CENTER
-                view.layoutParams = params
-            }
-        }
-    }
+    /**
+     * Keeps the picture's proportions (unless Stretch is chosen): the Picture mode decides
+     * where it sits, and touch and pen positions follow the same rectangle.
+     */
+    private fun fitVideo(videoWidth: Int, videoHeight: Int) = picture.setPicture(videoWidth, videoHeight)
 
     private fun render() {
         val prefs = SessionUi.prefs(this)
@@ -314,6 +401,8 @@ class MirrorActivity : AppCompatActivity() {
         }
         sessionToggle.setText(if (paused) R.string.resume else R.string.pause)
 
+        menuButton.setPicture(streaming)
+        picture.setStreaming(streaming)
         waitingOverlay.visibility = if (streaming) View.GONE else View.VISIBLE
         if (!streaming) renderWaiting(link, phase, decoder)
 
@@ -458,9 +547,31 @@ class MirrorActivity : AppCompatActivity() {
         }
     }
 
+    /** The pen side-button actions that happen on this screen (Pen settings). */
+    private val penHost = object : com.supermarsx.uberdisplay.input.PenButtonController.Host {
+        private var toast: Toast? = null
+
+        override fun toggleSessionMenu() = this@MirrorActivity.toggleSessionMenu()
+
+        override fun toggleKeyboardOverlay() {
+            findViewById<View>(R.id.keyboardToggleButton).performClick()
+        }
+
+        override fun rotate() = SessionUi.rotate(this@MirrorActivity)
+
+        override fun penSettingsChanged() = router.reload()
+
+        override fun penNotice(text: CharSequence) {
+            toast?.cancel()
+            toast = Toast.makeText(this@MirrorActivity, text, Toast.LENGTH_SHORT).also { it.show() }
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The SonarPen button can arrive as a headset key; the SDK turns it into its callback.
         if (sonarPen.handleKey(event)) return true
+        // A stylus button the system reports as a key counts as the pen side button.
+        if (router.buttons.onKey(event)) return true
         if (SessionUi.prefs(this).getBoolean("input_hw_keyboard", true) &&
             RemoteKeys.isFromHardwareKeyboard(event) &&
             (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)

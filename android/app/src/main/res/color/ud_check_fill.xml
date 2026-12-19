@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- Checkbox square: a raised plate, gold once ticked. -->
+    <item android:alpha="0.38" android:color="@color/ud_gold" android:state_enabled="false" app:state_indeterminate="true" />
+    <item android:alpha="0.38" android:color="@color/ud_gold" android:state_checked="true" android:state_enabled="false" />
+    <item android:alpha="0.5" android:color="@color/ud_raised" android:state_enabled="false" />
+    <item android:color="@color/ud_gold" app:state_indeterminate="true" />
+    <item android:color="@color/ud_gold" android:state_checked="true" />
+    <item android:color="@color/ud_border" android:state_pressed="true" />
+    <item android:color="@color/ud_raised_high" />
+</selector>

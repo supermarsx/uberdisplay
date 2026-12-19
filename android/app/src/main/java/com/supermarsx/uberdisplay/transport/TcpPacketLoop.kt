@@ -12,8 +12,21 @@ import java.io.InputStream
  */
 class TcpPacketLoop(
     private val chunkParser: StreamChunkParser = StreamChunkParser(),
-    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val control: Control? = null
 ) {
+    /**
+     * What a transport adds around the packet streams, such as the USB accessory link's
+     * heartbeat. Either call may throw an `IOException` to end the session.
+     */
+    interface Control {
+        /** Called with every chunk header, before the chunk's bytes have arrived. */
+        fun check(streamId: Int, length: Int)
+
+        /** True when the chunk was the transport's own and carries no packet bytes. */
+        fun consume(streamId: Int, bytes: ByteArray, offset: Int, length: Int): Boolean
+    }
+
     private val pending = ByteQueue(READ_BUFFER_SIZE * 2)
     private var handshakeDone = false
 
@@ -36,6 +49,7 @@ class TcpPacketLoop(
     fun feed(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size) {
         pending.append(bytes, offset, length)
         bytesIn += length
+        TransportStatus.bytesIn += length
         if (!handshakeDone) {
             parseHandshake()
         }
@@ -67,9 +81,12 @@ class TcpPacketLoop(
         while (pending.size >= CHUNK_HEADER) {
             val streamId = pending.peek(0)
             val chunkLen = pending.peekU16le(1)
+            control?.check(streamId, chunkLen)
             if (pending.size < CHUNK_HEADER + chunkLen) return
             pending.view(CHUNK_HEADER, chunkLen) { array, start, len ->
-                chunkParser.appendChunk(streamId, array, start, len)
+                if (control?.consume(streamId, array, start, len) != true) {
+                    chunkParser.appendChunk(streamId, array, start, len)
+                }
             }
             pending.skip(CHUNK_HEADER + chunkLen)
             chunksIn++

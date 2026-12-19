@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pairing with a PC by QR code. -->
+    <string name="pair_title">Pair with a PC</string>
+    <string name="pair_intro">On the PC, open UberDisplay and show the pairing code for a new device. Then point this device\'s camera at the code. The PC and this device must be on the same network.</string>
+
+    <string name="pair_camera_rationale">The camera is used only to read the pairing code on the PC screen. No picture is saved or sent.</string>
+    <string name="pair_camera_allow">Allow camera</string>
+    <string name="pair_camera_denied">Camera access is off for this app. Turn it on in Android settings, or paste the pairing link below.</string>
+    <string name="pair_camera_settings">Open app settings</string>
+    <string name="pair_camera_none">This device has no camera. Paste the pairing link below.</string>
+    <string name="pair_camera_error">The camera could not be started. Close other apps that use the camera, or paste the pairing link below.</string>
+    <string name="pair_scan_hint">Hold the code inside the frame.</string>
+    <string name="pair_scanner_description">Camera view for scanning the pairing code</string>
+
+    <string name="pair_link_label">Pairing link</string>
+    <string name="pair_link_help">Without a camera: copy the pairing link on the PC, send it to this device, and paste it here.</string>
+    <string name="pair_link_hint">uberdisplay://pair?…</string>
+    <string name="pair_paste">Paste</string>
+    <string name="pair_start">Pair</string>
+    <string name="pair_paste_empty">The clipboard has no text.</string>
+
+    <string name="pair_working">Connecting to %1$s</string>
+    <string name="pair_working_unnamed">Connecting to the PC</string>
+    <string name="pair_working_detail">This takes a few seconds.</string>
+
+    <string name="pair_done_title">Paired with %1$s</string>
+    <string name="pair_done_title_unnamed">Paired with the PC</string>
+    <string name="pair_done_detail">This PC may now connect to this device without being asked. Open the display to see its picture.</string>
+    <string name="pair_done_mode">The connection type was changed to Wi-Fi.</string>
+    <string name="pair_done_single">Connection settings allow only the PC at %1$s. Change \"Allowed PCs\" in Settings before this PC can connect.</string>
+    <string name="pair_open_display">Open the display</string>
+    <string name="pair_done">Done</string>
+    <string name="pair_again">Scan again</string>
+
+    <string name="pair_failed_title">Pairing did not finish</string>
+    <string name="pair_error_not_a_code">This is not an UberDisplay pairing code. Scan the code shown in UberDisplay on the PC.</string>
+    <string name="pair_error_code_version">This pairing code is from a newer version of UberDisplay. Update the app on this device, then scan again.</string>
+    <string name="pair_error_malformed">This pairing code is incomplete or damaged. Show a new one on the PC.</string>
+    <string name="pair_error_expired">This code has expired. Show a new one on the PC. If a new code also fails, check the date and time on this device.</string>
+    <string name="pair_error_unreachable">The PC could not be reached. Check that this device and the PC are on the same network and that the PC\'s firewall allows UberDisplay, then scan again.</string>
+    <string name="pair_error_no_reply">The PC did not answer. Keep the pairing code open on the PC and scan again.</string>
+    <string name="pair_error_bad_reply">The PC sent an answer that could not be read. Update UberDisplay on the PC and on this device, then try again.</string>
+    <string name="pair_error_host_unverified">The answer could not be confirmed as coming from the PC that showed the code. Nothing was saved. Show a new code on the PC and scan again.</string>
+    <string name="pair_error_host_expired">The PC reports that this code has expired. Show a new one on the PC.</string>
+    <string name="pair_error_host_bad_proof">The PC did not accept this code. Show a new one on the PC and scan again.</string>
+    <string name="pair_error_host_used">This code was already used. Show a new one on the PC.</string>
+    <string name="pair_error_host_busy">The PC is pairing with another device. Wait a moment, then scan again.</string>
+    <string name="pair_error_host_version">The PC uses a different version of pairing. Update UberDisplay on the PC and on this device, then try again.</string>
+    <string name="pair_error_host_refused">The PC refused to pair. Show a new code on the PC and scan again.</string>
+    <string name="pair_error_storage">The PC accepted, but the pairing could not be saved on this device. Free some storage, then pair again with a new code.</string>
+</resources>

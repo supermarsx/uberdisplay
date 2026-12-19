@@ -22,8 +22,88 @@ class SimplePacketWriter : PacketWriter {
             is Packet.ProfileAck -> writeProfileAck(packet)
             is Packet.ProfileRequest ->
                 byteArrayOf(ProtocolDataTypes.PROFILE_REQUEST.toByte(), packet.reason.toByte())
+            is Packet.DisplayCaps -> writeDisplayCaps(packet)
+            is Packet.MouseEvent -> writeMouseEvent(packet)
+            is Packet.HostAction -> writeHostAction(packet)
+            is Packet.TextInput -> writeTextInput(packet)
             else -> ByteArray(0)
         }
+    }
+
+    private fun writeTextInput(packet: Packet.TextInput): ByteArray {
+        var text = packet.text.toByteArray(Charsets.UTF_8)
+        if (text.size > DeviceProtocol.TEXT_INPUT_MAX_BYTES) {
+            // Never split a character: back up over UTF-8 continuation bytes.
+            var end = DeviceProtocol.TEXT_INPUT_MAX_BYTES
+            while (end > 0 && (text[end].toInt() and 0xC0) == 0x80) end--
+            text = text.copyOf(end)
+        }
+        val buffer = ByteBuffer.allocate(5 + text.size).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.TEXT_INPUT.toByte())
+        buffer.put(packet.version.toByte())
+        buffer.put(packet.flags.toByte())
+        buffer.putShort(text.size.toShort())
+        buffer.put(text)
+        return buffer.array()
+    }
+
+    /** `type 28`, version, phase, `u8 idLen`, id. Nothing is written for an id that names no button. */
+    private fun writeHostAction(packet: Packet.HostAction): ByteArray {
+        if (!DeviceProtocol.isActionId(packet.id)) return ByteArray(0)
+        val id = packet.id.toByteArray(Charsets.US_ASCII)
+        val buffer = ByteBuffer.allocate(4 + id.size)
+        buffer.put(ProtocolDataTypes.HOST_ACTION.toByte())
+        buffer.put(packet.version.toByte())
+        buffer.put(packet.phase.toByte())
+        buffer.put(id.size.toByte())
+        buffer.put(id)
+        return buffer.array()
+    }
+
+    private fun writeMouseEvent(packet: Packet.MouseEvent): ByteArray {
+        val buffer = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put(ProtocolDataTypes.MOUSE_EVENT.toByte())
+        buffer.put(packet.version.toByte())
+        buffer.put(packet.buttons.toByte())
+        buffer.putShort(clampToShort(packet.dx))
+        buffer.putShort(clampToShort(packet.dy))
+        buffer.putShort(clampToShort(packet.wheelV))
+        buffer.putShort(clampToShort(packet.wheelH))
+        buffer.put(packet.flags.toByte())
+        return buffer.array()
+    }
+
+    private fun writeDisplayCaps(packet: Packet.DisplayCaps): ByteArray {
+        val codecs = packet.codecs.take(0xFF)
+        val modes = packet.modes.take(DeviceProtocol.MAX_DISPLAY_MODES)
+        val buffer = ByteBuffer.allocate(18 + codecs.size * 8 + 1 + modes.size * 6)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        fun u16(value: Int) = buffer.putShort(value.coerceIn(0, 0xFFFF).toShort())
+        buffer.put(ProtocolDataTypes.DISPLAY_CAPS.toByte())
+        buffer.put(packet.version.toByte())
+        u16(packet.currentWidth)
+        u16(packet.currentHeight)
+        u16(packet.currentHz)
+        u16(packet.maxWidth)
+        u16(packet.maxHeight)
+        u16(packet.maxHz)
+        u16(packet.densityDpi)
+        buffer.put(packet.hdrMask.toByte())
+        buffer.put(codecs.size.toByte())
+        for (codec in codecs) {
+            buffer.put(codec.codecId.toByte())
+            buffer.put(if (codec.hardware) 1 else 0)
+            u16(codec.maxWidth)
+            u16(codec.maxHeight)
+            u16(codec.maxFpsAtMax)
+        }
+        buffer.put(modes.size.toByte())
+        for (mode in modes) {
+            u16(mode.width)
+            u16(mode.height)
+            u16(mode.hz)
+        }
+        return buffer.array()
     }
 
     private fun writeTouch(packet: Packet.Touch): ByteArray {

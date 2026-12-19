@@ -12,15 +12,37 @@ data class ConnectionSettings(
     val allow: String = "anyone",
     val singleHost: String = "",
     val approved: Set<String> = emptySet(),
+    /** Addresses the user blocked on the PCs screen; turned away whatever [allow] says. */
+    val blocked: Set<String> = emptySet(),
     /** True when the user picked USB, where the host arrives through `adb forward`. */
     val usbMode: Boolean = false,
+    /** How the cable is used when [usbMode] is on: [USB_AUTO], [USB_ADB], [USB_ACCESSORY] or [USB_TETHER]. */
+    val usbKind: String = USB_AUTO,
     val noDelay: Boolean = true,
     val keepAlive: Boolean = true,
     val sendPollMs: Int = DEFAULT_SEND_POLL_MS,
     /** Seconds of silence from the host before it is dropped; 0 means never. */
     val idleTimeoutSec: Int = 0
 ) {
+    /** The host opens this tablet as a USB accessory; no debugging, no network. */
+    val usbAccessory: Boolean get() = usbMode && (usbKind == USB_ACCESSORY || usbKind == USB_AUTO)
+
+    /** The cable carries a network link (USB tethering) and the host dials over it. */
+    val usbTether: Boolean get() = usbMode && (usbKind == USB_TETHER || usbKind == USB_AUTO)
+
     companion object {
+        /** Every USB path at once; the best one available is used. See [UsbAuto]. */
+        const val USB_AUTO = "auto"
+        const val USB_ADB = "adb"
+        const val USB_ACCESSORY = "accessory"
+        const val USB_TETHER = "tether"
+        const val KEY_USB_KIND = "connection_usb_mode"
+
+        fun usbKind(value: String?): String = when (value) {
+            USB_ADB, USB_ACCESSORY, USB_TETHER -> value
+            else -> USB_AUTO
+        }
+
         const val DEFAULT_SEND_POLL_MS = 4
         const val MIN_PORT = 1024
         const val MAX_PORT = 65535
@@ -47,7 +69,11 @@ data class ConnectionSettings(
             allow = prefs.getString("connection_allow", "anyone") ?: "anyone",
             singleHost = prefs.getString("connection_single_host", "")?.trim().orEmpty(),
             approved = prefs.getStringSet(KEY_APPROVED, emptySet())?.toSet() ?: emptySet(),
+            blocked = HostRegistry.blockedAddresses(
+                HostRegistry.decode(prefs.getString(HostRegistry.KEY, null))
+            ),
             usbMode = prefs.getString("connection_mode", "tcp") == "aoap",
+            usbKind = usbKind(prefs.getString(KEY_USB_KIND, USB_AUTO)),
             noDelay = prefs.getBoolean("connection_no_delay", true),
             keepAlive = prefs.getBoolean("connection_keep_alive", true),
             sendPollMs = (prefs.getString("connection_send_poll", null)?.toIntOrNull()

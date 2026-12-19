@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+        <Preference android:key="battery_status" android:title="@string/battery_status_title" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="battery_optimisation" android:title="@string/battery_optimisation_title" android:summary="@string/battery_optimisation_restricted" app:iconSpaceReserved="false" />
+        <ListPreference android:key="battery_saver_mode" android:title="@string/pref_battery_mode" android:entries="@array/battery_mode_entries" android:entryValues="@array/battery_mode_values" android:defaultValue="system" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="battery_awake_charging_only" android:title="@string/pref_battery_awake_charging" android:summary="@string/pref_battery_awake_charging_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="battery_idle_stop_min" android:title="@string/pref_battery_idle_stop" android:entries="@array/battery_idle_stop_entries" android:entryValues="@array/battery_idle_stop_values" android:defaultValue="0" android:summary="@string/pref_battery_idle_stop_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="guide_more_battery" android:title="@string/guide_more_settings" android:summary="@string/guide_more_battery_summary" app:iconSpaceReserved="false" />
+</PreferenceScreen>

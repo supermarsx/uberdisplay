@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, Input: the Touch gestures sections. -->
+    <string name="gesture_category">Touch gestures</string>
+    <string name="gesture_category_fingers">Touch gestures: two and three fingers</string>
+    <string name="gesture_category_swipes">Touch gestures: swipes</string>
+    <string name="gesture_category_scroll">Touch gestures: scrolling</string>
+    <string name="gesture_category_thresholds">Touch gestures: thresholds</string>
+
+    <string name="gesture_mode">Touch input mode</string>
+    <string name="gesture_mode_direct_summary">Direct touch: fingers on the Second screen go to the PC as touch contacts.</string>
+    <string name="gesture_mode_pointer_summary">Pointer: one finger moves the pointer of the PC as on a touchpad, and gestures become mouse and key input.</string>
+    <string name="gesture_mode_auto_summary">Automatic: works as Direct touch for now, because the PC does not report whether it accepts touch.</string>
+    <string name="gesture_mode_no_mouse">The connected PC does not accept mouse input, so pointer movement, clicks and scrolling are not sent.</string>
+
+    <string name="gesture_direct_override">Override Windows gestures in Direct touch</string>
+    <string name="gesture_direct_override_summary">Long press, two-finger drag, pinch and rotate run the actions chosen here instead of being left to Windows. A touch is held back until it is clear which it is, and clicks act where the pointer of the PC is.</string>
+    <string name="gesture_direct_override_unused">Only used in Direct touch.</string>
+
+    <string name="gesture_tap">Tap</string>
+    <string name="gesture_double_tap">Double-tap</string>
+    <string name="gesture_long_press">Long press</string>
+    <string name="gesture_long_press_drag">Long press, then drag</string>
+    <string name="gesture_drag_lock">Drag lock</string>
+    <string name="gesture_drag_lock_summary">After a long-press drag the left button stays held until the next tap.</string>
+    <string name="gesture_drag_lock_unused">Only used while Long press, then drag is set to drag with the left button.</string>
+    <string name="gesture_haptics">Vibrate on gestures</string>
+    <string name="gesture_haptics_summary">A short tick when a long press is ready and when a gesture runs its action.</string>
+    <string name="gesture_pointer_note">Pointer speed</string>
+    <string name="gesture_pointer_note_summary">Pointer speed and acceleration in Pointer mode are the Touchpad settings further down.</string>
+    <string name="gesture_test_open">Test gestures</string>
+    <string name="gesture_test_open_summary">Opens the screen test page that names each gesture as the device recognises it, with the settings here. Nothing is sent to the PC.</string>
+
+    <string name="gesture_two_tap">Two-finger tap</string>
+    <string name="gesture_two_drag">Two-finger drag</string>
+    <string name="gesture_pinch">Pinch</string>
+    <string name="gesture_rotate">Two-finger rotate</string>
+    <string name="gesture_three_tap">Three-finger tap</string>
+    <string name="gesture_three_hold">Three-finger hold</string>
+
+    <string name="gesture_swipe3_up">Three-finger swipe up</string>
+    <string name="gesture_swipe3_down">Three-finger swipe down</string>
+    <string name="gesture_swipe3_left">Three-finger swipe left</string>
+    <string name="gesture_swipe3_right">Three-finger swipe right</string>
+    <string name="gesture_swipe4_up">Four-finger swipe up</string>
+    <string name="gesture_swipe4_down">Four-finger swipe down</string>
+    <string name="gesture_swipe4_left">Four-finger swipe left</string>
+    <string name="gesture_swipe4_right">Four-finger swipe right</string>
+    <string name="gesture_edge_left">Swipe in from the left edge</string>
+    <string name="gesture_edge_right">Swipe in from the right edge</string>
+    <string name="gesture_edge_top">Swipe in from the top edge</string>
+    <string name="gesture_edge_bottom">Swipe in from the bottom edge</string>
+
+    <string name="gesture_scroll_natural">Natural scrolling</string>
+    <string name="gesture_scroll_natural_summary">On: the content follows the fingers. Off: the content moves the other way, as with a mouse wheel.</string>
+    <string name="gesture_scroll_speed">Scroll speed (percent)</string>
+    <string name="gesture_scroll_inertia">Glide after scrolling</string>
+    <string name="gesture_scroll_unused">Not used: no gesture is set to scroll.</string>
+    <string name="gesture_scroll_windows">Not used: scrolling is handled by Windows in Direct touch.</string>
+
+    <string name="gesture_tap_ms">Tap time (ms)</string>
+    <string name="gesture_tap_ms_summary">Longest touch that still counts as a tap, with any number of fingers.</string>
+    <string name="gesture_tap_slop">Tap movement (dp)</string>
+    <string name="gesture_tap_slop_summary">How far a finger may move and still count as tapping or holding.</string>
+    <string name="gesture_double_tap_ms">Double-tap interval (ms)</string>
+    <string name="gesture_double_tap_ms_summary">Longest pause between two taps that make a double-tap. A single tap waits this long when Double-tap has an action of its own.</string>
+    <string name="gesture_double_tap_ms_unused">Only used in Pointer mode.</string>
+    <string name="gesture_long_press_ms">Long-press time (ms)</string>
+    <string name="gesture_long_press_ms_summary">How long fingers rest before a long press or a three-finger hold. A ring fills around the touch meanwhile.</string>
+    <string name="gesture_scroll_slop">Two-finger drag threshold (dp)</string>
+    <string name="gesture_scroll_slop_summary">How far two fingers travel together before they drag.</string>
+    <string name="gesture_pinch_slop">Pinch threshold (dp)</string>
+    <string name="gesture_pinch_slop_summary">How much the distance between two fingers changes before they pinch.</string>
+    <string name="gesture_rotate_slop">Rotate threshold (degrees)</string>
+    <string name="gesture_rotate_slop_summary">How far two fingers turn before they rotate.</string>
+    <string name="gesture_rotate_slop_unused">Not used: Two-finger rotate has no action.</string>
+    <string name="gesture_swipe_dp">Swipe distance (dp)</string>
+    <string name="gesture_swipe_dp_summary">How far three or four fingers, or a finger coming in from an edge, travel to make a swipe.</string>
+    <string name="gesture_edge_dp">Edge width (dp)</string>
+    <string name="gesture_edge_dp_summary">How close to an edge of the screen a touch starts to count as coming from that edge.</string>
+    <string name="gesture_edge_dp_unused">Not used: no edge swipe has an action.</string>
+    <string name="gesture_palm">Ignore large contacts</string>
+    <string name="gesture_palm_summary">A contact larger than the size below, such as a resting palm, is left out and is not sent to the PC.</string>
+    <string name="gesture_palm_dp">Largest finger contact (dp)</string>
+    <string name="gesture_palm_dp_summary">Contacts wider than this are treated as a palm.</string>
+    <string name="gesture_palm_dp_unused">Not used while Ignore large contacts is off.</string>
+
+    <!-- Row summaries. -->
+    <string name="gesture_summary_note">%1$s. %2$s</string>
+    <string name="gesture_note_windows">Handled by Windows in Direct touch; turn on the override to use this action.</string>
+    <string name="gesture_note_touch">Sent to the PC as touch in Direct touch.</string>
+    <string name="gesture_note_no_mouse">The connected PC does not accept mouse input, so this does nothing.</string>
+    <string name="gesture_action_keys">Key combination: %1$s</string>
+    <string name="gesture_action_macro">Macro pad button: %1$s</string>
+    <string name="gesture_action_macro_missing">Macro pad button: %1$s (no longer on the macro pad)</string>
+
+    <!-- Choosing a key combination or a macro. -->
+    <string name="gesture_keys_title">Key combination</string>
+    <string name="gesture_macro_title">Macro pad button</string>
+    <string name="gesture_macro_empty">The macro pad has no buttons.</string>
+
+    <!-- Short messages on the Second screen. -->
+    <string name="gesture_notice_touch_on">Touch input on</string>
+    <string name="gesture_notice_touch_off">Touch input off</string>
+    <string name="gesture_notice_pen_on">Pen input on</string>
+    <string name="gesture_notice_pen_off">Pen input off</string>
+    <string name="gesture_notice_macro_gone">The macro pad button %1$s no longer exists.</string>
+    <string name="gesture_notice_no_mouse">The PC does not accept mouse input, so this gesture does nothing.</string>
+
+    <!-- The gesture page of the screen test. -->
+    <string name="screen_test_name_touch_gestures">Gestures</string>
+    <string name="screen_test_hint_touch_gestures">Make a gesture. The readout names what the device recognises with the Touch gestures settings, and the action it has. Nothing is sent to the PC.</string>
+    <string name="gesture_test_none">No gesture recognised yet.</string>
+    <string name="gesture_test_line">%1$s: %2$s</string>
+    <string name="gesture_test_progress">%1$s (in progress): %2$s</string>
+    <string name="gesture_test_pointer">One-finger move</string>
+    <string name="gesture_test_pointer_action">moves the pointer in Pointer mode, touch in Direct touch</string>
+    <string name="gesture_test_holding">Long press ready: lift to make it, move to drag</string>
+    <string name="gesture_test_palm">Large contact ignored</string>
+    <string name="gesture_test_as_touch">%1$s (sent as touch in Direct touch)</string>
+
+    <string-array name="gesture_mode_entries">
+        <item>Direct touch</item>
+        <item>Pointer</item>
+        <item>Automatic</item>
+    </string-array>
+    <string-array name="gesture_mode_values">
+        <item>direct</item>
+        <item>pointer</item>
+        <item>auto</item>
+    </string-array>
+
+    <!-- Actions of gestures that happen once. -->
+    <string-array name="gesture_action_entries">
+        <item>None</item>
+        <item>Left-click</item>
+        <item>Right-click</item>
+        <item>Middle-click</item>
+        <item>Double-click</item>
+        <item>Hold or release the left button</item>
+        <item>Back</item>
+        <item>Forward</item>
+        <item>Task view</item>
+        <item>Show desktop</item>
+        <item>Switch app</item>
+        <item>Next desktop</item>
+        <item>Previous desktop</item>
+        <item>Show or hide the on-screen keyboard</item>
+        <item>Show or hide the session menu</item>
+        <item>Turn touch input on or off</item>
+        <item>Turn pen input on or off</item>
+        <item>Key combination</item>
+        <item>Macro pad button</item>
+    </string-array>
+    <string-array name="gesture_action_values">
+        <item>none</item>
+        <item>left_click</item>
+        <item>right_click</item>
+        <item>middle_click</item>
+        <item>double_click</item>
+        <item>drag</item>
+        <item>back</item>
+        <item>forward</item>
+        <item>task_view</item>
+        <item>show_desktop</item>
+        <item>switch_app</item>
+        <item>desktop_next</item>
+        <item>desktop_prev</item>
+        <item>keyboard</item>
+        <item>menu</item>
+        <item>toggle_touch</item>
+        <item>toggle_pen</item>
+        <item>keys</item>
+        <item>macro</item>
+    </string-array>
+
+    <!-- Actions of the two drags. -->
+    <string-array name="gesture_motion_entries">
+        <item>Scroll</item>
+        <item>Drag with the left button</item>
+        <item>None</item>
+    </string-array>
+    <string-array name="gesture_motion_values">
+        <item>scroll</item>
+        <item>drag</item>
+        <item>none</item>
+    </string-array>
+
+    <!-- Actions of pinch and rotate. -->
+    <string-array name="gesture_scalar_entries">
+        <item>Zoom (Ctrl and the wheel)</item>
+        <item>Scroll</item>
+        <item>None</item>
+    </string-array>
+    <string-array name="gesture_scalar_values">
+        <item>zoom</item>
+        <item>scroll</item>
+        <item>none</item>
+    </string-array>
+</resources>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_category_touch_feedback">Touch feedback</string>
+    <string name="pref_touch_feedback">Show touch feedback</string>
+    <string name="pref_touch_feedback_summary">Marks each finger on the Second screen and the Touchpad while it touches. A greyed mark with a stroke through it means the touch is not being sent to the PC. Shown on the device only.</string>
+    <string name="pref_touch_feedback_pen">Show pen feedback</string>
+    <string name="pref_touch_feedback_pen_summary">A crosshair at the pen tip with a ring that grows with pressure, a faint dot while hovering, and another colour while the side button or the eraser is in use.</string>
+    <string name="pref_touch_feedback_style">Touch mark style</string>
+    <string name="pref_touch_feedback_size">Mark size</string>
+    <string name="pref_touch_feedback_opacity">Mark opacity (percent)</string>
+    <string name="pref_touch_feedback_opacity_summary">Lower values let more of the picture show through the marks.</string>
+    <string name="pref_touch_feedback_color">Mark colour</string>
+    <string name="pref_touch_feedback_unsent_only">Show only when not sent</string>
+    <string name="pref_touch_feedback_unsent_only_summary">Marks only the touches and pen input that are not going to the PC.</string>
+    <string name="pref_touch_feedback_off">Not used while touch feedback and pen feedback are both off.</string>
+    <string name="pref_touch_feedback_style_off">Not used while touch feedback is off. The pen has its own mark.</string>
+
+    <string-array name="touch_feedback_style_entries">
+        <item>Ring</item>
+        <item>Dot</item>
+        <item>Ripple only</item>
+    </string-array>
+    <string-array name="touch_feedback_style_values">
+        <item>ring</item>
+        <item>dot</item>
+        <item>ripple</item>
+    </string-array>
+    <string-array name="touch_feedback_size_entries">
+        <item>Small</item>
+        <item>Medium</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="touch_feedback_size_values">
+        <item>small</item>
+        <item>medium</item>
+        <item>large</item>
+    </string-array>
+    <string-array name="touch_feedback_color_entries">
+        <item>Gold</item>
+        <item>White</item>
+        <item>High contrast</item>
+    </string-array>
+    <string-array name="touch_feedback_color_values">
+        <item>gold</item>
+        <item>white</item>
+        <item>contrast</item>
+    </string-array>
+</resources>

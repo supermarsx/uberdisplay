@@ -1,8 +1,8 @@
 package com.supermarsx.uberdisplay.settings
 
 import android.content.SharedPreferences
-import com.supermarsx.uberdisplay.input.Macro
 import com.supermarsx.uberdisplay.input.MacroButton
+import com.supermarsx.uberdisplay.input.MacroPadFormat
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -25,7 +25,8 @@ import org.json.JSONObject
  *   a whole number for sliders, a string for lists and text. Keys are the same as in
  *   `res/xml/prefs_*.xml`, plus the keyboard frame keys (`kbd_full_*`, `kbd_overlay_*`).
  * - `macros` is the macro pad in order; it replaces the pad on import. Omit it to leave
- *   the pad alone.
+ *   the pad alone. A button may carry more fields than the three shown (icon, page, size,
+ *   a host action and so on, see `MacroPadModel.kt`); all of them travel.
  * - `device` is informational (the friendly name of the tablet that wrote the file).
  * - Never exported, and ignored on import: whether the first-run guide was finished, and
  *   the list of approved PCs, which belong to one tablet.
@@ -42,7 +43,7 @@ object SettingsProfile {
      * profile sync. The macro pad travels as `macros` instead.
      */
     val EXCLUDED = setOf(
-        "onboarding_done", "connection_approved_hosts", "macro_deck", "device_id", "hosts_seen",
+        "onboarding_done", "connection_approved_hosts", "macro_deck", "device_id", "hosts_seen", "profile_sync_off_hosts",
         "profile_timestamp_ms", "profile_fingerprint", "profile_received_schema",
         "profile_received_fingerprint", "profile_sync_last_ms", "profile_sync_last_kind"
     )
@@ -73,8 +74,16 @@ object SettingsProfile {
 
     /** Keys the app stores without a row in the preference XML. */
     fun isFrameKey(key: String): Boolean =
-        (key.startsWith("kbd_full_") || key.startsWith("kbd_overlay_")) &&
-            key.substringAfterLast('_') in setOf("width", "height", "opacity", "anchor")
+        ((key.startsWith("kbd_full_") || key.startsWith("kbd_overlay_")) &&
+            key.substringAfterLast('_') in setOf("width", "height", "opacity", "anchor")) ||
+            // The touchpad's saved layouts, one per screen and orientation.
+            ((key.startsWith("touchpad_full_") || key.startsWith("touchpad_overlay_")) &&
+                key.substringAfterLast('_') in setOf("width", "height", "opacity", "anchor", "x", "y")) ||
+            // The Custom frames of Keyboard and touchpad, stored the way the touchpad's are.
+            (DECK_FRAME_PREFIXES.any { key.startsWith(it + "_land_") || key.startsWith(it + "_port_") } &&
+                key.substringAfterLast('_') in setOf("width", "height", "opacity", "anchor", "x", "y"))
+
+    private val DECK_FRAME_PREFIXES = listOf("deck_kbd", "deck_pad", "deck_ov_kbd", "deck_ov_pad")
 
     /**
      * Compares [incoming] with what is stored now. A key is applied only when [schema] (or
@@ -104,7 +113,8 @@ object SettingsProfile {
                 else -> changes[key] = value
             }
         }
-        val validMacros = macros?.filter { !Macro.parse(it.keys).isNullOrEmpty() }
+        // A button that can do nothing (no shortcut the sender can play, no other action).
+        val validMacros = macros?.filter { MacroPadFormat.usable(it) }
         return Plan(changes, unchanged, skipped, validMacros?.takeIf { it != currentMacros })
     }
 
@@ -157,12 +167,8 @@ object SettingsProfile {
     ): String {
         val values = JSONObject()
         for ((key, value) in settings) values.put(key, value)
-        val pad = JSONArray()
-        for (button in macros) {
-            pad.put(
-                JSONObject().put("label", button.label).put("keys", button.keys).put("color", button.color)
-            )
-        }
+        // Every field of a button, the ones this app does not know included.
+        val pad = JSONArray(MacroPadFormat.write(macros))
         val root = JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
@@ -184,15 +190,9 @@ object SettingsProfile {
                 val value = values.get(key)
                 if (value is Boolean || value is Number || value is String) settings[key] = value
             }
-            val pad = root.optJSONArray("macros")
-            val macros = pad?.let {
-                (0 until it.length()).mapNotNull { index ->
-                    val item = it.optJSONObject(index) ?: return@mapNotNull null
-                    MacroButton(
-                        item.optString("label"), item.optString("keys"), item.optString("color", "plain")
-                    )
-                }
-            }
+            // An array of buttons, or the object that wraps one; anything else leaves the pad alone.
+            val pad = root.opt("macros")
+            val macros = if (pad is JSONArray || pad is JSONObject) MacroPadFormat.parse(pad.toString()) else null
             return Profile(settings, macros, root.optString("device"))
         } catch (e: JSONException) {
             throw InvalidProfile("json")

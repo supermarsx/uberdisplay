@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_category_picture">Picture</string>
+    <string name="pref_picture_mode">Picture mode</string>
+    <string name="pref_picture_anchor">Picture position</string>
+    <string name="pref_picture_anchor_off">Only used in Fit and Zoom modes, where bars can appear beside the picture.</string>
+    <string name="pref_picture_zoom">Zoom step</string>
+    <string name="pref_picture_zoom_off">Only used in Zoom mode.</string>
+
+    <string name="picture_mode_fit">Fit</string>
+    <string name="picture_mode_fill">Fill</string>
+    <string name="picture_mode_zoom">Zoom</string>
+    <string name="picture_mode_stretch">Stretch</string>
+
+    <string name="picture_menu_mode">Picture: %1$s</string>
+    <string name="picture_menu_mode_description">Picture mode</string>
+    <string name="picture_menu_zoom">Zoom %1$d %%</string>
+    <string name="picture_menu_local_zoom_on">Local zoom: on</string>
+    <string name="picture_menu_local_zoom_off">Local zoom: off</string>
+    <string name="picture_local_zoom_on_notice">Two fingers put down together zoom and move the picture on this device. One finger and the pen still go to the PC.</string>
+    <string name="picture_local_zoom_off_notice">All touches go to the PC.</string>
+    <string name="picture_reset_zoom">Reset zoom</string>
+
+    <string-array name="picture_mode_entries">
+        <item>Fit: whole picture, proportions kept</item>
+        <item>Fill: covers the screen, edges cropped evenly</item>
+        <item>Zoom: enlarged in steps, proportions kept</item>
+        <item>Stretch: fills the screen, proportions changed</item>
+    </string-array>
+    <string-array name="picture_mode_values">
+        <item>fit</item>
+        <item>fill</item>
+        <item>zoom</item>
+        <item>stretch</item>
+    </string-array>
+    <string-array name="picture_anchor_entries">
+        <item>Centred</item>
+        <item>Top edge</item>
+        <item>Bottom edge</item>
+        <item>Left edge</item>
+        <item>Right edge</item>
+    </string-array>
+    <string-array name="picture_anchor_values">
+        <item>center</item>
+        <item>top</item>
+        <item>bottom</item>
+        <item>left</item>
+        <item>right</item>
+    </string-array>
+    <string-array name="picture_zoom_entries">
+        <item>100 %</item>
+        <item>125 %</item>
+        <item>150 %</item>
+        <item>200 %</item>
+    </string-array>
+    <string-array name="picture_zoom_values">
+        <item>100</item>
+        <item>125</item>
+        <item>150</item>
+        <item>200</item>
+    </string-array>
+</resources>

@@ -7,8 +7,20 @@
         <item>tcp</item>
         <item>aoap</item>
     </string-array>
+    <string-array name="connection_usb_mode_entries">
+        <item>Automatic (best available)</item>
+        <item>USB debugging bridge</item>
+        <item>Direct USB (no debugging needed)</item>
+        <item>USB tethering (network over the cable)</item>
+    </string-array>
+    <string-array name="connection_usb_mode_values">
+        <item>auto</item>
+        <item>adb</item>
+        <item>accessory</item>
+        <item>tether</item>
+    </string-array>
     <string-array name="orientation_entries">
-        <item>Follow the tablet</item>
+        <item>Follow the device</item>
         <item>Landscape</item>
         <item>Portrait</item>
         <item>Landscape, flipped</item>

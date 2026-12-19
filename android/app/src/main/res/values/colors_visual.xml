@@ -1,0 +1,4 @@
+<resources>
+    <!-- Press and focus highlight for controls and list rows: gold leaf, thinned. -->
+    <color name="ud_highlight">#33856520</color>
+</resources>

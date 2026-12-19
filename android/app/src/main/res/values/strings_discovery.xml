@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Network discovery: Settings, Home and the setup guide. -->
+    <string name="pref_discovery_title">Announce this device on the network</string>
+    <string name="pref_discovery_summary">Lets UberDisplay Host on your network find this device automatically. Your device\'s name and model are announced on the local network.</string>
+    <string name="discovery_announced">Announced on the network as %1$s</string>
+    <string name="discovery_not_announced">Not announced</string>
+    <string name="discovery_not_listening">Not announced. Announcing starts when this device is listening.</string>
+    <string name="discovery_usb_cable">Not announced. Announcing works over Wi-Fi, Ethernet and USB tethering.</string>
+    <string name="discovery_no_network">Not announced. This device has no network connection.</string>
+    <string name="discovery_starting">Announcing on the network</string>
+    <string name="discovery_failed">Not announced. The system refused the announcement (code %1$d). It is tried again shortly.</string>
+    <string name="guide_usb_kind_label">How the USB cable is used</string>
+</resources>

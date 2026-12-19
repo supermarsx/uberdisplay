@@ -9,39 +9,39 @@
             android:defaultValue="tcp" android:summary="%s" app:iconSpaceReserved="false" />
         <Preference android:key="connection_mode_hint" android:title="@string/connection_mode_hint_title"
             android:summary="@string/connection_mode_hint_summary" android:selectable="false" app:iconSpaceReserved="false" />
+        <ListPreference android:key="connection_usb_mode" android:title="@string/connection_usb_mode_title"
+            android:entries="@array/connection_usb_mode_entries" android:entryValues="@array/connection_usb_mode_values"
+            android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <Preference android:key="connection_usb_mode_hint" android:title="@string/connection_usb_mode_hint_title"
+            android:summary="@string/connection_usb_mode_hint_summary" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="usb_check" android:title="@string/usb_check_title" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="usb_developer_options" android:title="@string/usb_open_developer" android:summary="@string/usb_open_developer_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="usb_tether_settings" android:title="@string/usb_action_tether" android:summary="@string/usb_action_tether_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="usb_accessory_connect" android:title="@string/usb_action_connect" android:summary="@string/usb_action_connect_summary" app:iconSpaceReserved="false" />
         <ListPreference android:key="connection_network" android:title="@string/pref_conn_network"
             android:entries="@array/connection_network_entries" android:entryValues="@array/connection_network_values"
             android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
         <Preference android:key="connection_network_note" android:title="@string/pref_conn_network_note"
             android:summary="@string/pref_conn_network_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
-    </PreferenceCategory>
-    <PreferenceCategory android:key="cat_allowed" android:title="@string/settings_category_allowed" app:iconSpaceReserved="false">
-        <ListPreference android:key="connection_allow" android:title="@string/pref_conn_allow"
-            android:entries="@array/connection_allow_entries" android:entryValues="@array/connection_allow_values"
-            android:defaultValue="anyone" android:summary="%s" app:iconSpaceReserved="false" />
-        <EditTextPreference android:key="connection_single_host" android:title="@string/pref_conn_single_host"
-            android:dialogMessage="@string/pref_conn_single_host_help" app:iconSpaceReserved="false" />
-        <Preference android:key="connection_approved_manage" android:title="@string/pref_conn_approved"
-            app:iconSpaceReserved="false" />
-        <Preference android:key="connection_allow_note" android:title="@string/pref_conn_allow_note"
-            android:summary="@string/pref_conn_allow_note_summary" android:selectable="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="discovery_enabled" android:title="@string/pref_discovery_title"
+            android:summary="@string/pref_discovery_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:key="cat_sync" android:title="@string/settings_category_sync" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat android:key="profile_sync_enabled" android:title="@string/pref_sync_enabled" android:summary="@string/pref_sync_enabled_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <Preference android:key="profile_sync_status" android:title="@string/pref_sync_status" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="profile_sync_now" android:title="@string/pref_sync_now" android:summary="@string/pref_sync_now_summary" app:iconSpaceReserved="false" />
-        <Preference android:key="hosts_seen_list" android:title="@string/pref_hosts_seen" app:iconSpaceReserved="false" />
+        <Preference android:key="pcs_open" android:title="@string/pcs_open_title" android:summary="@string/pcs_open_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:key="cat_listen" android:title="@string/settings_category_listen" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat android:key="connection_auto_listen" android:title="@string/pref_conn_auto_listen"
             android:summary="@string/pref_conn_auto_listen_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="session_auto_open" android:title="@string/pref_session_auto_open"
+            android:summary="@string/pref_session_auto_open_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <ListPreference android:key="connection_grace" android:title="@string/pref_conn_grace"
             android:entries="@array/connection_grace_entries" android:entryValues="@array/connection_grace_values"
             android:defaultValue="0" android:summary="@string/pref_conn_grace_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
-    <PreferenceCategory android:key="cat_socket" android:title="@string/settings_category_socket" app:initialExpandedChildrenCount="1" app:iconSpaceReserved="false">
+    <PreferenceCategory android:key="cat_socket" android:title="@string/settings_category_socket" app:iconSpaceReserved="false">
         <EditTextPreference android:key="connection_port" android:title="@string/pref_conn_port"
             android:defaultValue="1445" android:dialogMessage="@string/pref_conn_port_help" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="connection_no_delay" android:title="@string/pref_conn_no_delay"
@@ -55,7 +55,7 @@
             android:entries="@array/connection_idle_entries" android:entryValues="@array/connection_idle_values"
             android:defaultValue="0" android:summary="@string/pref_conn_idle_summary" app:iconSpaceReserved="false" />
     </PreferenceCategory>
-    <PreferenceCategory android:key="cat_transport" android:title="@string/settings_category_transport" app:initialExpandedChildrenCount="6" app:iconSpaceReserved="false">
+    <PreferenceCategory android:key="cat_transport" android:title="@string/settings_category_transport" app:iconSpaceReserved="false">
         <Preference android:key="tcp_port" android:title="@string/tcp_port_title" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="tcp_last_host" android:title="@string/tcp_last_host_title" android:selectable="false" app:iconSpaceReserved="false" />
         <Preference android:key="tcp_packets" android:title="@string/tcp_packets_title" android:selectable="false" app:iconSpaceReserved="false" />

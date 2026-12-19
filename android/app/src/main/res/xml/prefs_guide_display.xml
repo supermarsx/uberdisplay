@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+        <SwitchPreferenceCompat android:key="display_keep_awake" android:title="@string/pref_keep_awake" android:summary="@string/pref_keep_awake_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="display_fullscreen" android:title="@string/pref_fullscreen" android:summary="@string/pref_fullscreen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_orientation" android:title="@string/pref_orientation" android:entries="@array/orientation_entries" android:entryValues="@array/orientation_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_picture_mode" android:title="@string/pref_picture_mode" android:entries="@array/picture_mode_entries" android:entryValues="@array/picture_mode_values" android:defaultValue="fit" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_refresh" android:title="@string/pref_refresh" android:entries="@array/refresh_fallback_entries" android:entryValues="@array/refresh_fallback_values" android:defaultValue="auto" android:summary="@string/pref_refresh_summary" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="display_auto_hide" android:title="@string/pref_auto_hide" android:summary="@string/pref_auto_hide_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="menu_button_auto_hide" android:title="@string/pref_menu_button_auto_hide" android:entries="@array/menu_button_auto_hide_entries" android:entryValues="@array/menu_button_auto_hide_values" android:defaultValue="fade" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="menu_button_size" android:title="@string/pref_menu_button_size" android:entries="@array/menu_button_size_entries" android:entryValues="@array/menu_button_size_values" android:defaultValue="medium" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="menu_button_snap" android:title="@string/pref_menu_button_snap" android:summary="@string/pref_menu_button_snap_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touch_feedback" android:title="@string/pref_touch_feedback" android:summary="@string/pref_touch_feedback_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="input_touch" android:title="@string/pref_input_touch" android:summary="@string/pref_input_touch_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="input_pen" android:title="@string/pref_input_pen" android:summary="@string/pref_input_pen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="gesture_mode" android:title="@string/gesture_mode" android:entries="@array/gesture_mode_entries" android:entryValues="@array/gesture_mode_values" android:defaultValue="direct" android:summary="%s" app:iconSpaceReserved="false" />
+        <Preference android:key="gesture_test_open" android:title="@string/gesture_test_open" android:summary="@string/gesture_test_open_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="screen_test_open" android:title="@string/pref_screen_test" android:summary="@string/pref_screen_test_summary" app:iconSpaceReserved="false" />
+        <Preference android:key="guide_more_display" android:title="@string/guide_more_settings" android:summary="@string/guide_more_display_summary" app:iconSpaceReserved="false" />
+</PreferenceScreen>

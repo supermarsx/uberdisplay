@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_open_title">Open diagnostics</string>
+    <string name="diagnostics_open_summary">Live state of the connection, USB, video, display, input and sync, with an event log and a report to copy or share.</string>
+    <string name="diagnostics_include_ids">Include addresses and ids</string>
+    <string name="diagnostics_include_ids_off">IP addresses, ids and the device name are replaced by placeholders such as &lt;addr-1&gt;, on this screen and in the report.</string>
+    <string name="diagnostics_include_ids_on">IP addresses, ids and the device name are shown, on this screen and in the report.</string>
+    <string name="diagnostics_copy">Copy report</string>
+    <string name="diagnostics_share">Share report</string>
+    <string name="diagnostics_copied">Report copied</string>
+    <string name="diagnostics_share_subject">UberDisplay diagnostics report</string>
+    <string name="diagnostics_share_failed">No app on this device can share text. Use Copy report instead.</string>
+    <string name="diagnostics_loading">Reading the device</string>
+</resources>

@@ -30,6 +30,39 @@ object UsbCheck {
         return usbState(context)?.getBooleanExtra("adb", false) == true
     }
 
+    /** Each source [debuggingEnabled] asks, on its own. */
+    data class DebugSignals(
+        /** The system setting "USB debugging" reads as on. */
+        val setting: Boolean,
+        /** The active USB function list contains "adb". */
+        val usbFunction: Boolean,
+        /** The debugging service (adbd) is running. */
+        val service: Boolean,
+        /** The USB state broadcast says debugging is on. */
+        val broadcast: Boolean,
+        /** The USB function list as the system gives it, for example "mtp,adb"; may be empty. */
+        val functions: String
+    ) {
+        val any: Boolean get() = setting || usbFunction || service || broadcast
+    }
+
+    /** Asks every source without stopping at the first yes. Can be slow: keep it off the main thread. */
+    fun debuggingSignals(context: Context): DebugSignals {
+        val setting = try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+        } catch (_: RuntimeException) {
+            false
+        }
+        val functions = usbFunctions()
+        return DebugSignals(
+            setting = setting,
+            usbFunction = functions.contains("adb"),
+            service = systemProperty("init.svc.adbd") == "running",
+            broadcast = usbState(context)?.getBooleanExtra("adb", false) == true,
+            functions = functions.filter { it.isNotEmpty() }.joinToString(",")
+        )
+    }
+
     /** True when the tablet is plugged into a computer's USB port (not a wall charger). */
     fun cablePlugged(context: Context): Boolean {
         val state = usbState(context)

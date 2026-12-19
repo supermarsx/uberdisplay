@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_test_title">Screen test</string>
+    <string name="pref_screen_test">Test this screen</string>
+    <string name="pref_screen_test_summary">Full-screen pictures for dead pixels, banding and sharpness, the refresh rate actually delivered, and touch tests. Needs no PC.</string>
+    <string name="diagnostics_screen_test">Test this screen</string>
+
+    <string name="screen_test_picture">Test picture. Tap for the next one.</string>
+    <string name="screen_test_menu">Menu</string>
+    <string name="screen_test_position">%1$s (%2$d of %3$d)</string>
+    <string name="screen_test_next">Next test</string>
+    <string name="screen_test_previous">Previous test</string>
+    <string name="screen_test_more_header">More</string>
+    <string name="screen_test_open_pen">Open the pen test</string>
+    <string name="screen_test_move_button">Move the Menu button to the next corner</string>
+    <string name="screen_test_clear_results">Clear the results</string>
+    <string name="screen_test_close">Close the screen test</string>
+    <string name="screen_test_clear_touch">Clear the touch counts</string>
+    <string name="screen_test_refresh_header">Refresh rate</string>
+    <string name="screen_test_refresh_auto">Chosen by the system</string>
+    <string name="screen_test_refresh_mode">%1$s Hz</string>
+    <string name="screen_test_restart_count">Start the frame count over</string>
+
+    <string name="screen_test_group_display">Display</string>
+    <string name="screen_test_group_motion">Motion and refresh</string>
+    <string name="screen_test_group_touch">Touch</string>
+    <string name="screen_test_group_decoder">Video decoding</string>
+    <string name="screen_test_group_results">Results</string>
+
+    <string name="screen_test_name_black">Black</string>
+    <string name="screen_test_name_white">White</string>
+    <string name="screen_test_name_red">Red</string>
+    <string name="screen_test_name_green">Green</string>
+    <string name="screen_test_name_blue">Blue</string>
+    <string name="screen_test_name_grey_25">Grey 25%</string>
+    <string name="screen_test_name_grey_50">Grey 50%</string>
+    <string name="screen_test_name_grey_75">Grey 75%</string>
+    <string name="screen_test_name_gradient">Gradients</string>
+    <string name="screen_test_name_banding">Banding ramps</string>
+    <string name="screen_test_name_pixel_grid">Pixel grid</string>
+    <string name="screen_test_name_checkerboard">Checkerboard</string>
+    <string name="screen_test_name_sharpness">Sharpness</string>
+    <string name="screen_test_name_geometry">Geometry and safe area</string>
+    <string name="screen_test_name_sweep">Dead pixel sweep</string>
+    <string name="screen_test_name_uniformity">Uniformity</string>
+    <string name="screen_test_name_contrast">Black level and contrast</string>
+    <string name="screen_test_name_hdr">HDR highlights</string>
+    <string name="screen_test_name_motion">Moving bar and frame pacing</string>
+    <string name="screen_test_name_touch_points">Touch points</string>
+    <string name="screen_test_name_touch_trace">Trace grid</string>
+    <string name="screen_test_name_touch_edges">Edges and gesture areas</string>
+    <string name="screen_test_name_decoder">Local decode test</string>
+    <string name="screen_test_name_results">Results</string>
+
+    <string name="screen_test_hint_black">Tap for the next test. Menu lists all tests. Back leaves. On black, look for pixels that stay lit and for light leaking in from the edges.</string>
+    <string name="screen_test_hint_white">Look for pixels that stay dark and for tinted or darker areas.</string>
+    <string name="screen_test_hint_colour">Each pixel has a red, a green and a blue part. A dot of another colour, or a dark dot, is a stuck or dead part.</string>
+    <string name="screen_test_hint_grey">An even grey shows tint, stains and uneven brightness most clearly.</string>
+    <string name="screen_test_hint_gradient">Grey, red, green and blue from black to full. Each band should brighten smoothly, with no steps, stripes or colour shifts.</string>
+    <string name="screen_test_hint_banding">From the top: 8, 16, 32, 64 and 256 steps from black to white. Every step should differ from its neighbours. Steps that merge at either end are clipped.</string>
+    <string name="screen_test_hint_pixel_grid">White lines one pixel wide, including the outermost pixels of the screen. Every line should be equally thin and sharp, and all four outer lines should be visible.</string>
+    <string name="screen_test_hint_checkerboard">Left: squares of one pixel. Right: squares of two pixels. Both should look even, with no waves, bands or flicker.</string>
+    <string name="screen_test_hint_sharpness">Lines of one, two and three pixels, upright and lying down. Each block should show separate black and white lines of equal width.</string>
+    <string name="screen_test_hint_geometry">Circles should be round and the squares square. Green outlines the area free of bars and cutouts, red each cutout, blue the area inside the system gesture zones.</string>
+    <string name="screen_test_hint_sweep">Black, white, red, green and blue in turn, two seconds each. A pixel that does not change with the rest is stuck or dead.</string>
+    <string name="screen_test_hint_uniformity">A very dark grey. Brighter corners, glowing edges or cloudy patches show uneven lighting. Best judged in a dim room.</string>
+    <string name="screen_test_hint_contrast">Left: patches slightly brighter than black. Right: patches slightly darker than white. The numbers are grey levels out of 255. The lowest number still visible on the left is the black level; every patch on the right should differ from the white around it.</string>
+    <string name="screen_test_hint_hdr">Patches with 1, 1.5, 2, 4 and 8 times the light of white. Where they all look like the first patch, the system is not showing this picture in HDR.</string>
+    <string name="screen_test_hint_motion">The bar moves by time, so a missed frame shows as a jump. The graph has one column per frame, as tall as the frame took, red where a refresh was missed. Menu changes the refresh rate.</string>
+    <string name="screen_test_hint_touch_points">Put down as many fingers as the screen will follow. Each contact shows its id. Move one finger steadily to measure the sample rate. Menu moves to the next test.</string>
+    <string name="screen_test_hint_touch_trace">Draw over the whole screen. Cells turn green where a touch is reported. Cells that stay black however often they are crossed are dead zones.</string>
+    <string name="screen_test_hint_touch_edges">Start strokes in the band along each edge. The counts show how many started there and how many the system took over for a gesture of its own. Blue outlines the system gesture zones.</string>
+    <string name="screen_test_hint_decoder">A one-second clip made on this device plays in a loop through the same decoder path as the picture from the PC. The bar should cross the picture smoothly.</string>
+    <string name="screen_test_hint_results">What this run of the screen test has measured. The diagnostics report includes these lines.</string>
+
+    <string name="screen_test_line_width">%1$d px</string>
+    <string name="screen_test_hdr_patch">%1$s times white</string>
+    <string name="screen_test_frame">Frame %1$d</string>
+    <string name="screen_test_contact">id %1$d</string>
+    <string name="screen_test_edge_counts">%1$d started, %2$d taken by the system</string>
+
+    <string name="screen_test_motion_readout">Display mode: %1$s Hz\nDelivered: %2$.1f frames per second\nFrames: %3$d, dropped: %4$d\n99%% of frames within %5$.1f ms, slowest %6$.1f ms</string>
+    <string name="screen_test_touch_contacts">Contacts now: %1$d, most at once: %2$d</string>
+    <string name="screen_test_touch_rate">Samples per second: about %1$d (highest %2$d)</string>
+    <string name="screen_test_touch_rate_none">Samples per second: move a finger steadily to measure</string>
+    <string name="screen_test_trace_cells">Cells touched: %1$d of %2$d</string>
+
+    <string name="screen_test_decoder_preparing">Making the test clip</string>
+    <string name="screen_test_decoder_failed">The test clip could not be made on this device: %1$s</string>
+    <string name="screen_test_decoder_clip">Clip: H.264, %1$dx%2$d, made by %3$s</string>
+    <string name="screen_test_decoder_name">Decoder: %1$s (%2$s)</string>
+    <string name="screen_test_decoder_none">not started</string>
+    <string name="screen_test_decoder_hardware">hardware</string>
+    <string name="screen_test_decoder_software">software</string>
+    <string name="screen_test_decoder_unknown">kind unknown</string>
+    <string name="screen_test_decoder_frames">Frames: %1$d fed, %2$d decoded, %3$d shown, %4$d dropped, %5$.1f per second</string>
+    <string name="screen_test_decoder_error">Last decoder error: %1$s</string>
+    <string name="screen_test_decoder_no_error">No decoder error</string>
+</resources>

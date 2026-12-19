@@ -21,8 +21,157 @@ class SimplePacketReader : PacketReader {
             ProtocolDataTypes.PROFILE_ACK -> parseProfileAck(bytes)
             ProtocolDataTypes.PROFILE_REQUEST ->
                 if (bytes.size < 2) null else Packet.ProfileRequest(bytes[1].toInt() and 0xFF)
+            ProtocolDataTypes.DISPLAY_CAPS -> parseDisplayCaps(bytes)
+            ProtocolDataTypes.HOST_INFO -> parseHostInfo(bytes)
+            ProtocolDataTypes.MOUSE_EVENT -> parseMouseEvent(bytes)
+            ProtocolDataTypes.HOST_ACTION_RESULT -> parseHostActionResult(bytes)
+            ProtocolDataTypes.TEXT_INPUT -> parseTextInput(bytes)
             else -> null
         }
+    }
+
+    /**
+     * `type 30`, `u8 version`, `u8 flags`, `u16 byteLen`, UTF-8 text. A higher version and
+     * bytes after the text are accepted; a packet shorter than its length says is dropped.
+     */
+    private fun parseTextInput(bytes: ByteArray): Packet? {
+        if (bytes.size < 1 + 4) return null
+        val version = bytes[1].toInt() and 0xFF
+        if (version < 1) return null
+        val length = (bytes[3].toInt() and 0xFF) or ((bytes[4].toInt() and 0xFF) shl 8)
+        if (5 + length > bytes.size) return null
+        return Packet.TextInput(version, bytes[2].toInt() and 0xFF, String(bytes, 5, length, Charsets.UTF_8))
+    }
+
+    /**
+     * `type 29`, `u8 version`, `u8 status`, `u8 idLen` + id, `u8 msgLen` + message, then the
+     * optional tail `u8 state`, `u8 groupLen` + group, `u8 pageLen` + page. A higher version
+     * and bytes after the known fields are accepted. Dropped: a packet cut short of its id or
+     * message, an id that is not `[A-Za-z0-9_-]` or longer than 64 bytes, a message longer
+     * than 96 bytes. An empty id is the page switch and is kept. A tail that is cut short or
+     * over-long is read as far as it is whole.
+     */
+    private fun parseHostActionResult(bytes: ByteArray): Packet? {
+        if (bytes.size < 1 + 4) return null
+        val version = bytes[1].toInt() and 0xFF
+        if (version < 1) return null
+        val status = bytes[2].toInt() and 0xFF
+        var at = 3
+
+        /** The next length-prefixed string, or null when it is cut short or over [max]. */
+        fun short(max: Int): String? {
+            if (at >= bytes.size) return null
+            val length = bytes[at].toInt() and 0xFF
+            if (length > max || at + 1 + length > bytes.size) return null
+            val text = String(bytes, at + 1, length, Charsets.UTF_8)
+            at += 1 + length
+            return text
+        }
+
+        val id = short(DeviceProtocol.MAX_ACTION_ID_BYTES) ?: return null
+        if (id.isNotEmpty() && !DeviceProtocol.isActionId(id)) return null
+        val message = short(DeviceProtocol.MAX_ACTION_MESSAGE_BYTES) ?: return null
+        var state = 0
+        var group = ""
+        var page = ""
+        if (at < bytes.size) {
+            state = bytes[at].toInt() and 0xFF
+            at += 1
+            val groupText = short(DeviceProtocol.MAX_ACTION_NAME_BYTES)
+            if (groupText != null) {
+                group = DeviceProtocol.cleanName(groupText, DeviceProtocol.MAX_ACTION_NAME_BYTES)
+                short(DeviceProtocol.MAX_ACTION_NAME_BYTES)?.let {
+                    page = DeviceProtocol.cleanName(it, DeviceProtocol.MAX_ACTION_NAME_BYTES)
+                }
+            }
+        }
+        return Packet.HostActionResult(
+            version, status, id,
+            DeviceProtocol.cleanName(message, DeviceProtocol.MAX_ACTION_MESSAGE_BYTES), state, group, page
+        )
+    }
+
+    /** `type 27` and 11 bytes; a higher version and bytes after the known fields are accepted. */
+    private fun parseMouseEvent(bytes: ByteArray): Packet? {
+        if (bytes.size < 1 + 11) return null
+        val buffer = ByteBuffer.wrap(bytes, 1, bytes.size - 1).order(ByteOrder.LITTLE_ENDIAN)
+        val version = buffer.get().toInt() and 0xFF
+        if (version < 1) return null
+        return Packet.MouseEvent(
+            version = version,
+            buttons = buffer.get().toInt() and 0xFF,
+            dx = buffer.short.toInt(),
+            dy = buffer.short.toInt(),
+            wheelV = buffer.short.toInt(),
+            wheelH = buffer.short.toInt(),
+            flags = buffer.get().toInt() and 0xFF
+        )
+    }
+
+    /**
+     * `type 26`, `u8 version`, 16 bytes id, `u8 nameLen` + name, `u8 verLen` + version.
+     * A higher version and bytes after the known fields are accepted; a packet cut short
+     * of its name is dropped, a missing app version is read as empty.
+     */
+    private fun parseHostInfo(bytes: ByteArray): Packet? {
+        if (bytes.size < 1 + 1 + 16 + 1) return null
+        val version = bytes[1].toInt() and 0xFF
+        if (version < 1) return null
+        val id = DeviceProtocol.hex(bytes.copyOfRange(2, 18))
+        val nameLen = bytes[18].toInt() and 0xFF
+        var at = 19
+        if (at + nameLen > bytes.size) return null
+        val name = DeviceProtocol.cleanName(String(bytes, at, nameLen, Charsets.UTF_8))
+        at += nameLen
+        var appVersion = ""
+        if (at < bytes.size) {
+            val verLen = bytes[at].toInt() and 0xFF
+            if (at + 1 + verLen <= bytes.size) {
+                appVersion = DeviceProtocol.cleanName(String(bytes, at + 1, verLen, Charsets.UTF_8), 32)
+                at += 1 + verLen
+            } else {
+                at = bytes.size
+            }
+        }
+        // Optional: the PC's active keyboard layout, a Windows layout id of eight hex digits.
+        var keyboardLayout = ""
+        if (at < bytes.size) {
+            val layoutLen = bytes[at].toInt() and 0xFF
+            if (layoutLen in 1..16 && at + 1 + layoutLen <= bytes.size) {
+                val raw = String(bytes, at + 1, layoutLen, Charsets.US_ASCII).lowercase()
+                if (raw.all { it in '0'..'9' || it in 'a'..'f' }) keyboardLayout = raw
+            }
+        }
+        return Packet.HostInfo(version, id, name, appVersion, keyboardLayout)
+    }
+
+    /** A packet cut short of what its counts announce is dropped; later bytes are ignored. */
+    private fun parseDisplayCaps(bytes: ByteArray): Packet? {
+        if (bytes.size < 1 + 17) return null
+        val buffer = ByteBuffer.wrap(bytes, 1, bytes.size - 1).order(ByteOrder.LITTLE_ENDIAN)
+        fun u8() = buffer.get().toInt() and 0xFF
+        fun u16() = buffer.short.toInt() and 0xFFFF
+        val version = u8()
+        val currentWidth = u16()
+        val currentHeight = u16()
+        val currentHz = u16()
+        val maxWidth = u16()
+        val maxHeight = u16()
+        val maxHz = u16()
+        val densityDpi = u16()
+        val hdrMask = u8()
+        val codecCount = u8()
+        if (buffer.remaining() < codecCount * 8 + 1) return null
+        val codecs = List(codecCount) {
+            Packet.DisplayCodec(u8(), u8() != 0, u16(), u16(), u16())
+        }
+        val modeCount = u8()
+        if (buffer.remaining() < modeCount * 6) return null
+        val modes = List(modeCount) { Packet.DisplayMode(u16(), u16(), u16()) }
+        return Packet.DisplayCaps(
+            version, currentWidth, currentHeight, currentHz, maxWidth, maxHeight, maxHz,
+            densityDpi, hdrMask, codecs, modes
+        )
     }
 
     private fun parseFrame(bytes: ByteArray): Packet? {

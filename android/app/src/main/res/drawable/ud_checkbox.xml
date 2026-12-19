@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed checkbox: checked, unchecked, indeterminate, pressed and disabled states come
+     from the colour selectors; focus is the gold halo of the control background. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:bottom="2dp" android:drawable="@drawable/ud_check_box" android:left="2dp" android:right="2dp" android:top="2dp" />
+    <item android:drawable="@drawable/ud_check_mark" />
+</layer-list>

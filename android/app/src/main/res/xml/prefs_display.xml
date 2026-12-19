@@ -10,13 +10,43 @@
         <SwitchPreferenceCompat android:key="display_keep_awake" android:title="@string/pref_keep_awake" android:summary="@string/pref_keep_awake_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="display_fullscreen" android:title="@string/pref_fullscreen" android:summary="@string/pref_fullscreen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <ListPreference android:key="display_orientation" android:title="@string/pref_orientation" android:entries="@array/orientation_entries" android:entryValues="@array/orientation_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat android:key="display_hfr" android:title="@string/pref_hfr" android:summary="@string/pref_hfr_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_refresh" android:title="@string/pref_refresh" android:entries="@array/refresh_fallback_entries" android:entryValues="@array/refresh_fallback_values" android:defaultValue="auto" android:summary="@string/pref_refresh_summary" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="decoder_low_latency" android:title="@string/pref_low_latency" android:summary="@string/pref_low_latency_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
-    <PreferenceCategory android:key="cat_overlay" android:title="@string/settings_category_overlay" app:initialExpandedChildrenCount="2" app:iconSpaceReserved="false">
+    <PreferenceCategory android:key="cat_picture" android:title="@string/settings_category_picture" app:iconSpaceReserved="false">
+        <ListPreference android:key="display_picture_mode" android:title="@string/pref_picture_mode" android:entries="@array/picture_mode_entries" android:entryValues="@array/picture_mode_values" android:defaultValue="fit" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_picture_anchor" android:title="@string/pref_picture_anchor" android:entries="@array/picture_anchor_entries" android:entryValues="@array/picture_anchor_values" android:defaultValue="center" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="display_picture_zoom" android:title="@string/pref_picture_zoom" android:entries="@array/picture_zoom_entries" android:entryValues="@array/picture_zoom_values" android:defaultValue="100" android:summary="%s" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_this_device" android:title="@string/settings_category_this_device" app:iconSpaceReserved="false">
+        <Preference android:key="device_display_now" android:title="@string/pref_device_now" android:summary="@string/device_checking" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="device_display_max" android:title="@string/pref_device_max" android:summary="@string/device_checking" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="device_display_modes" android:title="@string/pref_device_modes" android:summary="@string/device_checking" app:iconSpaceReserved="false" />
+        <Preference android:key="device_display_codecs" android:title="@string/pref_device_codecs" android:summary="@string/device_checking" android:selectable="false" app:iconSpaceReserved="false" />
+        <Preference android:key="screen_test_open" android:title="@string/pref_screen_test" android:summary="@string/pref_screen_test_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_overlay" android:title="@string/settings_category_overlay" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat android:key="display_auto_hide" android:title="@string/pref_auto_hide" android:summary="@string/pref_auto_hide_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="display_show_stats" android:title="@string/pref_show_stats" android:summary="@string/pref_show_stats_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
         <ListPreference android:key="display_auto_hide_delay" android:title="@string/pref_auto_hide_delay" android:entries="@array/auto_hide_delay_entries" android:entryValues="@array/auto_hide_delay_values" android:defaultValue="0" android:summary="%s" app:iconSpaceReserved="false" />
         <ListPreference android:key="display_stats_content" android:title="@string/pref_stats_content" android:entries="@array/stats_content_entries" android:entryValues="@array/stats_content_values" android:defaultValue="all" android:summary="%s" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_menu_button" android:title="@string/settings_category_menu_button" app:iconSpaceReserved="false">
+        <ListPreference android:key="menu_button_auto_hide" android:title="@string/pref_menu_button_auto_hide" android:entries="@array/menu_button_auto_hide_entries" android:entryValues="@array/menu_button_auto_hide_values" android:defaultValue="fade" android:summary="%s" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="menu_button_hide_delay" android:title="@string/pref_menu_button_delay" android:summary="@string/pref_menu_button_delay_summary" app:min="1" android:max="30" android:defaultValue="3" app:seekBarIncrement="1" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="menu_button_idle_opacity" android:title="@string/pref_menu_button_opacity" android:summary="@string/pref_menu_button_opacity_summary" app:min="10" android:max="90" android:defaultValue="45" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="menu_button_size" android:title="@string/pref_menu_button_size" android:entries="@array/menu_button_size_entries" android:entryValues="@array/menu_button_size_values" android:defaultValue="medium" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="menu_button_snap" android:title="@string/pref_menu_button_snap" android:summary="@string/pref_menu_button_snap_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="menu_button_three_finger" android:title="@string/pref_menu_button_three_finger" android:summary="@string/pref_menu_button_three_finger_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="menu_button_reset" android:title="@string/pref_menu_button_reset" android:summary="@string/pref_menu_button_reset_summary" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:key="cat_touch_feedback" android:title="@string/settings_category_touch_feedback" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat android:key="touch_feedback" android:title="@string/pref_touch_feedback" android:summary="@string/pref_touch_feedback_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touch_feedback_pen" android:title="@string/pref_touch_feedback_pen" android:summary="@string/pref_touch_feedback_pen_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touch_feedback_style" android:title="@string/pref_touch_feedback_style" android:entries="@array/touch_feedback_style_entries" android:entryValues="@array/touch_feedback_style_values" android:defaultValue="ring" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touch_feedback_size" android:title="@string/pref_touch_feedback_size" android:entries="@array/touch_feedback_size_entries" android:entryValues="@array/touch_feedback_size_values" android:defaultValue="medium" android:summary="%s" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="touch_feedback_opacity" android:title="@string/pref_touch_feedback_opacity" android:summary="@string/pref_touch_feedback_opacity_summary" app:min="20" android:max="100" android:defaultValue="80" app:seekBarIncrement="10" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="touch_feedback_color" android:title="@string/pref_touch_feedback_color" android:entries="@array/touch_feedback_color_entries" android:entryValues="@array/touch_feedback_color_values" android:defaultValue="gold" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="touch_feedback_unsent_only" android:title="@string/pref_touch_feedback_unsent_only" android:summary="@string/pref_touch_feedback_unsent_only_summary" android:defaultValue="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 </PreferenceScreen>

@@ -2,7 +2,7 @@ package com.supermarsx.uberdisplay.protocol
 
 import java.util.zip.CRC32
 
-/** Constants and helpers for device identity and profile sync (data types 18..24). */
+/** Constants and helpers for device identity, profile sync and display report (data types 18..25). */
 object DeviceProtocol {
     /** `Capabilities.flags`: the sender understands `DeviceInfo` and `SetName`. */
     const val CAP_FLAG_DEVICE_INFO = 1 shl 0
@@ -10,8 +10,125 @@ object DeviceProtocol {
     /** `Capabilities.flags`: the sender understands the profile sync packets. */
     const val CAP_FLAG_PROFILE_SYNC = 1 shl 1
 
+    /** `Capabilities.flags`: the sender wants (host) or understands `DisplayCaps`. */
+    const val CAP_FLAG_DISPLAY_CAPS = 1 shl 2
+
+    /**
+     * In the device's flags, the same bit means "send me `HostInfo`" (the two directions
+     * of `Capabilities` are separate sets of flags).
+     */
+    const val CAP_FLAG_HOST_INFO = 1 shl 2
+
+    /** `Capabilities.flags`, in the host's flags: the host accepts `MouseEvent`. */
+    const val CAP_FLAG_MOUSE = 1 shl 3
+
+    /**
+     * In the device's flags, the same bit means that `Touch` and `Pen` positions are relative
+     * to the picture as the device shows it (after fit, fill, zoom and pan), not to the
+     * device's whole screen, so the host must not compensate for bars or cropping itself.
+     */
+    const val CAP_FLAG_PICTURE_RECT = 1 shl 3
+
+    /** `Capabilities.flags`, in the host's flags: the host accepts `TextInput` (bit 4 is host actions). */
+    const val CAP_FLAG_TEXT_INPUT = 1 shl 5
+
+    const val TEXT_INPUT_VERSION = 1
+
+    /** The most UTF-8 bytes of text one `TextInput` carries; longer text is sent in pieces. */
+    const val TEXT_INPUT_MAX_BYTES = 1024
+
+    /** `Capabilities.flags`, in the host's flags: the host runs `HostAction` buttons. */
+    const val CAP_FLAG_HOST_ACTIONS = 1 shl 4
+
+    const val HOST_ACTION_VERSION = 1
+
+    // `HostAction.phase`.
+    const val HOST_ACTION_PRESS = 0
+    const val HOST_ACTION_RELEASE = 1
+    const val HOST_ACTION_REPEAT = 2
+
+    // `HostActionResult.status`.
+    const val HOST_RESULT_OK = 0
+    const val HOST_RESULT_UNKNOWN_ID = 1
+    const val HOST_RESULT_NOT_ALLOWED = 2
+    const val HOST_RESULT_FAILED = 3
+    const val HOST_RESULT_BUSY = 4
+
+    /** Longest action id, in bytes. */
+    const val MAX_ACTION_ID_BYTES = 64
+
+    /** Longest `HostActionResult` message, in UTF-8 bytes. */
+    const val MAX_ACTION_MESSAGE_BYTES = 96
+
+    /** Longest group or page name in a `HostActionResult`, in UTF-8 bytes. */
+    const val MAX_ACTION_NAME_BYTES = 64
+
+    /** An action id is 1 to 64 characters of `[A-Za-z0-9_-]`. */
+    fun isActionId(id: String): Boolean = id.length in 1..MAX_ACTION_ID_BYTES &&
+        id.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
+
+    const val MOUSE_EVENT_VERSION = 1
+
+    // `MouseEvent.buttons` bits.
+    const val MOUSE_LEFT = 1 shl 0
+    const val MOUSE_RIGHT = 1 shl 1
+    const val MOUSE_MIDDLE = 1 shl 2
+    const val MOUSE_BACK = 1 shl 3
+    const val MOUSE_FORWARD = 1 shl 4
+
+    /** `MouseEvent.flags`: the wheel values come from a touchpad, not a notched wheel. */
+    const val MOUSE_FLAG_PRECISE = 1 shl 0
+
+    /** `MouseEvent.wheelV` / `wheelH` for one notch of a wheel. */
+    const val WHEEL_NOTCH = 120
+
+    /** Longest PC name kept, in UTF-8 bytes. */
+    const val MAX_HOST_NAME_BYTES = 96
+
+    /**
+     * A name from the wire made safe to show and store: control and line characters
+     * removed, runs of spaces collapsed, trimmed, cut to [maxBytes] of UTF-8 without
+     * splitting a character.
+     */
+    fun cleanName(raw: String, maxBytes: Int = MAX_HOST_NAME_BYTES): String {
+        val text = buildString {
+            for (ch in raw) {
+                val type = Character.getType(ch).toByte()
+                val drop = ch.isISOControl() || type == Character.FORMAT || type == Character.LINE_SEPARATOR ||
+                    type == Character.PARAGRAPH_SEPARATOR || ch == '\uFFFD'
+                append(if (drop) ' ' else ch)
+            }
+        }.trim().replace(Regex("\\s+"), " ")
+        var end = 0
+        var bytes = 0
+        while (end < text.length) {
+            val cp = text.codePointAt(end)
+            val size = when {
+                cp < 0x80 -> 1
+                cp < 0x800 -> 2
+                cp < 0x10000 -> 3
+                else -> 4
+            }
+            if (bytes + size > maxBytes) break
+            bytes += size
+            end += Character.charCount(cp)
+        }
+        return text.substring(0, end).trim()
+    }
+
+    const val DISPLAY_CAPS_VERSION = 1
+
+    /** Most display modes one `DisplayCaps` lists. */
+    const val MAX_DISPLAY_MODES = 32
+
+    const val HDR_HDR10 = 1 shl 0
+    const val HDR_HLG = 1 shl 1
+    const val HDR_HDR10_PLUS = 1 shl 2
+    const val HDR_DOLBY_VISION = 1 shl 3
+
     /** The flags this app advertises in its own `Capabilities`. */
-    const val CLIENT_CAP_FLAGS = CAP_FLAG_DEVICE_INFO or CAP_FLAG_PROFILE_SYNC
+    const val CLIENT_CAP_FLAGS =
+        CAP_FLAG_DEVICE_INFO or CAP_FLAG_PROFILE_SYNC or CAP_FLAG_HOST_INFO or CAP_FLAG_PICTURE_RECT
 
     // `DeviceInfo.capabilities` bits.
     const val DEVICE_CAP_SET_NAME = 1 shl 0

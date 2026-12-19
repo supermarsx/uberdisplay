@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A settings section heading: Cormorant Garamond in gold with a short gold rule beneath,
+     and space above so it stands apart from the rows. Applied to every PreferenceCategory
+     through the theme (preferenceTheme > preferenceCategoryStyle). The library binds
+     @android:id/title and @android:id/summary and marks the row as a heading; the root
+     stays a horizontal LinearLayout because the settings screen appends its section reset
+     button to it. -->
+<com.supermarsx.uberdisplay.ui.SectionHeadingLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:accessibilityHeading="true"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+    android:paddingTop="@dimen/ud_section_space_above"
+    android:paddingEnd="?android:attr/listPreferredItemPaddingEnd"
+    android:paddingBottom="4dp"
+    tools:targetApi="p">
+
+    <include layout="@layout/image_frame" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@android:id/title"
+            style="@style/PreferenceCategoryTitleTextStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAlignment="viewStart" />
+
+        <View
+            android:layout_width="40dp"
+            android:layout_height="1dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/rule_gold"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@android:id/summary"
+            style="@style/PreferenceSummaryTextStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:maxLines="10"
+            android:textAlignment="viewStart"
+            android:textColor="?android:attr/textColorSecondary" />
+    </LinearLayout>
+</com.supermarsx.uberdisplay.ui.SectionHeadingLayout>

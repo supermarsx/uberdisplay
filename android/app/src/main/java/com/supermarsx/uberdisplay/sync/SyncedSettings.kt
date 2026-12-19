@@ -5,7 +5,8 @@ import com.supermarsx.uberdisplay.settings.SettingsProfile
 
 /**
  * Which settings follow the user from tablet to tablet through the host: the macro pad,
- * the on-screen keyboard (layout, behaviour and frame), pen settings and appearance.
+ * the on-screen keyboard (layout, behaviour and frame), pen settings, the touchpad, touch
+ * gestures and appearance.
  *
  * Everything else stays on the tablet: connection settings (port, allowed PCs, approvals),
  * video and screen settings, the tablet's name and id, and what belongs to this tablet's
@@ -24,7 +25,16 @@ object SyncedSettings {
     /** True when the setting stored under [key] is part of the synced profile. */
     fun isSynced(key: String): Boolean = when {
         key in APPEARANCE || key in MACRO_PAD -> true
+        // Every macro pad setting. Not the pad itself (it travels as `macros`), and not where
+        // the pad sits on this device's screen, which is saved per device and orientation.
+        key.startsWith("macro_") ->
+            key != MACRO_DECK_KEY && !com.supermarsx.uberdisplay.input.MacroFrame.isKey(key)
         key.startsWith("kbd_") -> true
+        key.startsWith("touchpad_") -> true
+        // Keyboard and touchpad: its settings and its saved Custom frames.
+        key.startsWith("deck_") -> true
+        // Touch gestures on the Second screen: the mode, every gesture's action, the thresholds.
+        key.startsWith("gesture_") -> true
         key.startsWith("pen_") -> key !in PEN_LOCAL
         else -> false
     }

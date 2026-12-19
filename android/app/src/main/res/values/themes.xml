@@ -38,6 +38,56 @@
         <item name="materialCardViewStyle">@style/Widget.UD.Card</item>
         <item name="materialButtonToggleGroupStyle">@style/Widget.Material3.MaterialButtonToggleGroup</item>
 
+        <!-- Progress, selection controls, dialogs, dropdowns and settings headings: the
+             styles are in styles_visual.xml. Set here so every screen inherits them. -->
+        <item name="hourglassStyle">@style/Widget.UD.Hourglass</item>
+        <item name="android:progressBarStyle">@style/Widget.UD.ProgressBar</item>
+        <item name="android:progressBarStyleSmall">@style/Widget.UD.ProgressBar.Small</item>
+        <item name="android:progressBarStyleLarge">@style/Widget.UD.ProgressBar.Large</item>
+        <item name="android:progressBarStyleHorizontal">@style/Widget.UD.ProgressBar.Horizontal</item>
+        <item name="linearProgressIndicatorStyle">@style/Widget.UD.LinearProgress</item>
+        <item name="circularProgressIndicatorStyle">@style/Widget.UD.CircularProgress</item>
+
+        <item name="colorControlHighlight">@color/ud_highlight</item>
+        <item name="checkboxStyle">@style/Widget.UD.CheckBox</item>
+        <item name="radioButtonStyle">@style/Widget.UD.RadioButton</item>
+        <item name="materialSwitchStyle">@style/Widget.UD.Switch</item>
+        <item name="switchStyle">@style/Widget.UD.SwitchCompat</item>
+        <item name="seekBarStyle">@style/Widget.UD.SeekBar</item>
+        <item name="sliderStyle">@style/Widget.UD.Slider</item>
+        <item name="checkedTextViewStyle">@style/Widget.UD.CheckedTextView</item>
+        <item name="android:checkedTextViewStyle">@style/Widget.UD.CheckedTextView</item>
+        <item name="android:listChoiceIndicatorMultiple">@drawable/ud_checkbox</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/ud_radio</item>
+        <item name="listChoiceIndicatorMultipleAnimated">@drawable/ud_checkbox</item>
+        <item name="listChoiceIndicatorSingleAnimated">@drawable/ud_radio</item>
+
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.UD.Dialog</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.UD.Dialog</item>
+        <item name="buttonBarButtonStyle">@style/Widget.UD.Button.Dialog</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.UD.Button.Dialog.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.UD.Button.Dialog</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.UD.Button.Dialog</item>
+
+        <item name="popupMenuStyle">@style/Widget.UD.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.UD.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.UD.PopupMenu.Overflow</item>
+        <item name="android:contextPopupMenuStyle" tools:targetApi="n">@style/Widget.UD.PopupMenu.Context</item>
+        <item name="listPopupWindowStyle">@style/Widget.UD.ListPopupWindow</item>
+        <item name="android:listPopupWindowStyle">@style/Widget.UD.ListPopupWindow</item>
+        <item name="dropDownListViewStyle">@style/Widget.UD.DropDownListView</item>
+        <item name="android:dropDownListViewStyle">@style/Widget.UD.DropDownListView</item>
+        <item name="spinnerStyle">@style/Widget.UD.Spinner</item>
+        <item name="spinnerDropDownItemStyle">@style/Widget.UD.DropDownItem.Spinner</item>
+        <item name="android:spinnerDropDownItemStyle">@style/Widget.UD.DropDownItem.Spinner</item>
+        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.UD.PopupItem</item>
+        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.UD.PopupItem.Small</item>
+        <item name="textAppearancePopupMenuHeader">@style/TextAppearance.UD.PopupItem.Small</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.UD.PopupItem</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.UD.PopupItem.Small</item>
+
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.UD</item>
+
         <!-- Type: Cormorant Garamond for display sizes, Inter for everything read at
              length. Set through text appearances rather than a theme-wide fontFamily,
              which would override the headline face on every TextView. -->

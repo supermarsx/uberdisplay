@@ -16,6 +16,9 @@ object HelpLinks {
     /** Settings tabs, by the name of their preference XML. */
     val settingsTabs: Map<String, String> = mapOf(
         "settings/connection" to "prefs_connection",
+        "settings/pcs" to "prefs_pcs",
+        // The PCs were a screen of their own before they became a Settings tab.
+        "screen/pcs" to "prefs_pcs",
         "settings/display" to "prefs_display",
         "settings/input" to "prefs_input",
         "settings/pen" to "prefs_pen",
@@ -26,7 +29,6 @@ object HelpLinks {
     val screens: Map<String, String> = mapOf(
         "screen/guide" to "$APP.ui.OnboardingActivity",
         "screen/pair" to "$APP.pairing.PairActivity",
-        "screen/pcs" to "$APP.ui.HostsActivity",
         "screen/pentest" to "$APP.ui.PenTestActivity",
         "screen/sonarpen" to "$APP.sonarpen.SonarPenCalibrationActivity",
         "screen/diagnostics" to "$APP.diagnostics.DiagnosticsActivity",

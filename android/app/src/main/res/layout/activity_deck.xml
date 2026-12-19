@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
+
+        <View
+            android:id="@+id/deckDot"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:background="@drawable/dot" />
+
+        <TextView
+            android:id="@+id/deckStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_weight="1"
+            android:minWidth="220dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/link_waiting"
+            android:textAppearance="@style/TextAppearance.UD.Subtitle"
+            android:textSize="16sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckHelp"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/touchpad_help" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckRotate"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/rotate" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckEdit"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/deck_edit_layout" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckLayout"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/deck_layout" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckSettings"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/settings" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/deckClose"
+            style="@style/Widget.UD.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/close" />
+    </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- The keyboard, the touchpad and the optional third region are placed in here. -->
+    <FrameLayout
+        android:id="@+id/deckContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

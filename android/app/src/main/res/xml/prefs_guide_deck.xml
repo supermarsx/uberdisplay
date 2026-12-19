@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+        <ListPreference android:key="deck_preset" android:title="@string/pref_deck_preset" android:entries="@array/deck_preset_entries" android:entryValues="@array/deck_preset_values" android:defaultValue="below" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="deck_kbd_size" android:title="@string/pref_deck_kbd_size" android:entries="@array/deck_kbd_size_entries" android:entryValues="@array/deck_kbd_size_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <ListPreference android:key="deck_extra" android:title="@string/pref_deck_extra" android:entries="@array/deck_extra_entries" android:entryValues="@array/deck_extra_values" android:defaultValue="none" android:summary="%s" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="deck_palm_typing" android:title="@string/pref_deck_palm_typing" android:summary="@string/pref_deck_palm_typing_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="deck_palm_large" android:title="@string/pref_deck_palm_large" android:summary="@string/pref_deck_palm_large_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="guide_more_deck" android:title="@string/guide_more_settings" android:summary="@string/guide_more_deck_summary" app:iconSpaceReserved="false" />
+</PreferenceScreen>

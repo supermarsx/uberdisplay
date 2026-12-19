@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_pcs">PCs</string>
+    <string name="pcs_category_now">Connection now</string>
+    <string name="pcs_category_list">PCs seen and remembered</string>
+    <string name="pcs_category_forget">Forget</string>
+    <string name="pcs_status_title">Status</string>
+    <string name="pcs_pair_summary">Scan the code shown by UberDisplay Host on the PC. The PC is then remembered by name and allowed to connect.</string>
+    <string name="pcs_pair_summary_usb">Pairing uses Wi-Fi or Ethernet. The connection is set to USB; choosing this offers to switch.</string>
+    <string name="pcs_empty_title">No PC yet</string>
+    <string name="pcs_empty_summary">A PC is listed here once it has connected or has been paired. Start UberDisplay Host on the PC and connect to this device, or use \"Pair with a PC\" above.</string>
+    <string name="pcs_forget_all_title">Forget all PCs</string>
+    <string name="pcs_forget_all_summary">Removes every PC from the list, with its name, the choice to allow or block it, and its pairing.</string>
+    <string name="pcs_forget_all_none">There is no PC to forget.</string>
+    <string name="pcs_forget_all_message">Every PC is removed from this device, together with names, allow and block choices and pairings. A PC is listed again the next time it connects.</string>
+    <string name="pcs_forget_all_done">All PCs forgotten</string>
+    <string name="pcs_open_title">PCs</string>
+    <string name="pcs_open_summary">The PCs this device remembers, pairing and who can connect are on the PCs tab.</string>
+    <string name="pcs_action_unpair">Remove pairing</string>
+    <string name="pcs_unpair_title">Remove the pairing with %1$s?</string>
+    <string name="pcs_unpair_message">The key made when the PC was paired is deleted. The PC stays in the list and keeps its name. Pair again to restore it.</string>
+    <string name="pcs_action_sync_on">Profile sync: on</string>
+    <string name="pcs_action_sync_off">Profile sync: off</string>
+    <string name="pcs_detail_sync">Profile sync with this PC: %1$s</string>
+    <string name="pcs_sync_on">on</string>
+    <string name="pcs_sync_off">off</string>
+    <string name="pcs_sync_global_off">off for every PC (Connection tab)</string>
+</resources>

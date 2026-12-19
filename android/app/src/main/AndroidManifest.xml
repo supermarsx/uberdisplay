@@ -3,8 +3,16 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Key, macro pad, touchpad click and session control vibration (Keyboard feedback). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-permission android:name="sonarpen.calibrate.READ_PERMISSION" />
+
+    <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
+
+    <!-- Only for scanning the pairing code a PC shows; asked for on the pairing screen. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <queries>
         <provider android:authorities="sonarpen.calibrate" />
@@ -51,6 +59,18 @@
             android:label="@string/keyboard_title" />
 
         <activity
+            android:name=".ui.TouchpadActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/touchpad_title" />
+
+        <activity
+            android:name=".ui.DeckActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/deck_title" />
+
+        <activity
             android:name=".settings.SettingsActivity"
             android:exported="false"
             android:label="@string/settings_title" />
@@ -59,6 +79,34 @@
             android:name=".ui.PenTestActivity"
             android:exported="false"
             android:label="@string/pen_test_title" />
+
+        <activity
+            android:name=".diagnostics.DiagnosticsActivity"
+            android:exported="false"
+            android:label="@string/diagnostics_title" />
+
+        <activity
+            android:name=".screentest.ScreenTestActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/screen_test_title" />
+
+        <!-- Opened by class name from other screens; keep the name. -->
+        <activity
+            android:name=".pairing.PairActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/pair_title" />
+
+        <activity
+            android:name=".ui.PermissionsActivity"
+            android:exported="false"
+            android:label="@string/perm_title" />
+
+        <activity
+            android:name=".help.HelpActivity"
+            android:exported="false"
+            android:label="@string/help_title" />
 
         <activity
             android:name=".settings.LibrariesActivity"
@@ -80,20 +128,21 @@
             android:exported="false"
             android:label="@string/action_menu_edit_title" />
 
-        <receiver android:name=".transport.AoapAttachReceiver" android:exported="false">
+        <!-- Android only delivers "accessory attached" to an activity, and delivering it is
+             what grants the permission to open the accessory. Detach is listened for in code. -->
+        <activity
+            android:name=".ui.UsbAccessoryActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED" />
             </intent-filter>
             <meta-data
                 android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED"
                 android:resource="@xml/aoap_accessory" />
-        </receiver>
-
-        <receiver android:name=".transport.AoapDetachReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_ACCESSORY_DETACHED" />
-            </intent-filter>
-        </receiver>
+        </activity>
 
     </application>
 

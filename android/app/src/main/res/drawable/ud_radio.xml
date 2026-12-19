@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed radio button: gold ring, gold filled centre when chosen. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:bottom="2dp" android:drawable="@drawable/ud_radio_ring" android:left="2dp" android:right="2dp" android:top="2dp" />
+    <item android:drawable="@drawable/ud_radio_mark" />
+</layer-list>

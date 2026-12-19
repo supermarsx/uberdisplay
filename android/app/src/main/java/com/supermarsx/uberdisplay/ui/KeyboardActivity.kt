@@ -41,8 +41,9 @@ class KeyboardActivity : AppCompatActivity() {
         findViewById<View>(R.id.keyboardClose).setOnClickListener { finish() }
         frame = KeyboardFrame(findViewById(R.id.keyboardContainer), keyboard, "kbd_full", 100)
         findViewById<View>(R.id.keyboardResize).setOnClickListener { frame.toggleEditor() }
-        findViewById<View>(R.id.keyboardRotate).setOnClickListener { SessionUi.rotate(this) }
+        SessionUi.bindRotate(this, findViewById(R.id.keyboardRotate))
         findViewById<View>(R.id.keyboardLayoutButton).setOnClickListener { pickLayout() }
+        com.supermarsx.uberdisplay.feedback.KeyFeedback.bindControls(findViewById<View>(R.id.keyboardClose).parent as? View)
         Backdrop.install(this, R.drawable.bg_keyboard)
     }
 
@@ -57,12 +58,25 @@ class KeyboardActivity : AppCompatActivity() {
                 keyboard.layoutMode = values[which]
                 dialog.dismiss()
             }
+            // The keyboard language: the legends have to match the layout the PC uses.
+            .setNeutralButton(R.string.kbd_locale_button) { _, _ ->
+                val now = prefs.getString("kbd_locale", "auto") ?: "auto"
+                com.supermarsx.uberdisplay.settings.KeyboardLocaleUi.show(this, now) { picked ->
+                    prefs.edit().putString("kbd_locale", picked).apply()
+                    keyboard.applyPrefs(prefs)
+                }
+            }
             .show()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         keyboard.post { frame.apply() }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.supermarsx.uberdisplay.power.BatterySaver.userActive(this)
     }
 
     override fun onStart() {

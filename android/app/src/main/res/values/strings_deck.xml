@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keyboard and touchpad: the keyboard and the touchpad on one screen. -->
+    <string name="deck_title">Keyboard and touchpad</string>
+    <string name="action_deck_title">Keyboard and touchpad</string>
+    <string name="action_deck_body">A keyboard and a touchpad for the PC on one screen. Shows no picture.</string>
+    <string name="deck_connected">Connected. Keys and touchpad input are sent to the PC.</string>
+    <string name="deck_pad_unavailable">Connected. Keys are sent to the PC. Touchpad unavailable: the PC does not support it yet.</string>
+    <string name="deck_layout">Layout</string>
+    <string name="deck_edit_layout">Edit layout</string>
+    <string name="deck_edit_keyboard">Keyboard frame</string>
+    <string name="deck_edit_pad">Touchpad frame</string>
+    <string name="deck_frame_keyboard_land">Keyboard frame: landscape</string>
+    <string name="deck_frame_keyboard_port">Keyboard frame: portrait</string>
+    <string name="deck_frame_pad_land">Touchpad frame: landscape</string>
+    <string name="deck_frame_pad_port">Touchpad frame: portrait</string>
+    <string name="deck_divider">Divider between keyboard and touchpad</string>
+    <string name="deck_help_title">Keyboard and touchpad</string>
+    <string name="deck_help_text">The keyboard and the touchpad work as on their own screens and follow the Keyboard and Touchpad settings.\n\nWhile typing, new touches on the pad are ignored for a moment, and so are very large contacts. A touch already on the pad is not interrupted.\n\nShift, Ctrl, Alt and Win held on the keyboard apply to clicks and scrolling on the pad: Ctrl with a two-finger scroll zooms, Shift with a tap extends a selection.\n\nLayout chooses where the pad sits. Edit layout shows the divider to drag, or, in Custom, moves and resizes each frame. Landscape and portrait keep separate Custom frames.</string>
+
+    <!-- Session menu of the Second screen. -->
+    <string name="deck_overlay_toggle">Keyboard and touchpad</string>
+    <string name="deck_overlay_edit">Keyboard and touchpad layout</string>
+
+    <!-- Setup guide. -->
+    <string name="guide_deck_title">Keyboard and touchpad</string>
+    <string name="guide_deck_body">Keyboard and touchpad puts both on one screen, like the deck of a laptop. It works over Wi-Fi and USB and shows no picture. The pad needs a PC that supports the touchpad; the keyboard works with any.</string>
+    <string name="guide_more_deck_summary">Divider, key size, third region and palm rejection options.</string>
+
+    <!-- Settings, Input tab. -->
+    <string name="settings_category_deck">Keyboard and touchpad</string>
+    <string name="pref_deck_preset">Layout</string>
+    <string name="pref_deck_pad_share">Touchpad share (%)</string>
+    <string name="pref_deck_pad_share_summary">How much of the space the touchpad takes. The divider on the screen sets the same value.</string>
+    <string name="pref_deck_pad_share_off">Not used by the Custom layout. Its frames are sized with Edit layout.</string>
+    <string name="pref_deck_allow_overlap">Allow frames to overlap</string>
+    <string name="pref_deck_allow_overlap_summary">In Custom, and over the Second screen, the touchpad frame may lie over the keyboard frame.</string>
+    <string name="pref_deck_kbd_size">Keyboard size</string>
+    <string name="pref_deck_min_key">Smallest key (dp)</string>
+    <string name="pref_deck_min_key_summary">Automatic size picks the largest keyboard whose keys are at least this wide.</string>
+    <string name="pref_deck_min_key_off">Not used while the keyboard size is fixed.</string>
+    <string name="pref_deck_extra">Third region</string>
+    <string name="pref_deck_extra_side">Third region position</string>
+    <string name="pref_deck_extra_size">Third region size (%)</string>
+    <string name="pref_deck_extra_size_summary">Share of the screen the third region takes.</string>
+    <string name="pref_deck_extra_off">Not used while the third region is off.</string>
+    <string name="pref_deck_palm_typing">Ignore the touchpad while typing</string>
+    <string name="pref_deck_palm_typing_summary">New touches on the pad are ignored while a key is down and shortly after. Shift, Ctrl, Alt and Win do not count.</string>
+    <string name="pref_deck_palm_ms">Ignore time after a key (ms)</string>
+    <string name="pref_deck_palm_ms_summary">How long after the last key press the pad ignores new touches.</string>
+    <string name="pref_deck_palm_ms_off">Not used while Ignore the touchpad while typing is off.</string>
+    <string name="pref_deck_palm_large">Ignore large contacts</string>
+    <string name="pref_deck_palm_large_summary">A touch wider than the size below, such as the heel of a hand, does nothing on the pad.</string>
+    <string name="pref_deck_palm_large_dp">Largest contact (dp)</string>
+    <string name="pref_deck_palm_large_dp_summary">Lower it if a resting palm moves the pointer; raise it if finger touches are missed.</string>
+    <string name="pref_deck_palm_large_dp_off">Not used while Ignore large contacts is off.</string>
+    <string name="pref_deck_click_uses_latch">A click uses up a latched modifier</string>
+    <string name="pref_deck_click_uses_latch_summary">A tapped Shift, Ctrl, Alt or Win applies to one click on the pad and is then let go. Off, it stays until the next key. Scrolling never uses it up.</string>
+    <string name="pref_deck_click_uses_latch_off">Not used while Sticky modifiers is off in the Keyboard settings.</string>
+    <string name="pref_deck_note">Keys and pad behaviour</string>
+    <string name="pref_deck_note_summary">Key repeat, labels, feedback, pointer speed, taps and scrolling follow the Keyboard and Touchpad settings above. Custom frames are moved with Edit layout on the Keyboard and touchpad screen.</string>
+
+    <string-array name="deck_preset_entries">
+        <item>Touchpad below the keyboard</item>
+        <item>Touchpad to the right</item>
+        <item>Touchpad to the left</item>
+        <item>Small centred touchpad below</item>
+        <item>Split keyboard, touchpad in the middle</item>
+        <item>Custom</item>
+    </string-array>
+    <string-array name="deck_preset_values">
+        <item>below</item>
+        <item>right</item>
+        <item>left</item>
+        <item>centre</item>
+        <item>split</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="deck_kbd_size_entries">
+        <item>Automatic, the largest that fits</item>
+        <item>Full size, with number pad</item>
+        <item>Tenkeyless, no number pad</item>
+        <item>75%, compact with function row</item>
+        <item>60%, function keys behind Fn</item>
+    </string-array>
+    <string-array name="deck_kbd_size_values">
+        <item>auto</item>
+        <item>full</item>
+        <item>tkl</item>
+        <item>75</item>
+        <item>60</item>
+    </string-array>
+    <string-array name="deck_extra_entries">
+        <item>Off</item>
+        <item>Macro strip</item>
+        <item>Number pad</item>
+    </string-array>
+    <string-array name="deck_extra_values">
+        <item>none</item>
+        <item>macros</item>
+        <item>numpad</item>
+    </string-array>
+    <string-array name="deck_extra_side_entries">
+        <item>Automatic</item>
+        <item>Top</item>
+        <item>Bottom</item>
+        <item>Left</item>
+        <item>Right</item>
+    </string-array>
+    <string-array name="deck_extra_side_values">
+        <item>auto</item>
+        <item>top</item>
+        <item>bottom</item>
+        <item>left</item>
+        <item>right</item>
+    </string-array>
+</resources>

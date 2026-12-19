@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The settings panel of the pen test screen -->
+    <string name="pen_test_panel_title">Pen settings</string>
+    <string name="pen_test_panel_show">Show the pen settings panel</string>
+    <string name="pen_test_panel_hide">Hide the pen settings panel</string>
+    <string name="pen_test_compare">Compare with defaults</string>
+    <string name="pen_test_compare_note">Drawing uses the default values. The stored settings are not changed.</string>
+    <string name="pen_test_graph_description">Pressure graph: pen pressure against the pressure sent to the PC</string>
+    <string name="pen_test_graph_input">Pen pressure</string>
+    <string name="pen_test_graph_output">Sent to the PC</string>
+    <string name="pen_test_sonarpen_note">SonarPen on this screen</string>
+    <string name="pen_test_sonarpen_note_summary">These options apply in a session. This screen does not run the SonarPen listener, so they do not change the drawing here.</string>
+</resources>

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Touchpad screen: Edit layout -->
+    <string name="tp_layout_edit">Edit layout</string>
+    <string name="tp_layout_title_land">Touchpad layout: landscape</string>
+    <string name="tp_layout_title_port">Touchpad layout: portrait</string>
+    <string name="tp_layout_controls_hide">Hide controls</string>
+    <string name="tp_layout_controls_show">Show controls</string>
+    <string name="tp_layout_hint">Drag the pad to move it and a handle to resize it. Near an edge, a corner or the centre it snaps into place. Landscape and portrait keep separate layouts.</string>
+    <string name="tp_layout_shape">Shape</string>
+    <string name="tp_layout_aspect_free">Free</string>
+    <string name="tp_layout_aspect_16_10">16:10</string>
+    <string name="tp_layout_aspect_16_9">16:9</string>
+    <string name="tp_layout_aspect_4_3">4:3</string>
+    <string name="tp_layout_aspect_pc">PC screen</string>
+    <string name="tp_layout_aspect_full">Full screen</string>
+    <string name="tp_layout_pc_known">PC screen: the shape of the last picture the PC sent, %1$d x %2$d.</string>
+    <string name="tp_layout_pc_unknown">PC screen is not available: the PC has not sent a picture since the app started, so the size of its screen is not known.</string>
+    <string name="tp_layout_size">Size (dp)</string>
+    <string name="tp_layout_apply">Apply</string>
+    <string name="tp_layout_reset">Reset layout</string>
+
+    <!-- Second screen: touchpad panel over the picture -->
+    <string name="tp_overlay_toggle">Touchpad</string>
+    <string name="tp_overlay_edit">Touchpad layout</string>
+
+    <!-- Settings: pointer -->
+    <string name="pref_touchpad_scale_with_size">Scale movement with pad size</string>
+    <string name="pref_touchpad_scale_with_size_summary">Off: the same finger movement moves the pointer the same distance on a pad of any size. On: a small pad moves the pointer faster, so a stroke across it covers what a stroke across the whole screen would.</string>
+
+    <!-- Settings: scroll strip -->
+    <string name="pref_touchpad_scroll_side">Scroll strip side</string>
+    <string name="pref_touchpad_scroll_side_off">Not used while the scroll strip and edge scrolling are off.</string>
+    <string name="pref_touchpad_scroll_width">Scroll strip width (dp)</string>
+    <string name="pref_touchpad_scroll_width_summary">How wide the scroll strip is.</string>
+    <string name="pref_touchpad_scroll_width_off">Not used while the scroll strip is off.</string>
+    <string-array name="touchpad_scroll_side_entries">
+        <item>Automatic: right, or left with the left-handed layout</item>
+        <item>Left</item>
+        <item>Right</item>
+    </string-array>
+    <string-array name="touchpad_scroll_side_values">
+        <item>auto</item>
+        <item>left</item>
+        <item>right</item>
+    </string-array>
+
+    <!-- Settings: button strip -->
+    <string name="pref_touchpad_buttons_size">Button strip size (dp)</string>
+    <string name="pref_touchpad_buttons_size_summary">How thick the button strip is. It never takes more than 40 percent of the pad.</string>
+    <string name="pref_touchpad_buttons_size_off">Not used while the button strip is hidden.</string>
+
+    <!-- Settings: layout and appearance -->
+    <string name="settings_category_touchpad_look">Touchpad: layout and appearance</string>
+    <string name="pref_touchpad_layout_note">Size, position and opacity</string>
+    <string name="pref_touchpad_layout_note_summary">Use Edit layout on the Touchpad screen to move and resize the pad and set its opacity. Landscape and portrait keep separate layouts. The touchpad panel over the Second screen has its own layout, set from the session menu.</string>
+    <string name="pref_touchpad_outside">Area beside the pad</string>
+    <string name="pref_touchpad_outside_summary">%s. Applies on the Touchpad screen when the pad does not fill it and the free area is large enough.</string>
+    <string-array name="touchpad_outside_entries">
+        <item>Nothing: touches there are ignored</item>
+        <item>Button strip</item>
+        <item>Scroll strip</item>
+        <item>Row of macro buttons</item>
+        <item>Keyboard</item>
+    </string-array>
+    <string-array name="touchpad_outside_values">
+        <item>none</item>
+        <item>buttons</item>
+        <item>scroll</item>
+        <item>macros</item>
+        <item>keyboard</item>
+    </string-array>
+    <string name="pref_touchpad_style">Surface style</string>
+    <string-array name="touchpad_style_entries">
+        <item>Blank dark</item>
+        <item>Faint motif</item>
+        <item>Grid</item>
+        <item>Outline only</item>
+    </string-array>
+    <string-array name="touchpad_style_values">
+        <item>dark</item>
+        <item>motif</item>
+        <item>grid</item>
+        <item>outline</item>
+    </string-array>
+    <string name="pref_touchpad_border">Border</string>
+    <string name="pref_touchpad_border_summary">A thin line around the pad.</string>
+    <string name="pref_touchpad_border_off">The outline style always draws the border.</string>
+    <string name="pref_touchpad_corner_radius">Corner radius (dp)</string>
+    <string name="pref_touchpad_corner_radius_summary">How round the corners of the pad and its border are.</string>
+    <string name="pref_touchpad_feedback">Show touch marks on the pad</string>
+    <string name="pref_touchpad_feedback_summary">Marks fingers and the pen on the Touchpad screen, in the style chosen under Touch feedback in Display settings.</string>
+    <string name="pref_touchpad_feedback_off">Touch feedback is switched off in Display settings.</string>
+</resources>

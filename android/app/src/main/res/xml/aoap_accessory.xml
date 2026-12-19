@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <usb-accessory manufacturer="UberDisplay" model="AOAP" version="1" />
+    <!-- No version: a filter that names one crashes the USB service of Android before 12 when
+         an accessory sends none, and any version of the host is welcome. -->
+    <usb-accessory manufacturer="UberDisplay" model="AOAP" />
 </resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short selection for the setup guide. Same keys, kinds and defaults as the Settings tabs. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+        <ListPreference android:key="kbd_layout" android:title="@string/pref_kbd_layout" android:entries="@array/kbd_layout_entries" android:entryValues="@array/kbd_layout_values" android:defaultValue="auto" android:summary="%s" app:iconSpaceReserved="false" />
+        <com.supermarsx.uberdisplay.settings.KeyboardLocalePreference android:key="kbd_locale" android:title="@string/kbd_locale_title" android:defaultValue="auto" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_sticky_mods" android:title="@string/pref_kbd_sticky" android:summary="@string/pref_kbd_sticky_summary" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_repeat" android:title="@string/pref_kbd_repeat" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_haptics" android:title="@string/pref_kbd_haptics" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="kbd_sound" android:title="@string/pref_kbd_sound" android:defaultValue="false" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="kbd_label_scale" android:title="@string/pref_kbd_label_scale" android:summary="@string/pref_kbd_label_scale_summary" app:min="70" android:max="150" android:defaultValue="100" app:seekBarIncrement="5" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <Preference android:key="guide_more_keyboard" android:title="@string/guide_more_settings" android:summary="@string/guide_more_keyboard_summary" app:iconSpaceReserved="false" />
+</PreferenceScreen>

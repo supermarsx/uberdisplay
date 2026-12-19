@@ -1,0 +1,4 @@
+<resources>
+    <dimen name="ud_dialog_min_width_major">520dp</dimen>
+    <dimen name="ud_dialog_min_width_minor">520dp</dimen>
+</resources>

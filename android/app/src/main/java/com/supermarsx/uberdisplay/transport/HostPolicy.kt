@@ -11,7 +11,7 @@ object HostPolicy {
         interfaceName == null -> NetKind.OTHER
         interfaceName.startsWith("wlan") -> NetKind.WIFI
         interfaceName.startsWith("eth") -> NetKind.ETHERNET
-        interfaceName.startsWith("rndis") || interfaceName.startsWith("usb") -> NetKind.USB
+        UsbTether.isTetherName(interfaceName) -> NetKind.USB
         else -> NetKind.OTHER
     }
 
@@ -19,17 +19,45 @@ object HostPolicy {
      * Whether a connection that arrived on a [kind] interface fits the "listen on" setting.
      * Loopback is how `adb forward` (the USB path) arrives, so it is never filtered here.
      */
-    fun networkAllows(setting: String, kind: NetKind): Boolean = when {
+    fun networkAllows(setting: String, kind: NetKind, usbTether: Boolean = false): Boolean = when {
         kind == NetKind.LOOPBACK -> true
+        // With USB tethering chosen the cable's own network is the point, whatever "listen on" says.
+        kind == NetKind.USB && usbTether -> true
         setting == "wifi" -> kind == NetKind.WIFI
         setting == "ethernet" -> kind == NetKind.ETHERNET
         else -> true
     }
 
-    fun decide(settings: ConnectionSettings, remote: String, loopback: Boolean): Decision =
+    /**
+     * [kind] is the interface the connection arrived on, when known. A PC on the cable is the
+     * one PC that can be there: through `adb forward` it arrives on loopback, with USB
+     * tethering on the tether interface.
+     */
+    fun decide(
+        settings: ConnectionSettings,
+        remote: String,
+        loopback: Boolean,
+        kind: NetKind? = null
+    ): Decision =
+        when {
+            // A PC blocked on the PCs screen stays out in every mode, the cable included.
+            blocked(settings, remote) -> Decision.DENY
+            else -> decideAllowed(settings, remote, loopback, kind)
+        }
+
+    /** True when the user blocked the PC at [remote]. */
+    fun blocked(settings: ConnectionSettings, remote: String): Boolean = remote in settings.blocked
+
+    private fun decideAllowed(
+        settings: ConnectionSettings,
+        remote: String,
+        loopback: Boolean,
+        kind: NetKind?
+    ): Decision =
         when (settings.allow) {
             "single" -> when {
                 loopback && settings.usbMode -> Decision.ALLOW
+                kind == NetKind.USB && settings.usbTether -> Decision.ALLOW
                 settings.singleHost.isNotEmpty() && remote == settings.singleHost -> Decision.ALLOW
                 else -> Decision.DENY
             }

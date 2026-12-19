@@ -16,7 +16,7 @@ import com.supermarsx.uberdisplay.settings.SettingsDefaults
 import com.supermarsx.uberdisplay.settings.SettingsProfile
 import com.supermarsx.uberdisplay.transport.ClientDisplay
 import com.supermarsx.uberdisplay.transport.HostLink
-import com.supermarsx.uberdisplay.transport.KnownHosts
+import com.supermarsx.uberdisplay.transport.HostRegistry
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -42,8 +42,8 @@ object DeviceSync : HostLink.Listener {
     private const val OFFER_DELAY_MS = 2_000L
 
     private val SCREENS = intArrayOf(
-        R.xml.prefs_connection, R.xml.prefs_display, R.xml.prefs_input, R.xml.prefs_pen,
-        R.xml.prefs_advanced
+        R.xml.prefs_connection, R.xml.prefs_pcs, R.xml.prefs_display, R.xml.prefs_input, R.xml.prefs_pen,
+        R.xml.prefs_advanced, R.xml.prefs_about
     )
 
     /** Why "Sync now" could not start. */
@@ -60,6 +60,9 @@ object DeviceSync : HostLink.Listener {
 
     private var app: Application? = null
     private lateinit var prefs: SharedPreferences
+
+    /** The app preferences once the app has started; null in plain JVM tests. */
+    fun prefsOrNull(): SharedPreferences? = if (::prefs.isInitialized) prefs else null
     private lateinit var profile: LocalProfile
 
     private var session: ProfileSyncSession? = null
@@ -102,8 +105,13 @@ object DeviceSync : HostLink.Listener {
         HostLink.listener = this
     }
 
+    /** On in the settings, and not switched off for the PC connected now (PCs tab). */
     val enabled: Boolean
-        get() = prefs.getBoolean(KEY_ENABLED, true)
+        get() = prefs.getBoolean(KEY_ENABLED, true) && !com.supermarsx.uberdisplay.transport.HostRegistry.syncOff(
+            com.supermarsx.uberdisplay.transport.HostRegistry.syncOffKeys(prefs),
+            com.supermarsx.uberdisplay.transport.TransportStatus.lastHostId,
+            com.supermarsx.uberdisplay.transport.TransportStatus.lastHostAddress
+        )
 
     val connected: Boolean
         get() = current() != null
@@ -215,7 +223,10 @@ object DeviceSync : HostLink.Listener {
         status = null
         // Right after Capabilities, without waiting for anything from the host.
         sendDeviceInfo()
-        KnownHosts.remember(prefs, address, System.currentTimeMillis())
+        HostRegistry.recordConnection(
+            prefs, address, com.supermarsx.uberdisplay.transport.TransportStatus.lastHostRoute,
+            System.currentTimeMillis()
+        )
         notifyStatus()
     }
 
@@ -368,6 +379,39 @@ object DeviceSync : HostLink.Listener {
     }
 
     // endregion
+
+    /** What the diagnostics report says about sync. Plain values; null before [install]. */
+    class Facts(
+        val enabled: Boolean,
+        val connected: Boolean,
+        /** Null while no host is connected. */
+        val hostSyncs: Boolean?,
+        /** Name of the last reported state and problem, and when; null when nothing was reported. */
+        val state: String?,
+        val problem: String?,
+        val stateAtMs: Long,
+        /** The last completed exchange: "sent", "received" or "same", and when (0 = never). */
+        val lastKind: String?,
+        val lastAtMs: Long,
+        val profileTimestampMs: Long
+    )
+
+    fun facts(): Facts? {
+        if (app == null) return null
+        val active = current()
+        val now = status
+        return Facts(
+            enabled = enabled,
+            connected = active != null,
+            hostSyncs = active?.hostSyncs,
+            state = now?.state?.name,
+            problem = now?.problem?.name,
+            stateAtMs = now?.atMs ?: 0,
+            lastKind = prefs.getString(KEY_LAST_KIND, null),
+            lastAtMs = prefs.getLong(KEY_LAST_MS, 0),
+            profileTimestampMs = prefs.getLong(KEY_TIMESTAMP, 0)
+        )
+    }
 
     /** Keeps the profile's bookkeeping in the preferences and reads the settings from them. */
     private class PrefsBackend(private val context: Context) : LocalProfile.Backend {

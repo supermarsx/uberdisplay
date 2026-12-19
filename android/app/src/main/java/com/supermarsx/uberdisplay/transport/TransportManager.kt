@@ -1,8 +1,8 @@
 package com.supermarsx.uberdisplay.transport
 
+/** Remembers which way the user asked to be reached; the listeners do the work. */
 class TransportManager(
-    private val tcp: TcpTransportStub = TcpTransportStub(),
-    private val aoap: AoapTransportStub = AoapTransportStub()
+    private val tcp: TcpTransportStub = TcpTransportStub()
 ) {
     enum class Mode {
         TCP,
@@ -10,6 +10,7 @@ class TransportManager(
     }
 
     private var activeMode: Mode = Mode.TCP
+    private var usbRunning = false
 
     fun setMode(mode: Mode) {
         if (activeMode == mode) return
@@ -20,16 +21,16 @@ class TransportManager(
     fun start() {
         when (activeMode) {
             Mode.TCP -> tcp.start()
-            Mode.AOAP -> aoap.start()
+            Mode.AOAP -> usbRunning = true
         }
     }
 
     fun stop() {
         tcp.stop()
-        aoap.stop()
+        usbRunning = false
     }
 
     fun isRunning(): Boolean {
-        return tcp.isRunning() || aoap.isRunning()
+        return tcp.isRunning() || usbRunning
     }
 }

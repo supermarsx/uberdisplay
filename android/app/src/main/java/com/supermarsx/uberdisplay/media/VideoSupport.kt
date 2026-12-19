@@ -24,8 +24,11 @@ class RateLimiter(private val minIntervalMs: Long) {
     }
 }
 
-/** Events per second over a sliding window, for the measured frame rate. */
-class FpsMeter(private val windowMs: Long = 1_000L, capacity: Int = 512) {
+/**
+ * Events per second over a sliding window, for the measured frame rate. [capacity] is the
+ * most events the window can hold, so it is also the highest rate that reads true.
+ */
+class FpsMeter(private val windowMs: Long = 1_000L, capacity: Int = 2_048) {
     private val times = LongArray(capacity)
     private var next = 0
     private var count = 0
@@ -202,6 +205,39 @@ enum class VideoPhase {
         }
     }
 }
+
+/** How a decoder is set up for a display stream, most eager first. */
+enum class DecoderTuning {
+    /** Low latency, realtime priority, and told to run as fast as it can. */
+    FASTEST,
+
+    /** The same, but told to run at the stream's rate, for decoders that refuse "as fast as it can". */
+    STREAM_RATE,
+
+    /** Nothing but the picture size: what every decoder accepts. */
+    PLAIN
+}
+
+/**
+ * The frame rate a decoder is told to be ready for: the measured rate of the stream when
+ * that is higher, else the display's refresh rate, and never under 60. A rate the decoder
+ * says it cannot reach at this size ([decoderMaxFps]) is not asked for. No upper limit of
+ * its own: 240, 360 and 480 pass through.
+ */
+fun decoderTargetRate(streamFps: Float, displayHz: Int, decoderMaxFps: Int?): Int {
+    val stream = if (streamFps.isNaN() || streamFps < 0f) 0 else Math.ceil(streamFps.toDouble()).toInt()
+    val wanted = maxOf(stream, displayHz, MIN_DECODER_RATE)
+    return if (decoderMaxFps != null && decoderMaxFps >= MIN_DECODER_RATE) wanted.coerceAtMost(decoderMaxFps) else wanted
+}
+
+/**
+ * `KEY_OPERATING_RATE` for [tuning]: the largest value the key takes, which decoders read
+ * as "as fast as possible", or the stream's [rate].
+ */
+fun decoderOperatingRate(tuning: DecoderTuning, rate: Int): Int =
+    if (tuning == DecoderTuning.FASTEST) Short.MAX_VALUE.toInt() else rate
+
+private const val MIN_DECODER_RATE = 60
 
 /** Decoder names Android ships as software implementations. */
 fun isSoftwareDecoderName(name: String): Boolean {

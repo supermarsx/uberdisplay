@@ -55,6 +55,22 @@
                 android:text="@string/macro_edit" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/macroLayout"
+                style="@style/Widget.UD.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="@string/macro_layout_edit" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/macroMore"
+                style="@style/Widget.UD.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="@string/macro_more" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/macroRotate"
                 style="@style/Widget.UD.Button.Outlined"
                 android:layout_width="wrap_content"
@@ -71,11 +87,16 @@
         </LinearLayout>
     </HorizontalScrollView>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/macroGrid"
+    <FrameLayout
+        android:id="@+id/macroArea"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:padding="8dp" />
+        android:layout_weight="1">
+
+        <com.supermarsx.uberdisplay.input.MacroPadView
+            android:id="@+id/macroPad"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/action_macro_title" />
+    </FrameLayout>
 </LinearLayout>

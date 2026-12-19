@@ -2,7 +2,7 @@
  "generated_by": "android/tools/gen_libraries.py",
  "app": {
   "name": "UberDisplay",
-  "version": "0.1.0",
+  "version": "0.26.1",
   "license": "MIT License",
   "text": "licenses/UberDisplay-MIT.txt"
  },
@@ -449,6 +449,20 @@
    "text": ""
   },
   {
+   "name": "ZXing Core",
+   "id": "com.google.zxing:core",
+   "version": "3.3.0",
+   "license": "The Apache Software License, Version 2.0",
+   "text": "licenses/Apache-2.0.txt"
+  },
+  {
+   "name": "zxing-android-embedded",
+   "id": "com.journeyapps:zxing-android-embedded",
+   "version": "4.3.0",
+   "license": "The Apache License, Version 2.0",
+   "text": "licenses/Apache-2.0.txt"
+  },
+  {
    "name": "JetBrains Java Annotations",
    "id": "org.jetbrains:annotations",
    "version": "23.0.0",
@@ -526,6 +540,20 @@
    "version": "",
    "license": "licence not stated in the SDK",
    "text": ""
+  },
+  {
+   "name": "Unicode CLDR keyboard data",
+   "id": "assets/keyboard/layouts.txt",
+   "version": "43",
+   "license": "Unicode License",
+   "text": "licenses/Unicode-CLDR.txt"
+  },
+  {
+   "name": "xkeyboard-config (Colemak, Colemak-DH, Workman and BEPO layouts)",
+   "id": "assets/keyboard/layouts.txt",
+   "version": "",
+   "license": "MIT/X11-style licences",
+   "text": "licenses/xkeyboard-config.txt"
   }
  ],
  "fonts": [

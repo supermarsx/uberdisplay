@@ -138,6 +138,67 @@
                         app:icon="@drawable/ic_usb" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
+                <!-- Shown for USB: how the cable is used, the same choice as on Home. -->
+                <LinearLayout
+                    android:id="@+id/guideUsbKindBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/guide_usb_kind_label"
+                        android:textAppearance="@style/TextAppearance.UD.Label" />
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/guideUsbKind"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/guideUsbKindAuto"
+                            style="@style/Widget.UD.Button.Toggle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/usb_mode_auto_short" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/guideUsbKindAdb"
+                            style="@style/Widget.UD.Button.Toggle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/usb_mode_adb_short" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/guideUsbKindAccessory"
+                            style="@style/Widget.UD.Button.Toggle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/usb_mode_accessory_short" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/guideUsbKindTether"
+                            style="@style/Widget.UD.Button.Toggle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/usb_mode_tether_short" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                </LinearLayout>
+
                 <TextView
                     android:id="@+id/guideModeHint"
                     android:layout_width="match_parent"
@@ -145,6 +206,42 @@
                     android:layout_marginTop="12dp"
                     android:textAppearance="@style/TextAppearance.UD.Body"
                     android:textSize="14sp" />
+
+                <!-- Shown for Wi-Fi, Ethernet and USB tethering: network discovery, off unless chosen. -->
+                <LinearLayout
+                    android:id="@+id/guideDiscoveryBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/guideDiscovery"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="56dp"
+                        android:text="@string/pref_discovery_title"
+                        android:textColor="@color/ud_text"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/pref_discovery_summary"
+                        android:textAppearance="@style/TextAppearance.UD.Body"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- Shown for Wi-Fi: pair by scanning the code on the PC. -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/guidePair"
+                    style="@style/Widget.UD.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:text="@string/pair_title" />
 
                 <!-- Shown for USB: is the tablet ready for the cable? -->
                 <LinearLayout
@@ -302,6 +399,14 @@
                     android:textColor="@color/ud_text"
                     android:textSize="16sp" />
             </LinearLayout>
+
+            <!-- Steps with a few real settings, the permissions list or the battery options -->
+            <androidx.fragment.app.FragmentContainerView
+                android:id="@+id/guideSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:visibility="gone" />
 
             <!-- Steps that show the address -->
             <LinearLayout
