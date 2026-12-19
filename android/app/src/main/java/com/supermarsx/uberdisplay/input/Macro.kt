@@ -106,18 +106,33 @@ object Macro {
     /** Plays a shortcut on the host. Returns false if it is invalid or no host is connected. */
     fun run(text: String, send: (Int, Boolean) -> Boolean = RemoteKeys::send): Boolean {
         val steps = parse(text) ?: return false
+        return runSteps(steps, send)
+    }
+
+    /** Plays [steps] (the keys of each pressed together) on the host, one after the other. */
+    fun runSteps(steps: List<List<Int>>, send: (Int, Boolean) -> Boolean = RemoteKeys::send): Boolean {
         if (steps.isEmpty()) return false
         if (!com.supermarsx.uberdisplay.transport.TransportStatus.tcpActive) return false
+        pendingRuns.incrementAndGet()
         handler.post {
-            for (step in steps) {
-                for (code in step) send(code, true)
-                Thread.sleep(holdMs)
-                for (code in step.asReversed()) send(code, false)
-                Thread.sleep(gapMs)
+            try {
+                for (step in steps) {
+                    for (code in step) send(code, true)
+                    Thread.sleep(holdMs)
+                    for (code in step.asReversed()) send(code, false)
+                    Thread.sleep(gapMs)
+                }
+            } finally {
+                pendingRuns.decrementAndGet()
             }
         }
         return true
     }
+
+    private val pendingRuns = java.util.concurrent.atomic.AtomicInteger()
+
+    /** True while a shortcut is still being played; a repeat waits rather than piling up. */
+    val busy: Boolean get() = pendingRuns.get() > 0
 
     /** How long each step is held down, and the pause before the next (Input settings). */
     @Volatile

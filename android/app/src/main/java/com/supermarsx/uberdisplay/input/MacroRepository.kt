@@ -2,44 +2,21 @@ package com.supermarsx.uberdisplay.input
 
 import android.content.Context
 import androidx.preference.PreferenceManager
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** One button on the macro pad. [keys] uses the [Macro] shortcut syntax. */
-data class MacroButton(val label: String, val keys: String, val color: String = "plain")
-
-/** Stores the macro pad as JSON in the app preferences. */
+/**
+ * Stores the macro pad as JSON in the app preferences. The format, and what is kept of a
+ * pad written by a newer app or by the PC, is described in `MacroPadModel.kt`.
+ */
 class MacroRepository(context: Context) {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
 
     fun load(): MutableList<MacroButton> {
         val raw = prefs.getString(KEY, null) ?: return defaults().toMutableList()
-        return try {
-            val array = JSONArray(raw)
-            MutableList(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                MacroButton(
-                    item.optString("label"),
-                    item.optString("keys"),
-                    item.optString("color", "plain")
-                )
-            }
-        } catch (_: org.json.JSONException) {
-            defaults().toMutableList()
-        }
+        return (MacroPadFormat.parse(raw) ?: defaults()).toMutableList()
     }
 
     fun save(buttons: List<MacroButton>) {
-        val array = JSONArray()
-        for (button in buttons) {
-            array.put(
-                JSONObject()
-                    .put("label", button.label)
-                    .put("keys", button.keys)
-                    .put("color", button.color)
-            )
-        }
-        prefs.edit().putString(KEY, array.toString()).apply()
+        prefs.edit().putString(KEY, MacroPadFormat.write(buttons)).apply()
     }
 
     fun reset(): MutableList<MacroButton> {
