@@ -150,7 +150,7 @@ class MacroPadView @JvmOverloads constructor(
         colorScrim = color(R.color.ud_scrim)
         fills.clear()
         fills["plain"] = colorGold
-        fills["accent"] = color(R.color.ud_lapis)
+        fills["accent"] = color(R.color.ud_gold)
         fills["ok"] = colorOk
         fills["gold"] = colorGold
         fills["danger"] = colorDanger

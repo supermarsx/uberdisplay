@@ -52,7 +52,7 @@ object MacroPadUi {
     fun colorFor(context: Context, name: String): Int = ContextCompat.getColor(
         context,
         when (MacroPadFormat.colorOf(name)) {
-            "accent" -> R.color.ud_lapis
+            "accent" -> R.color.ud_gold
             "ok" -> R.color.ud_ok
             "gold" -> R.color.ud_gold
             "danger" -> R.color.ud_danger

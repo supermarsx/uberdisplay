@@ -39,13 +39,14 @@
   --border: #3A3833;
   --text: #F3EDE0;
   --text-2: #A9A397;
-  --accent: #3B6BF0;
+  /* Gold, the Renaissance accent; blue stays only in the app mark. */
+  --accent: #C9A45C;
   --gold: #C9A45C;
   --ok: #3DB28B;
   --danger: #E2553D;
   /* Text-safe variants: status colours used as text on a surface */
   --danger-text: #F08A76;
-  --on-accent: #FFFFFF;
+  --on-accent: #0B0B0C;
 
   --serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --font: Inter, "Segoe UI", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
@@ -100,7 +101,8 @@
   --border: #CFC6B2;
   --text: #14130F;
   --text-2: #5C574C;
-  --accent: #2B50C8;
+  --accent: #856520;
+  --on-accent: #FFFFFF;
   --gold: #856520;
   --ok: #1F7A5C;
   --danger: #B83A24;
@@ -1450,6 +1452,64 @@ input[type="search"]::-webkit-search-decoration {
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* Multiple choice (components/MultiSelect.tsx): chips on the button, a tick box per option,
+   All and None above the list. */
+.select-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.select-chip {
+  flex: none;
+  max-width: 11rem;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chip.more {
+  border-color: var(--hairline);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.select-bulk {
+  display: flex;
+  flex: none;
+  gap: var(--s1);
+  padding: 2px var(--s1) var(--s1);
+  margin-bottom: var(--s1);
+  border-bottom: 1px solid var(--border);
+}
+
+.select-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--gold);
+  border-radius: 3px;
+  color: var(--on-accent);
+}
+
+.select-box.on {
+  background: var(--gold);
+  color: var(--bg);
+}
+
+.select-list.multi .select-option[aria-selected="true"] {
+  font-weight: 500;
 }
 
 /* Tick box: a real checkbox drawn as an engraved square. The tick is an SVG stroke that
@@ -3412,24 +3472,148 @@ dialog.sheet form {
   user-select: text;
 }
 
-/* A line saying how something stands, above the controls it explains. */
-.state-line {
+/* A notice (components/Notice.tsx): how something stands and what it means, with a close
+   button. Closed, it leaves a one-line chip that opens it again. */
+.notice {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
+  align-items: flex-start;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s2) var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-left: 2px solid var(--gold);
   border-radius: var(--radius-control);
+  background: var(--surface);
   font-size: 13px;
+  animation: notice-in 160ms ease-out;
 }
 
-.state-line.ok {
-  border-left-color: var(--ok, #6fae7a);
+.notice.ok { border-left-color: var(--ok); }
+.notice.error { border-left-color: var(--danger); }
+.notice.info { border-left-color: var(--hairline); }
+
+.notice-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--gold);
 }
 
-.state-line span {
+.notice.ok .notice-dot,
+.notice-chip.ok .notice-dot { background: var(--ok); }
+.notice.error .notice-dot,
+.notice-chip.error .notice-dot { background: var(--danger); }
+.notice.info .notice-dot,
+.notice-chip.info .notice-dot { border: 1px solid var(--text-2); background: transparent; }
+
+.notice-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notice-body {
   color: var(--text-2);
+  line-height: 1.45;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.notice-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.notice-close:hover,
+.notice-close:focus-visible {
+  background: var(--raised-high);
+  color: var(--text);
+}
+
+/* The closed notice: one line, the state, and an (i) that opens the explanation again. */
+.notice-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--s2);
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  animation: notice-in 160ms ease-out;
+}
+
+.notice-chip .notice-dot {
+  margin-top: 0;
+}
+
+.notice-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-chip-info {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--text-2);
+  border-radius: 50%;
+  color: var(--text-2);
+  font-family: var(--serif);
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notice-chip:hover,
+.notice-chip:focus-visible {
+  border-color: var(--hairline);
+}
+
+.notice ul {
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice,
+  .notice-chip {
+    animation: none;
+  }
 }
 
 /* Marks a button that makes Windows ask for administrator permission. */
@@ -3441,4 +3625,62 @@ dialog.sheet form {
   vertical-align: -0.12em;
   background: currentColor;
   clip-path: polygon(50% 0, 100% 16%, 100% 52%, 50% 100%, 0 52%, 0 16%);
+}
+
+/* The pen pressure curve beside its setting (components/DeviceSettings.tsx). */
+.pressure-curve {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s3);
+  margin: 0;
+}
+
+.pressure-curve figcaption {
+  max-width: 22rem;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pressure-frame {
+  fill: var(--bg);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.pressure-linear {
+  stroke: var(--text-2);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+
+.pressure-line {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* An action's icon in a button (components/ActionIcons.tsx); a shield badge marks one that
+   asks for administrator permission. Dimmed with the button when it is disabled. */
+.action-icon {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--gold);
+}
+
+.button:disabled .action-icon,
+.button[aria-disabled="true"] .action-icon {
+  color: inherit;
+  opacity: 0.55;
+}
+
+.action-icon-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  color: var(--accent);
+  filter: drop-shadow(0 0 1px var(--bg));
 }

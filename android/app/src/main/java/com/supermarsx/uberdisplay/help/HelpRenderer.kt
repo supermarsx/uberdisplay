@@ -34,7 +34,7 @@ class HelpRenderer(private val context: Context, private val onLink: (String) ->
     private val text = ContextCompat.getColor(context, R.color.ud_text)
     private val muted = ContextCompat.getColor(context, R.color.ud_muted)
     private val gold = ContextCompat.getColor(context, R.color.ud_gold)
-    private val link = ContextCompat.getColor(context, R.color.ud_lapis)
+    private val link = ContextCompat.getColor(context, R.color.ud_gold)
     private val raised = ContextCompat.getColor(context, R.color.ud_raised)
     private val border = ContextCompat.getColor(context, R.color.ud_border)
     private val danger = ContextCompat.getColor(context, R.color.ud_danger)
