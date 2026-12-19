@@ -2,9 +2,14 @@
 
 // The "USB driver" section of the Driver view: the state of the USB filter driver and of the
 // accessory WinUSB driver, the mode of every attached Android device, the driver's settings
-// (when it is present) and the two explicit actions that change a device's USB mode.
+// (when it is present) and the two explicit actions that change a device's USB mode. At the top,
+// the parts USB connections need (platform tools, adb server, accessory WinUSB driver, USB
+// filter driver, virtual display driver) with their state and what can be done about each.
 
 import { useCallback, useEffect, useState } from "react";
+import { ActionIcon, type Action } from "./ActionIcons";
+import { InlineError } from "./Failure";
+import { Notice } from "./Notice";
 import { useToast } from "./Toast";
 import { Card, Check, EmptyState, Field, Hourglass, Loading, Metric, Metrics, Select, Status, type Tone } from "./ui";
 import { describeError, invoke } from "../lib/tauri";
@@ -75,7 +80,7 @@ const ACCESSORY_TEXT: Record<UsbDriverStatus["accessoryDriver"]["state"], [Tone,
 export default function UsbDriverCard({ backend }: { backend: boolean }) {
   const toast = useToast();
   const [status, setStatus] = useState<UsbDriverStatus | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [config, setConfig] = useState<DriverConfig | null>(null);
   const [vendorIds, setVendorIds] = useState("");
@@ -88,7 +93,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
       setConfig(next.config ?? null);
       setVendorIds((next.config?.allowedVendorIds ?? []).join(", "));
     } catch (error) {
-      setFailed(describeError(error, "Unable to read the USB driver state."));
+      setFailed(error);
     }
   }, []);
 
@@ -103,7 +108,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
       await invoke("usb_driver_switch", { serial: device.serial, accessory: toAccessory });
       toast(toAccessory ? "The device is in accessory mode." : "The device is back in normal mode.", "success");
     } catch (error) {
-      toast(describeError(error, "Unable to change the device's USB mode."), "error");
+      toast(describeError(error, "Unable to change the device's USB mode."), "error", { error: error, what: "Unable to change the device's USB mode." });
     } finally {
       setBusy(null);
       void load();
@@ -121,7 +126,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
       setVendorIds(saved.allowedVendorIds.join(", "));
       toast("USB driver settings saved.", "success");
     } catch (error) {
-      toast(describeError(error, "Unable to save the USB driver settings."), "error");
+      toast(describeError(error, "Unable to save the USB driver settings."), "error", { error: error, what: "Unable to save the USB driver settings." });
     } finally {
       setBusy(null);
     }
@@ -129,7 +134,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
 
   const actions = (
     <button className="button quiet" type="button" disabled={!backend || busy !== null} onClick={() => void load()}>
-      Refresh
+      <ActionIcon action="refresh" /> Refresh
     </button>
   );
 
@@ -143,7 +148,11 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
   if (!status) {
     return (
       <Card className="span-12" title="USB driver" subtitle="Direct USB accessory and the drivers it uses" actions={actions}>
-        {failed ? <p className="note error">{failed}</p> : <Loading>Reading the USB driver state</Loading>}
+        {failed !== null ? (
+          <InlineError what="The USB driver state could not be read." error={failed} onRetry={() => void load()} />
+        ) : (
+          <Loading>Reading the USB driver state</Loading>
+        )}
       </Card>
     );
   }
@@ -154,7 +163,9 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
 
   return (
     <Card className="span-12" title="USB driver" subtitle="Direct USB accessory and the drivers it uses" actions={actions}>
-      {failed && <p className="note error">{failed}</p>}
+      {failed !== null && <InlineError what="The USB driver state could not be refreshed." error={failed} onRetry={() => void load()} stale />}
+      <UsbComponents onChanged={() => void load()} />
+      <hr className="rule" />
       <Metrics>
         <Metric label="USB filter driver" hint={status.filter.serviceDetail ?? undefined}>
           <Status tone={serviceTone}>{serviceText}</Status>
@@ -165,20 +176,12 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
         <Metric label="Accessory WinUSB driver" hint={status.accessoryDriver.message}>
           <Status tone={accessoryTone}>{accessoryText}</Status>
         </Metric>
-        <Metric
-          label="adb server"
-          hint={status.adbServerPids.length > 0 ? "It holds the adb interface of attached devices." : undefined}
-        >
-          {status.adbServerPids.length > 0 ? "Running" : "Not running"}
-        </Metric>
       </Metrics>
       {!driverPresent && status.filter.service !== "notApplicable" && (
-        <>
-          {status.filter.controlError && status.filter.service !== "notInstalled" && (
-            <p className="note">{status.filter.controlError}</p>
-          )}
-          <p className="note">{status.installNote}</p>
-        </>
+        <Notice id="usb.filterDriver" stateKey={status.filter.service} tone="warning" title={`USB filter driver: ${serviceText.toLowerCase()}`}>
+          {status.filter.controlError && status.filter.service !== "notInstalled" ? `${status.filter.controlError} ` : ""}
+          {status.installNote}
+        </Notice>
       )}
       {status.busError && <p className="note error">The USB bus could not be read: {status.busError}</p>}
 
@@ -216,7 +219,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
                       title={device.canReturn ? undefined : "Needs the USB filter driver. Without it, unplug the cable and plug it in again."}
                       onClick={() => void changeMode(device, false)}
                     >
-                      {working && <Hourglass size={16} gold={false} />} Return to normal mode
+                      {working ? <Hourglass size={16} gold={false} /> : <ActionIcon action="normalMode" />} Return to normal mode
                     </button>
                   ) : (
                     <button
@@ -226,14 +229,16 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
                       title={device.switchNote}
                       onClick={() => void changeMode(device, true)}
                     >
-                      {working && <Hourglass size={16} gold={false} />} Switch to accessory mode
+                      {working ? <Hourglass size={16} gold={false} /> : <ActionIcon action="accessoryMode" />} Switch to accessory mode
                     </button>
                   )}
                 </div>
               </div>
             );
           })}
-          <p className="note">{status.switchNote}</p>
+          <Notice id="usb.switchNote" stateKey="explain" dismiss="forever" title="Switching a device to accessory mode">
+            {status.switchNote}
+          </Notice>
         </div>
       )}
 
@@ -309,7 +314,7 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
               </Field>
               <div className="actions">
                 <button className="button" type="button" disabled={busy !== null} onClick={() => void saveConfig()}>
-                  {busy === "config" && <Hourglass size={16} gold={false} />} Save driver settings
+                  {busy === "config" ? <Hourglass size={16} gold={false} /> : <ActionIcon action="configure" />} Save driver settings
                 </button>
               </div>
             </div>
@@ -317,5 +322,162 @@ export default function UsbDriverCard({ backend }: { backend: boolean }) {
         </>
       )}
     </Card>
+  );
+}
+
+// ---- The parts USB connections need ---------------------------------------------------------
+
+type ComponentAction = {
+  id: string;
+  label: string;
+  needsAdmin: boolean;
+  enabled: boolean;
+  disabledReason?: string | null;
+  /** Shown, and accepted by the owner, before the action runs. */
+  confirm?: string | null;
+};
+
+type UsbComponent = {
+  id: "platformTools" | "adbServer" | "accessoryWinusb" | "usbFilter" | "vdd";
+  label: string;
+  state: "installed" | "missing" | "running" | "stopped" | "notNeeded" | "unknown";
+  stateText: string;
+  detail?: string | null;
+  actions: ComponentAction[];
+};
+
+type ComponentsStatus = { components: UsbComponent[]; elevated: boolean };
+
+/** The icon of each action; two different actions never share one in this card. */
+const ACTION_ICON: Record<string, Action> = {
+  install: "install",
+  update: "update",
+  remove: "remove",
+  start: "adb",
+  stop: "disconnect",
+  installSigned: "signingOk",
+  installLocal: "signingAlert",
+};
+
+const COMPONENT_TONE: Record<UsbComponent["state"], Tone> = {
+  installed: "ok",
+  running: "ok",
+  notNeeded: "ok",
+  stopped: "idle",
+  missing: "warn",
+  unknown: "idle",
+};
+
+/** Each part with its state and actions. One action at a time; the list is read again after each. */
+function UsbComponents({ onChanged }: { onChanged: () => void }) {
+  const toast = useToast();
+  const [list, setList] = useState<ComponentsStatus | null>(null);
+  const [readError, setReadError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; what: string; error: unknown } | null>(null);
+
+  const read = useCallback(async () => {
+    try {
+      setList(await invoke<ComponentsStatus>("usb_components_status"));
+      setReadError(null);
+    } catch (error) {
+      setReadError(error);
+    }
+  }, []);
+
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  const run = async (component: UsbComponent, action: ComponentAction) => {
+    const key = `${component.id}:${action.id}`;
+    if (busy !== null) return;
+    setAsking(null);
+    setFailed(null);
+    setBusy(key);
+    const what = `${action.label} (${component.label})`;
+    try {
+      setList(await invoke<ComponentsStatus>("usb_component_action", { component: component.id, action: action.id }));
+      toast(`${what}: done.`, "success");
+    } catch (error) {
+      setFailed({ key: component.id, what, error });
+      void read();
+    } finally {
+      setBusy(null);
+      onChanged();
+    }
+  };
+
+  if (!list) {
+    return readError !== null ? (
+      <InlineError what="The USB parts of this PC could not be read." error={readError} onRetry={() => void read()} />
+    ) : (
+      <Loading>Reading the USB parts of this PC</Loading>
+    );
+  }
+
+  return (
+    <div className="stack">
+      {readError !== null && <InlineError what="The USB parts could not be read again." error={readError} onRetry={() => void read()} stale />}
+      <ul className="rows" aria-label="USB parts of this PC">
+        {list.components.map((component) => {
+          const pending = component.actions.find((action) => asking === `${component.id}:${action.id}`);
+          return (
+            <li key={component.id}>
+              <div className="row-main">
+                <span className="row-title">{component.label}</span>
+                <Status tone={COMPONENT_TONE[component.state] ?? "idle"}>{component.stateText}</Status>
+                {component.detail && <span className="row-meta">{component.detail}</span>}
+              </div>
+              <div className="actions">
+                {component.actions.map((action) => {
+                  const key = `${component.id}:${action.id}`;
+                  const shield = action.needsAdmin && !list.elevated;
+                  return (
+                    <span key={action.id} className="disabled-reason" title={action.disabledReason ?? undefined}>
+                      <button
+                        className={`button small${action.id === "remove" || action.id === "stop" ? " quiet" : ""}`}
+                        type="button"
+                        disabled={!action.enabled || busy !== null}
+                        title={shield ? "Asks for administrator permission" : action.disabledReason ?? undefined}
+                        onClick={() => (action.confirm ? setAsking(key) : void run(component, action))}
+                      >
+                        {busy === key ? <Hourglass size={16} gold={false} /> : <ActionIcon action={ACTION_ICON[action.id] ?? "configure"} admin={shield} />}{" "}
+                        {action.label}
+                      </button>
+                      {!action.enabled && action.disabledReason && <span className="disabled-reason-text">{action.disabledReason}</span>}
+                    </span>
+                  );
+                })}
+              </div>
+              {pending && (
+                <div className="stack" style={{ flexBasis: "100%" }} role="group" aria-label={`Confirm: ${pending.label}`}>
+                  <p className="note">{pending.confirm}</p>
+                  <div className="actions">
+                    <button className="button small primary" type="button" disabled={busy !== null} onClick={() => void run(component, pending)}>
+                      <ActionIcon action={ACTION_ICON[pending.id] ?? "configure"} admin={pending.needsAdmin && !list.elevated} /> Go ahead
+                    </button>
+                    <button className="button small quiet" type="button" onClick={() => setAsking(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {failed?.key === component.id && (
+                <div style={{ flexBasis: "100%" }}>
+                  <InlineError what={`${failed.what} did not work.`} error={failed.error} onDismiss={() => setFailed(null)} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {!list.elevated && (
+        <p className="note">
+          Buttons with a shield ask for administrator permission: Windows shows its own prompt, and nothing is changed if it is declined.
+        </p>
+      )}
+    </div>
   );
 }

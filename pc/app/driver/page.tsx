@@ -10,6 +10,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DisabledReason, InlineError, useLoadable } from "../components/Failure";
+import { ActionIcon } from "../components/ActionIcons";
+import { Notice } from "../components/Notice";
 import { useToast } from "../components/Toast";
 import UsbDriverCard from "../components/UsbDriverCard";
 import { Card, Check, EmptyState, Field, Loading, Metric, Metrics, PageHeader, Status } from "../components/ui";
@@ -41,11 +43,6 @@ const SERVICE_WORDS: Record<string, string> = {
   disabled: "Turned off in Windows",
   unknown: "Unknown",
 };
-
-/** Marks a button that makes Windows ask for administrator permission. */
-function Shield({ needed }: { needed: boolean }) {
-  return needed ? <span className="shield" aria-hidden="true" /> : null;
-}
 
 export default function DriverPage() {
   const { platform, backend } = useHost();
@@ -276,16 +273,20 @@ export default function DriverPage() {
         />
       )}
       {ready && (
-        <div className={`state-line${ready.state === "ready" ? " ok" : ""}`} role="status">
-          <strong>{ready.headline}</strong>
-          <span>{ready.explanation}</span>
-        </div>
+        <Notice id="driver.readiness" stateKey={ready.state} tone={ready.state === "ready" ? "ok" : "warning"} title={ready.headline}>
+          {ready.explanation}
+        </Notice>
       )}
       {rights && (
-        <div className={`state-line${rights.elevated ? " ok" : ""}`} role="status">
-          <strong>{rights.headline}</strong>
-          <span>{rights.explanation}</span>
-        </div>
+        <Notice
+          id="driver.elevation"
+          stateKey={`${rights.elevated}/${rights.canElevate}/${rights.uacEnabled}`}
+          tone={rights.elevated ? "ok" : "info"}
+          title={rights.headline}
+          dismiss="forever"
+        >
+          {rights.explanation}
+        </Notice>
       )}
 
       <div className="grid">
@@ -317,7 +318,7 @@ export default function DriverPage() {
                 title={driverNeedsPrompt ? "Asks for administrator permission" : undefined}
                 onClick={() => driverAction("install", "Installing the virtual display driver", "The virtual display driver was installed.")}
               >
-                <Shield needed={driverNeedsPrompt} />
+                <ActionIcon action="install" admin={driverNeedsPrompt} />
                 {busy === "driver-install" ? "Installing" : "Install"}
               </button>
             </DisabledReason>
@@ -329,7 +330,7 @@ export default function DriverPage() {
                 title={driverNeedsPrompt ? "Asks for administrator permission" : undefined}
                 onClick={() => driverAction("enable", "Turning the virtual display driver on", "The virtual display driver is on.")}
               >
-                <Shield needed={driverNeedsPrompt} />
+                <ActionIcon action="enable" admin={driverNeedsPrompt} />
                 {busy === "driver-enable" ? "Turning on" : "Turn on"}
               </button>
             </DisabledReason>
@@ -341,7 +342,7 @@ export default function DriverPage() {
                 title={driverNeedsPrompt ? "Asks for administrator permission" : undefined}
                 onClick={() => driverAction("disable", "Turning the virtual display driver off", "The virtual display driver is off.")}
               >
-                <Shield needed={driverNeedsPrompt} />
+                <ActionIcon action="disable" admin={driverNeedsPrompt} />
                 {busy === "driver-disable" ? "Turning off" : "Turn off"}
               </button>
             </DisabledReason>
@@ -353,11 +354,12 @@ export default function DriverPage() {
                 title={driverNeedsPrompt ? "Asks for administrator permission" : undefined}
                 onClick={() => driverAction("uninstall", "Removing the virtual display driver", "The virtual display driver was removed.")}
               >
-                <Shield needed={driverNeedsPrompt} />
+                <ActionIcon action="remove" admin={driverNeedsPrompt} />
                 {busy === "driver-uninstall" ? "Removing" : "Remove"}
               </button>
             </DisabledReason>
             <button className="button quiet" type="button" disabled={readiness.busy} onClick={() => void refreshAll()}>
+              <ActionIcon action="refresh" />
               {readiness.busy ? "Checking" : "Check again"}
             </button>
           </div>
@@ -391,7 +393,7 @@ export default function DriverPage() {
                 title={asks ? "Asks for administrator permission" : undefined}
                 onClick={() => serviceAction("install", "Installing the driver service", "The driver service was installed. Start it next.")}
               >
-                <Shield needed={asks} />
+                <ActionIcon action="install" admin={asks} />
                 {busy === "service-install" ? "Installing" : "Install service"}
               </button>
             </DisabledReason>
@@ -405,7 +407,7 @@ export default function DriverPage() {
                 title={asks ? "Asks for administrator permission" : undefined}
                 onClick={() => serviceAction("start", "Starting the driver service", "The driver service was started.")}
               >
-                <Shield needed={asks} />
+                <ActionIcon action="start" admin={asks} />
                 {busy === "service-start" ? "Starting" : "Start service"}
               </button>
             </DisabledReason>
@@ -417,19 +419,20 @@ export default function DriverPage() {
                 title={asks ? "Asks for administrator permission" : undefined}
                 onClick={() => serviceAction("stop", "Stopping the driver service", "The driver service was stopped.")}
               >
-                <Shield needed={asks} />
+                <ActionIcon action="stop" admin={asks} />
                 {busy === "service-stop" ? "Stopping" : "Stop service"}
               </button>
             </DisabledReason>
             <DisabledReason reason={ready?.service === "missing" ? "The service is not installed." : null}>
               <button className="button quiet" type="button" disabled={anyBusy || ready?.service === "missing"} onClick={queryService}>
+                <ActionIcon action="details" />
                 Show Windows&apos; report
               </button>
             </DisabledReason>
           </div>
           {asks && (
             <p className="note">
-              <span className="shield" aria-hidden="true" />
+              <ActionIcon action="elevate" admin />
               Asks for administrator permission: Windows shows its own prompt, and nothing is changed if it is declined.
             </p>
           )}
@@ -471,7 +474,7 @@ export default function DriverPage() {
                 title="Asks for administrator permission"
                 onClick={restartElevated}
               >
-                <Shield needed />
+                <ActionIcon action="elevate" admin />
                 {busy === "restart-elevated" ? "Waiting for Windows" : "Restart as administrator now"}
               </button>
             </DisabledReason>
@@ -516,6 +519,7 @@ export default function DriverPage() {
             <div className="actions">
               <DisabledReason reason={optionsBlocked ? "The driver is not running." : driverGpuName.trim() === "" ? "Type the adapter's name first." : null}>
                 <button className="button" type="submit" disabled={anyBusy || optionsBlocked !== null || driverGpuName.trim() === ""}>
+                  <ActionIcon action="configure" />
                   {busy === "option-gpu" ? "Applying" : "Apply GPU"}
                 </button>
               </DisabledReason>

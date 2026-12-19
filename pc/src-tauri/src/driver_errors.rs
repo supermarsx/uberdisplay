@@ -35,6 +35,7 @@ pub mod codes {
     pub const NOT_RESPONDING: &str = "driver.notResponding";
     pub const VERSION_MISMATCH: &str = "driver.versionMismatch";
     pub const DISABLED: &str = "driver.disabled";
+    pub const DEPENDENCY_FAILED: &str = "driver.dependencyFailed";
     pub const LIMIT_REACHED: &str = "driver.limitReached";
     pub const MODE_UNSUPPORTED: &str = "driver.modeUnsupported";
     pub const DISPLAY_IN_USE: &str = "display.inUse";
@@ -55,7 +56,9 @@ pub const ERROR_SERVICE_REQUEST_TIMEOUT: u32 = 1053;
 pub const ERROR_SERVICE_ALREADY_RUNNING: u32 = 1056;
 pub const ERROR_SERVICE_DISABLED: u32 = 1058;
 pub const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060;
+pub const ERROR_SERVICE_CANNOT_ACCEPT_CTRL: u32 = 1061;
 pub const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
+pub const ERROR_SERVICE_DEPENDENCY_FAIL: u32 = 1068;
 pub const ERROR_SERVICE_MARKED_FOR_DELETE: u32 = 1072;
 pub const ERROR_SERVICE_EXISTS: u32 = 1073;
 pub const ERROR_OLD_WIN_VERSION: u32 = 1150;
@@ -185,6 +188,16 @@ pub fn explain(target: Target, code: u32, consequence: &str) -> CommandError {
             format!("The UberDisplay driver service is installed but not running{so}."),
             "Start the service on the Driver view (Windows asks for administrator permission).".to_string(),
         ),
+        (ERROR_SERVICE_CANNOT_ACCEPT_CTRL, _) => (
+            codes::BUSY,
+            format!("The UberDisplay driver service is starting or stopping and cannot take another request now{so}."),
+            "Wait a moment until its state settles on the Driver view, then try again.".to_string(),
+        ),
+        (ERROR_SERVICE_DEPENDENCY_FAIL, _) => (
+            codes::DEPENDENCY_FAILED,
+            format!("A Windows service the UberDisplay driver service needs could not be started{so}."),
+            "Check Windows Services for a stopped or disabled service it depends on, or restart the PC, then try again.".to_string(),
+        ),
         (ERROR_SERVICE_DISABLED, _) => (
             codes::DISABLED,
             format!("The UberDisplay driver service is turned off in Windows{so}."),
@@ -308,6 +321,8 @@ pub const EXPLAINED: &[(u32, &str)] = &[
     (ERROR_SERVICE_ALREADY_RUNNING, "ERROR_SERVICE_ALREADY_RUNNING"),
     (ERROR_SERVICE_DISABLED, "ERROR_SERVICE_DISABLED"),
     (ERROR_SERVICE_DOES_NOT_EXIST, "ERROR_SERVICE_DOES_NOT_EXIST"),
+    (ERROR_SERVICE_CANNOT_ACCEPT_CTRL, "ERROR_SERVICE_CANNOT_ACCEPT_CTRL"),
+    (ERROR_SERVICE_DEPENDENCY_FAIL, "ERROR_SERVICE_DEPENDENCY_FAIL"),
     (ERROR_SERVICE_NOT_ACTIVE, "ERROR_SERVICE_NOT_ACTIVE"),
     (ERROR_SERVICE_MARKED_FOR_DELETE, "ERROR_SERVICE_MARKED_FOR_DELETE"),
     (ERROR_SERVICE_EXISTS, "ERROR_SERVICE_EXISTS"),
@@ -371,6 +386,8 @@ mod tests {
             (ERROR_TIMEOUT, Target::ServicePipe, codes::NOT_RESPONDING),
             (ERROR_SERVICE_REQUEST_TIMEOUT, Target::ServiceControl, codes::NOT_RESPONDING),
             (ERROR_SERVICE_DOES_NOT_EXIST, Target::ServiceControl, codes::SERVICE_MISSING),
+            (ERROR_SERVICE_CANNOT_ACCEPT_CTRL, Target::ServiceControl, codes::BUSY),
+            (ERROR_SERVICE_DEPENDENCY_FAIL, Target::ServiceControl, codes::DEPENDENCY_FAILED),
             (ERROR_SERVICE_NOT_ACTIVE, Target::ServiceControl, codes::SERVICE_STOPPED),
             (ERROR_SERVICE_DISABLED, Target::ServiceControl, codes::DISABLED),
             (ERROR_SERVICE_EXISTS, Target::ServiceControl, codes::SERVICE_EXISTS),
@@ -398,6 +415,22 @@ mod tests {
     fn an_hresult_and_its_windows_error_explain_the_same() {
         assert_eq!(explain(Target::DriverPipe, 0x8007_0002, "x").code, explain(Target::DriverPipe, 2, "x").code);
         assert_eq!(explain(Target::ServiceControl, 0x8007_0005, "x").code, codes::NEEDS_ADMIN);
+    }
+
+    #[test]
+    fn the_service_control_failures_read_plainly() {
+        let running = explain(Target::ServiceControl, ERROR_SERVICE_ALREADY_RUNNING, "so it was not started");
+        assert_eq!(running.message, "The UberDisplay driver service is already running.");
+        let deleting = explain(Target::ServiceControl, ERROR_SERVICE_MARKED_FOR_DELETE, "so its startup type was not changed");
+        assert!(deleting.message.contains("being removed") && deleting.hint.unwrap().contains("restart of the PC"));
+        let disabled = explain(Target::ServiceControl, ERROR_SERVICE_DISABLED, "so it was not started");
+        assert!(disabled.message.contains("turned off in Windows"));
+        let dependency = explain(Target::ServiceControl, ERROR_SERVICE_DEPENDENCY_FAIL, "so it was not started");
+        assert!(dependency.message.contains("needs could not be started"));
+        let timeout = explain(Target::ServiceControl, ERROR_SERVICE_REQUEST_TIMEOUT, "so it was not restarted");
+        assert!(timeout.message.contains("stopped responding, so it was not restarted"));
+        let denied = explain(Target::ServiceControl, ERROR_ACCESS_DENIED, "so its startup type was not changed");
+        assert!(denied.message.contains("administrator permission") && denied.hint.unwrap().contains("Nothing was changed"));
     }
 
     #[test]
