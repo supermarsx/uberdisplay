@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { codecLabel, hdrNames } from "../components/DeviceSettings";
 import { useToast } from "../components/Toast";
-import { Hourglass, Card, Check, EmptyState, Metric, Metrics, PageHeader, Status, type Tone } from "../components/ui";
+import { NetworkDiagnosticsCard } from "../components/NetworkDevices";
+import { Hourglass, Card, Check, EmptyState, Metric, Metrics, PageHeader, Select, Status, type Tone } from "../components/ui";
 import { useHost } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
-import type { DeviceView, KindCounters, SessionStats } from "../lib/types";
+import type { DeviceView, KindCounters, PointerMappingView, SessionStats } from "../lib/types";
 
 type HostDiagnostics = {
   appVersion: string;
@@ -75,11 +76,149 @@ const countersText = (counters?: KindCounters): string => {
     counters.ignoredPalm ? `${counters.ignoredPalm} palm rejection` : null,
     counters.ignoredPenInUse ? `${counters.ignoredPenInUse} another pen in use` : null,
     counters.ignoredDryRun ? `${counters.ignoredDryRun} dry run` : null,
+    counters.ignoredOutsidePicture ? `${counters.ignoredOutsidePicture} beside the picture` : null,
   ].filter(Boolean);
   return `${counters.received} received, ${counters.applied} applied${ignored.length ? `, ignored: ${ignored.join(", ")}` : ""}${
     counters.failed ? `, ${counters.failed} failed` : ""
   }`;
 };
+
+const MAPPING_SOURCES: Record<string, string> = {
+  stream: "the display the running stream captures",
+  device: "the display saved for this device",
+  session: "the session's display",
+  primary: "the primary display; none is chosen",
+};
+
+const percent = (value: number) => `${(value * 100).toFixed(1)} %`;
+
+/**
+ * Where a device's touch and pen positions land: the display, the rectangle on the desktop,
+ * the picture's place on the device's screen and the last few positions it sent. Read every
+ * two seconds while shown; a failed read keeps the last values and says so.
+ */
+function PointerMapping({ device }: { device: DeviceView }) {
+  const [mapping, setMapping] = useState<PointerMappingView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const deviceId = device.id;
+  useEffect(() => {
+    let cancelled = false;
+    let busy = false;
+    const read = async () => {
+      if (busy || document.hidden) {
+        return;
+      }
+      busy = true;
+      try {
+        const next = await invoke<PointerMappingView>("device_pointer_mapping", { deviceId });
+        if (!cancelled) {
+          setMapping(next);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(describeError(err, "The pointer mapping could not be read."));
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    read();
+    const timer = window.setInterval(read, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [deviceId]);
+
+  if (!mapping) {
+    return (
+      <div className="pointer-mapping">
+        <h3 className="pointer-mapping-title">Pointer mapping</h3>
+        <p className={error ? "note error" : "note"}>{error ?? "Reading where touch and pen positions land."}</p>
+      </div>
+    );
+  }
+  const picture = mapping.picture;
+  const cropped = mapping.crop.width < 0.999 || mapping.crop.height < 0.999;
+  return (
+    <div className="pointer-mapping">
+      <h3 className="pointer-mapping-title">Pointer mapping</h3>
+      {error && <p className="note error">Out of date: {error}</p>}
+      <Metrics>
+        <Metric label="Display touch and pen go to" hint={MAPPING_SOURCES[mapping.displaySource] ?? mapping.displaySource}>
+          {mapping.displayId ? `${mapping.displayId}${mapping.displayName ? ` (${mapping.displayName})` : ""}` : "Not known"}
+        </Metric>
+        <Metric label="Mapping rectangle" hint="Left, top, width and height on the desktop; the primary display's corner is 0, 0.">
+          {mapping.left}, {mapping.top}, {mapping.width} × {mapping.height}
+        </Metric>
+        <Metric label="Desktop corner" hint="The top-left corner of all displays together. Positions are handed to Windows relative to it.">
+          {mapping.virtualOriginX}, {mapping.virtualOriginY}
+        </Metric>
+        <Metric label="Device screen" hint={mapping.frameWidth ? `Picture sent: ${mapping.frameWidth} × ${mapping.frameHeight}` : "No picture is being sent"}>
+          {mapping.deviceWidth ? `${mapping.deviceWidth} × ${mapping.deviceHeight}` : "Not reported"}
+        </Metric>
+        <Metric
+          label="Picture on the device"
+          hint={
+            mapping.pictureRelative
+              ? "The device sends positions relative to its picture."
+              : mapping.hasBars
+                ? "Touches in the bars beside the picture are ignored."
+                : "The picture fills the device's screen."
+          }
+        >
+          {mapping.pictureRelative
+            ? "Worked out on the device"
+            : mapping.deviceWidth && mapping.deviceHeight
+            ? `${Math.round(picture.left * mapping.deviceWidth)}, ${Math.round(picture.top * mapping.deviceHeight)}, ${Math.round(
+                picture.width * mapping.deviceWidth
+              )} × ${Math.round(picture.height * mapping.deviceHeight)}`
+            : `${percent(picture.left)}, ${percent(picture.top)}, ${percent(picture.width)} × ${percent(picture.height)}`}
+        </Metric>
+        {cropped && (
+          <Metric label="Part of the display shown">
+            {percent(mapping.crop.left)}, {percent(mapping.crop.top)}, {percent(mapping.crop.width)} × {percent(mapping.crop.height)}
+          </Metric>
+        )}
+      </Metrics>
+      {mapping.notes.map((note) => (
+        <p key={note} className="note">
+          {note}
+        </p>
+      ))}
+      {mapping.recent.length === 0 ? (
+        <p className="note">No touch or pen positions received from this device since it connected.</p>
+      ) : (
+        <table className="pointer-points">
+          <caption>Last positions received (sent 0 to 32767 across the device's screen) and the desktop pixel each went to</caption>
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Sent</th>
+              <th scope="col">Desktop pixel</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mapping.recent.map((point, index) => (
+              <tr key={`${point.atMs}-${index}`}>
+                <td>{point.kind === "pen" ? "Pen" : "Touch"}</td>
+                <td>
+                  {point.wireX}, {point.wireY}
+                </td>
+                <td>{point.x != null && point.y != null ? `${point.x}, ${point.y}` : "None"}</td>
+                <td>
+                  {point.outcome === "mapped" ? "On the picture" : point.outcome === "clamped" ? "Held at the picture's edge" : "In a bar, ignored"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
 
 function DeviceDiagnostics({ device }: { device: DeviceView }) {
   const caps = device.displayCaps;
@@ -104,7 +243,7 @@ function DeviceDiagnostics({ device }: { device: DeviceView }) {
       {device.stateReason && <p className="note">{device.stateReason}</p>}
       <Metrics>
         <Metric label="Route" hint={`Preferred: ${device.preferredRoute ?? "auto"}`}>
-          {device.route === "usb" ? `USB (${device.usbMode ?? "adb"})` : device.route === "wifi" ? "Wi-Fi or Ethernet" : "None known"}
+          {device.route === "usb" ? `USB (${device.usbMode === "auto" || !device.usbMode ? `auto, using ${device.usbModeResolved ?? "adb"}` : device.usbMode})` : device.route === "wifi" ? "Wi-Fi or Ethernet" : "None known"}
         </Metric>
         <Metric label="Address">{device.address ? `${device.address}:${device.port}` : `None saved, port ${device.port}`}</Metric>
         <Metric label="USB state" hint={usb?.message ?? undefined}>
@@ -193,6 +332,7 @@ function DeviceDiagnostics({ device }: { device: DeviceView }) {
       {(device.displayConflicts ?? []).length > 0 && (
         <p className="note error">Set to the same display as {(device.displayConflicts ?? []).join(", ")}.</p>
       )}
+      <PointerMapping device={device} />
     </Card>
   );
 }
@@ -392,6 +532,7 @@ export default function DiagnosticsPage() {
             !hostError && <p className="note">Reading the host state.</p>
           )}
         </Card>
+        <NetworkDiagnosticsCard />
 
         {saved.length === 0 ? (
           <Card className="span-12" title="Devices" subtitle="One section per saved device">
@@ -405,27 +546,27 @@ export default function DiagnosticsPage() {
           <div className="setting-row">
             <label className="setting-row">
               <span>Device</span>
-              <select className="input" value={deviceFilter} onChange={(event) => setDeviceFilter(event.target.value)}>
-                <option value="">All</option>
-                <option value="host">Host only</option>
-                {saved.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={deviceFilter}
+                onChange={setDeviceFilter}
+                options={[
+                  { value: "", label: "All" },
+                  { value: "host", label: "Host only" },
+                  ...saved.map((device) => ({ value: device.id, label: device.name, group: "Devices" })),
+                ]}
+              />
             </label>
             <label className="setting-row">
               <span>Severity</span>
-              <select
-                className="input"
+              <Select
                 value={severityFilter}
-                onChange={(event) => setSeverityFilter(event.target.value as "all" | "warning" | "error")}
-              >
-                <option value="all">All</option>
-                <option value="warning">Warnings and errors</option>
-                <option value="error">Errors</option>
-              </select>
+                onChange={setSeverityFilter}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "warning", label: "Warnings and errors" },
+                  { value: "error", label: "Errors" },
+                ]}
+              />
             </label>
             <button
               className="button small quiet"

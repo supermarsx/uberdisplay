@@ -53,6 +53,16 @@ pub struct HostSettings {
     #[serde(default)]
     pub keyframe_interval: u16,
     pub input_mode: String,
+    /// How a display is fitted to a device's screen: `fit`, `fill`, `oneToOne` or `stretch`.
+    #[serde(default = "default_scaling_mode")]
+    pub scaling_mode: String,
+    /// Fit and fill may send a picture larger than the part of the display it shows.
+    #[serde(default)]
+    pub allow_upscale: bool,
+}
+
+fn default_scaling_mode() -> String {
+    "fit".to_string()
 }
 
 impl Default for HostSettings {
@@ -63,6 +73,8 @@ impl Default for HostSettings {
             refresh_cap_hz: 120,
             keyframe_interval: 60,
             input_mode: "Touch + Pen".to_string(),
+            scaling_mode: default_scaling_mode(),
+            allow_upscale: false,
         }
     }
 }

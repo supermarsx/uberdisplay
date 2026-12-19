@@ -4,10 +4,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "../components/Toast";
-import { Card, EmptyState, Field, Loading, PageHeader } from "../components/ui";
+import { Card, Check, EmptyState, Field, Loading, PageHeader, Select } from "../components/ui";
+import { SCALING_OPTIONS } from "../components/DeviceSettings";
 import { useHost } from "../lib/host";
 import { invoke } from "../lib/tauri";
-import type { DisplayInfo, HostSettings } from "../lib/types";
+import { SCALING_HELP, type DisplayInfo, type HostSettings } from "../lib/types";
 
 const codecOptions = [
   "H.264 High",
@@ -90,6 +91,8 @@ export default function DisplayPage() {
         refreshCapHz: Number(form.refreshCapHz),
         keyframeInterval: Number(form.keyframeInterval),
         inputMode: form.inputMode,
+        scalingMode: form.scalingMode ?? "fit",
+        allowUpscale: form.allowUpscale ?? false,
       };
       const saved = await invoke<HostSettings>("update_settings", { settings: payload });
       setForm(saved);
@@ -205,13 +208,11 @@ export default function DisplayPage() {
               label="Video encoder (codec)"
               hint="The codec the host prefers. If the device or this PC does not support it, the best codec both support is used."
             >
-              <select className="input" value={form.codec} onChange={(event) => edit({ codec: event.target.value })}>
-                {codecOptions.map((codec) => (
-                  <option key={codec} value={codec}>
-                    {codec}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={form.codec}
+                onChange={(codec) => edit({ codec })}
+                options={codecOptions.map((codec) => ({ value: codec, label: codec }))}
+              />
             </Field>
             <Field label="Quality (10 to 100)" hint="Higher quality uses more bitrate.">
               <input
@@ -232,16 +233,10 @@ export default function DisplayPage() {
                 type="number"
                 min={1}
                 max={480}
-                list="frame-rates"
                 value={form.refreshCapHz}
                 onChange={(event) => edit({ refreshCapHz: Number(event.target.value) })}
               />
             </Field>
-            <datalist id="frame-rates">
-              {[30, 60, 90, 120, 144, 165, 240, 360, 480].map((hz) => (
-                <option key={hz} value={hz} />
-              ))}
-            </datalist>
             <Field label="Keyframe interval (frames)" hint="Shorter intervals recover faster after loss.">
               <input
                 className="input"
@@ -252,6 +247,22 @@ export default function DisplayPage() {
                 onChange={(event) => edit({ keyframeInterval: Number(event.target.value) })}
               />
             </Field>
+            <Field label="Scaling" hint={SCALING_HELP[form.scalingMode ?? "fit"]}>
+              <Select
+                value={form.scalingMode ?? "fit"}
+                onChange={(scalingMode) => edit({ scalingMode })}
+                options={SCALING_OPTIONS}
+              />
+            </Field>
+            <Check
+              checked={form.allowUpscale ?? false}
+              onChange={(allowUpscale) => edit({ allowUpscale })}
+              label="Allow upscaling on this PC"
+            />
+            <p className="note">
+              Off: a display smaller than the device's screen is sent at its own size and the device enlarges it. On: this PC enlarges
+              it, which costs bitrate and encoder time.
+            </p>
             <Field label="Input mode" hint="Shown on the host and sent to clients.">
               <input className="input" value={form.inputMode} onChange={(event) => edit({ inputMode: event.target.value })} />
             </Field>
@@ -271,14 +282,17 @@ export default function DisplayPage() {
           <Card className="span-5 wide-6" title="Display target" subtitle="Assign sessions to a display output">
             <div className="form-grid">
               <Field label="Target display" wide>
-                <select className="input" value={displayTarget} onChange={(event) => setDisplayTarget(event.target.value)}>
-                  <option value="auto">Auto (primary display)</option>
-                  {displays.map((display) => (
-                    <option key={display.id} value={display.id}>
-                      {display.name || display.id} ({display.width}x{display.height}@{display.refreshHz}Hz)
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  value={displayTarget}
+                  onChange={setDisplayTarget}
+                  options={[
+                    { value: "auto", label: "Auto (primary display)" },
+                    ...displays.map((display) => ({
+                      value: display.id,
+                      label: `${display.name || display.id} (${display.width} × ${display.height} at ${display.refreshHz} Hz)`,
+                    })),
+                  ]}
+                />
               </Field>
             </div>
             <div className="actions">

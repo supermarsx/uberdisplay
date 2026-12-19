@@ -10,19 +10,26 @@ UberDisplay Host 0.26.1 is released under the MIT License.
 
 From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. Runtime and build dependencies; development-only crates are left out.
 
-### Direct dependencies (7)
+### Direct dependencies (14)
 
 | Crate | Version | Licence | Used at |
 | --- | --- | --- | --- |
+| getrandom | 0.3.4 | MIT OR Apache-2.0 | runtime |
+| hmac | 0.12.1 | MIT OR Apache-2.0 | runtime |
+| if-addrs | 0.13.4 | MIT OR BSD-3-Clause | runtime |
+| mdns-sd | 0.13.11 | Apache-2.0 OR MIT | runtime |
+| qrcodegen | 1.8.0 | MIT | runtime |
 | serde | 1.0.228 | MIT OR Apache-2.0 | runtime |
 | serde_json | 1.0.149 | MIT OR Apache-2.0 | runtime |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | runtime |
 | tauri | 1.8.3 | Apache-2.0 OR MIT | runtime |
 | tauri-build | 1.5.6 | Apache-2.0 OR MIT | build |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 | runtime |
+| uberdisplay-usb-accessory | 0.26.1 | see ../../license.md in the crate | runtime, in this repository |
 | windows | 0.54.0 | MIT OR Apache-2.0 | runtime |
 | windows-service | 0.6.0 | MIT OR Apache-2.0 | runtime |
 
-### Transitive dependencies (260)
+### Transitive dependencies (267)
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -81,18 +88,19 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | find-msvc-tools | 0.1.8 | MIT OR Apache-2.0 |
 | flate2 | 1.1.8 | MIT OR Apache-2.0 |
 | fluent-uri | 0.1.4 | MIT |
+| flume | 0.11.1 | Apache-2.0/MIT |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
 | futf | 0.1.5 | MIT / Apache-2.0 |
 | futures-core | 0.3.31 | MIT OR Apache-2.0 |
 | futures-macro | 0.3.31 | MIT OR Apache-2.0 |
+| futures-sink | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.31 | MIT OR Apache-2.0 |
 | futures-util | 0.3.31 | MIT OR Apache-2.0 |
 | fxhash | 0.2.1 | Apache-2.0/MIT |
 | generic-array | 0.14.7 | MIT |
 | getrandom | 0.1.16 | MIT OR Apache-2.0 |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 |
-| getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | glob | 0.3.3 | MIT OR Apache-2.0 |
 | globset | 0.4.18 | Unlicense OR MIT |
 | hashbrown | 0.12.3 | MIT OR Apache-2.0 |
@@ -125,7 +133,7 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | jsonptr | 0.4.7 | MIT OR Apache-2.0 |
 | kuchikiki | 0.8.2 | MIT |
 | lazy_static | 1.5.0 | MIT OR Apache-2.0 |
-| libc | 0.2.180 | MIT OR Apache-2.0 |
+| libc | 0.2.191 | MIT OR Apache-2.0 |
 | litemap | 0.8.1 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.29 | MIT OR Apache-2.0 |
@@ -134,10 +142,12 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | matches | 0.1.10 | MIT |
 | memchr | 2.7.6 | Unlicense OR MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
+| mio | 1.2.6 | MIT |
 | new_debug_unreachable | 1.0.6 | MIT |
 | nodrop | 0.1.14 | MIT/Apache-2.0 |
 | num-conv | 0.1.0 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| nusb | 0.2.9 | Apache-2.0 OR MIT |
 | once_cell | 1.21.3 | MIT OR Apache-2.0 |
 | open | 3.2.0 | MIT |
 | os_info | 3.14.0 | MIT |
@@ -196,18 +206,20 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 |
 | serialize-to-javascript-impl | 0.1.2 | MIT OR Apache-2.0 |
 | servo_arc | 0.1.1 | MIT/Apache-2.0 |
-| sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | shlex | 1.3.0 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.8 | MIT |
 | siphasher | 0.3.11 | MIT/Apache-2.0 |
 | siphasher | 1.0.1 | MIT/Apache-2.0 |
 | slab | 0.4.11 | MIT |
 | smallvec | 1.15.1 | MIT OR Apache-2.0 |
+| socket2 | 0.5.10 | MIT OR Apache-2.0 |
+| spin | 0.9.9 | MIT |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | state | 0.5.3 | MIT/Apache-2.0 |
 | string_cache | 0.8.9 | MIT OR Apache-2.0 |
 | string_cache_codegen | 0.5.4 | MIT OR Apache-2.0 |
 | strsim | 0.11.1 | MIT |
+| subtle | 2.6.1 | BSD-3-Clause |
 | syn | 1.0.109 | MIT OR Apache-2.0 |
 | syn | 2.0.114 | MIT OR Apache-2.0 |
 | synstructure | 0.13.2 | MIT |
@@ -266,6 +278,8 @@ From `cargo metadata` in `pc/src-tauri`, resolved for `x86_64-pc-windows-msvc`. 
 | windows-sys | 0.42.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.52.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.59.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.42.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.48.5 | MIT OR Apache-2.0 |
@@ -407,4 +421,4 @@ All thirty-five are public-domain works reproduced from Wikimedia Commons.
 
 ## Android app
 
-The Android app's 74 components are listed in `android/app/src/main/assets/about/libraries.json`, and in the host's About view.
+The Android app's 76 components are listed in `android/app/src/main/assets/about/libraries.json`, and in the host's About view.

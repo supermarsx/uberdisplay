@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::PathBuf;
 
 use crate::app_state::HostSettings;
@@ -6,22 +5,12 @@ use crate::app_state::HostSettings;
 const SETTINGS_FILE: &str = "host_settings.json";
 
 pub fn load_settings(app_handle: &tauri::AppHandle) -> HostSettings {
-    let path = settings_path(app_handle);
-    let data = match fs::read_to_string(&path) {
-        Ok(contents) => contents,
-        Err(_) => return HostSettings::default(),
-    };
-
-    serde_json::from_str(&data).unwrap_or_else(|_| HostSettings::default())
+    // A file that cannot be used is moved aside and reported once; the defaults are used.
+    uberdisplay_pc::store_io::load_json("Stream defaults", &settings_path(app_handle))
 }
 
 pub fn save_settings(app_handle: &tauri::AppHandle, settings: &HostSettings) -> Result<(), String> {
-    let path = settings_path(app_handle);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    let payload = serde_json::to_string_pretty(settings).map_err(|err| err.to_string())?;
-    fs::write(path, payload).map_err(|err| err.to_string())
+    uberdisplay_pc::store_io::save_json(&settings_path(app_handle), settings)
 }
 
 fn settings_path(app_handle: &tauri::AppHandle) -> PathBuf {

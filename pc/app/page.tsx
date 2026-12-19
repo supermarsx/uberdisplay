@@ -20,12 +20,16 @@ import {
   SyncModeSetting,
 } from "./components/DeviceSettings";
 import { useToast } from "./components/Toast";
-import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Status, type Tone } from "./components/ui";
+import { NetworkDeviceCard, offeredNetworkDevices, useNetworkStatus } from "./components/NetworkDevices";
+import { openPairDialog } from "./lib/discovery";
+import { Hourglass, Card, Check, EmptyState, Field, FieldGroup, Loading, Metric, PageHeader, Select, type SelectOption, Status, type Tone } from "./components/ui";
 import { useHost, useLingering } from "./lib/host";
 import { describeError, invoke } from "./lib/tauri";
 import {
   defaultConnectParams,
   fallbackUsbModes,
+  USB_MODE_LABELS,
+  usbModeText,
   type ConnectParams,
   type DeviceView,
   type DisplayInfo,
@@ -59,13 +63,13 @@ const reasonOf = (device: DeviceView): string | null => {
     case "notListening":
       return "Open a session screen on the device.";
     case "usbModeUnavailable":
-      return "Direct USB accessory mode is not available in this build. Set this device's USB mode to USB debugging bridge.";
+      return device.stateReason ?? "No USB mode is available for this device.";
     default:
       return device.stateReason ?? null;
   }
 };
 
-const USB_MODE_SHORT: Record<string, string> = { adb: "USB debugging bridge", accessory: "Direct USB accessory" };
+const USB_MODE_SHORT = USB_MODE_LABELS;
 
 /** The route in use or the one a connect would take; older hosts only say `transport`. */
 const routeOf = (device: DeviceView): "usb" | "wifi" | null =>
@@ -74,7 +78,7 @@ const routeOf = (device: DeviceView): "usb" | "wifi" | null =>
 const endpointOf = (device: DeviceView): string => {
   const route = routeOf(device);
   if (route === "usb") {
-    return `USB (${USB_MODE_SHORT[device.usbMode ?? "adb"]}), ${device.adbSerial || "the only attached device"}, port ${device.port}`;
+    return `USB (${usbModeText(device.usbMode, device.usbModeResolved)}), ${device.adbSerial || "the only attached device"}, port ${device.port}`;
   }
   if (route === "wifi") {
     return `Wi-Fi or Ethernet, ${device.address}:${device.port}`;
@@ -130,18 +134,13 @@ function OpenAppButton({ usb }: { usb: UsbPresence }) {
   );
 }
 
-function UsbModeOptions({ modes, current }: { modes: UsbModeInfo[]; current?: string | null }) {
-  return (
-    <>
-      {modes.map((mode) => (
-        // A mode this build cannot use is shown, not offered; one that is already saved stays visible.
-        <option key={mode.mode} value={mode.mode} disabled={!mode.available && current !== mode.mode}>
-          {mode.label}
-          {mode.available ? "" : " (not available in this build)"}
-        </option>
-      ))}
-    </>
-  );
+/** The USB modes as choices. A mode that cannot be used right now stays a choice: it may become usable later. */
+function usbModeOptions(modes: UsbModeInfo[]): SelectOption[] {
+  return modes.map((mode) => ({
+    value: mode.mode,
+    label: `${mode.label}${mode.available ? "" : " (not available now)"}`,
+    description: mode.note || undefined,
+  }));
 }
 
 // ---- A device's own stream settings -----------------------------------------------------
@@ -195,24 +194,15 @@ function StreamSettings({
           label="Video encoder (codec)"
           hint={overrides.codec ? "Set for this device." : "Follows the default under Display & codec."}
         >
-          <select
-            className="input"
+          <Select
             value={overrides.codec ?? ""}
             disabled={busy}
-            onChange={(event) =>
-              save(
-                { ...overrides, codec: event.target.value || null },
-                event.target.value ? "Saved for this device." : "Back to the default."
-              )
-            }
-          >
-            <option value="">Default ({defaults.codec})</option>
-            {STREAM_CODECS.map((codec) => (
-              <option key={codec} value={codec}>
-                {codec}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => save({ ...overrides, codec: next || null }, next ? "Saved for this device." : "Back to the default.")}
+            options={[
+              { value: "", label: `Default (${defaults.codec})` },
+              ...STREAM_CODECS.map((codec) => ({ value: codec as string, label: codec as string })),
+            ]}
+          />
         </Field>
         {STREAM_NUMBERS.map(({ key, label, min, max }) => {
           const overridden = overrides[key] != null;
@@ -276,7 +266,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
   const [mode, setMode] = useState<string>("");
   const [autoConnect, setAutoConnect] = useState(true);
   const state = usbStateOf(usb);
-  const defaultMode = usbStatus?.settings.defaultMode ?? "adb";
+  const defaultMode = usbStatus?.settings.defaultMode ?? "auto";
   const chosenMode = mode || defaultMode;
   const modeUsable = modes.find((entry) => entry.mode === chosenMode)?.available ?? true;
 
@@ -334,7 +324,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
           <OpenAppButton usb={usb} />
           {!modeUsable && (
             <p className="note device-reason">
-              Direct USB accessory mode is not available in this build. Connecting needs the USB debugging bridge.
+              {modes.find((entry) => entry.mode === chosenMode)?.note ?? "This USB mode is not available now."}
             </p>
           )}
         </div>
@@ -351,7 +341,7 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
               !usbDialable(usb)
                 ? usb.message ?? "The device is not ready over USB yet."
                 : !modeUsable
-                  ? "This USB mode is not available in this build."
+                  ? "This USB mode is not available now. Choose Automatic or another mode."
                   : undefined
             }
             onClick={() => add(true)}
@@ -381,10 +371,16 @@ function AvailableCard({ device, usbStatus, leaving }: { device: DeviceView; usb
             </label>
             <label className="field">
               <span className="field-label">USB mode</span>
-              <select className="input" value={mode} onChange={(event) => setMode(event.target.value)}>
-                <option value="">Host default ({USB_MODE_SHORT[defaultMode]})</option>
-                <UsbModeOptions modes={modes} current={mode} />
-              </select>
+              <Select
+                aria-label="USB mode"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "", label: `Host default (${USB_MODE_SHORT[defaultMode]})` },
+                  { value: "auto", label: "Automatic" },
+                  ...usbModeOptions(modes),
+                ]}
+              />
             </label>
             <Check label="Connect automatically from now on" checked={autoConnect} onChange={setAutoConnect} />
           </div>
@@ -430,15 +426,18 @@ function DeviceCard({
   displays,
   streamingTo,
   leaving,
+  paired,
 }: {
   device: DeviceView;
   displays: DisplayInfo[];
   streamingTo: DeviceView | null;
   leaving?: boolean;
+  /** Paired with this PC by QR code. */
+  paired?: boolean;
 }) {
   const host = useHost();
   const usbModes = host.available?.usb.modes ?? fallbackUsbModes;
-  const hostDefaultMode = host.available?.usb.settings.defaultMode ?? "adb";
+  const hostDefaultMode = host.available?.usb.settings.defaultMode ?? "auto";
   const { setDevices, inputStatus, status } = host;
   const toast = useToast();
   const usb = useUsbDevices();
@@ -622,6 +621,11 @@ function DeviceCard({
               On USB: {usbStateOf(cable).label.toLowerCase()}
             </span>
           )}
+          {paired && (
+            <span className="tag" title="Paired with this PC by QR code">
+              Paired
+            </span>
+          )}
           {streamingHere && <span className="tag on">Streaming here</span>}
           {device.isActive && !streamingHere && <span className="tag">Active device</span>}
           {reason && <p className={`note device-reason${device.state === "error" ? " error" : ""}`}>{reason}</p>}
@@ -790,51 +794,51 @@ function DeviceCard({
                     : "Known by address only. Plug the device in and connect once to add a USB route."
               }
             >
-              <select
-                className="input"
-                value={device.preferredRoute ?? "auto"}
+              <Select
+                value={(device.preferredRoute ?? "auto") as string}
                 disabled={busy === "route"}
-                onChange={(event) =>
+                onChange={(next) =>
                   run(
                     "route",
                     "set_device_usb_options",
-                    { preferredRoute: event.target.value },
+                    { preferredRoute: next },
                     connected ? "Preferred route saved. It applies the next time this device connects." : "Preferred route saved.",
                     "Unable to set the preferred route."
                   )
                 }
-              >
-                <option value="auto">Automatic (USB when attached, else Wi-Fi)</option>
-                <option value="usb">USB only</option>
-                <option value="wifi">Wi-Fi only</option>
-              </select>
+                options={[
+                  { value: "auto", label: "Automatic (USB when attached, else Wi-Fi)" },
+                  { value: "usb", label: "USB only" },
+                  { value: "wifi", label: "Wi-Fi only" },
+                ]}
+              />
             </Field>
 
             <Field
               label="USB mode"
               hint={
                 device.usbModeAvailable === false
-                  ? "Direct USB accessory is not available in this build. Connecting over USB fails until this is set to the USB debugging bridge."
-                  : usbModes.find((mode) => mode.mode === (device.usbMode ?? "adb"))?.note
+                  ? `${USB_MODE_SHORT[device.usbModeResolved ?? "accessory"]} is not available now. ${device.usbModeNote ?? ""}`
+                  : device.usbMode === "auto" || !device.usbMode
+                    ? `${usbModeText("auto", device.usbModeResolved)}. The best mode that is available is chosen when the device connects.`
+                    : device.usbModeNote ?? usbModes.find((mode) => mode.mode === device.usbMode)?.note
               }
             >
-              <select
-                className="input"
-                value={device.usbModeSetting ?? ""}
+              <Select
+                value={(device.usbModeSetting ?? "") as string}
                 disabled={busy === "usbmode"}
-                onChange={(event) =>
-                  run(
-                    "usbmode",
-                    "set_device_usb_options",
-                    { usbMode: event.target.value || "default" },
-                    "USB mode saved.",
-                    "Unable to set the USB mode."
-                  )
+                onChange={(next) =>
+                  run("usbmode", "set_device_usb_options", { usbMode: next || "default" }, "USB mode saved.", "Unable to set the USB mode.")
                 }
-              >
-                <option value="">Host default ({USB_MODE_SHORT[hostDefaultMode]})</option>
-                <UsbModeOptions modes={usbModes} current={device.usbModeSetting} />
-              </select>
+                options={[
+                  {
+                    value: "",
+                    label: `Host default (${hostDefaultMode === "auto" ? usbModeText("auto", device.usbModeResolved) : USB_MODE_SHORT[hostDefaultMode]})`,
+                  },
+                  { value: "auto", label: device.usbModeSetting === "auto" ? usbModeText("auto", device.usbModeResolved) : "Automatic" },
+                  ...usbModeOptions(usbModes),
+                ]}
+              />
             </Field>
 
             <FieldGroup label="Connecting" hint="Connects when the host starts or the device is plugged in, and reconnects when the link drops.">
@@ -1056,7 +1060,21 @@ export default function DevicesPage() {
   const { availableDevices, available } = host;
   const usbStatus = available?.usb ?? null;
   const savedRows = useLingering(devices, (device) => device.id);
-  const availableRows = useLingering(availableDevices, (device) => device.id);
+  const networkStatus = useNetworkStatus();
+  const networkOffered = offeredNetworkDevices(networkStatus);
+  // A device that is on USB and on the network is one entry: its network row carries both routes.
+  const mergedSerials = new Set(networkOffered.map((device) => device.usbSerial).filter(Boolean));
+  const availableRows = useLingering(
+    availableDevices.filter((device) => !device.usb || !mergedSerials.has(device.usb.serial)),
+    (device) => device.id
+  );
+  const networkRows = useLingering(networkOffered, (device) => device.id);
+  const [pairedIds, setPairedIds] = useState<string[]>([]);
+  useEffect(() => {
+    invoke<string[]>("paired_device_ids")
+      .then((ids) => setPairedIds(ids ?? []))
+      .catch(() => undefined);
+  }, [devices.map((device) => device.deviceUid ?? "").join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const toast = useToast();
   const usb = useUsbDevices();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1206,6 +1224,9 @@ export default function DevicesPage() {
         <button className="button" type="button" disabled={offlineCount === 0} onClick={handleConnectAll}>
           Connect all
         </button>
+        <button className="button" type="button" onClick={openPairDialog}>
+          Pair a device
+        </button>
         <button className="button primary" type="button" onClick={() => setAdding(true)}>
           Add device
         </button>
@@ -1240,8 +1261,8 @@ export default function DevicesPage() {
         subtitle={
           backend !== "online"
             ? undefined
-            : availableDevices.length > 0
-              ? `${availableDevices.length} detected and not added yet`
+            : availableRows.length + networkRows.length > 0
+              ? `${availableRows.length + networkRows.length} detected and not added yet`
               : "Detected devices that are not added yet appear here by themselves"
         }
         actions={
@@ -1269,23 +1290,34 @@ export default function DevicesPage() {
           </p>
         )}
 
-        {availableRows.length > 0 ? (
+        {availableRows.length + networkRows.length > 0 ? (
           <ul className="device-list">
             {availableRows.map(({ item, leaving }) =>
               item.usb ? <AvailableCard key={item.id} device={item} usbStatus={usbStatus} leaving={leaving} /> : null
             )}
+            {networkRows.map(({ item, leaving }) => (
+              <NetworkDeviceCard key={item.id} device={item} leaving={leaving} />
+            ))}
           </ul>
         ) : (
           <EmptyState
             title={usbStatus?.adb.state === "starting" ? "Looking for devices on USB" : "Nothing new detected"}
             actions={
-              <button className="button" type="button" onClick={() => setAdding(true)}>
-                Add by address
-              </button>
+              <>
+                <button className="button" type="button" onClick={openPairDialog}>
+                  Pair a device
+                </button>
+                <button className="button" type="button" onClick={() => setAdding(true)}>
+                  Add by address
+                </button>
+              </>
             }
           >
             Plug a device in with a USB cable, unlock it and allow USB debugging when it asks: it shows up here within a
-            few seconds, with Add and Add and connect. Devices already added are listed under Saved devices, not here.
+            few seconds, with Add and Add and connect. To find devices on the network, turn discovery on at both ends:
+            &quot;Find devices on the network automatically&quot; in Settings here and &quot;Announce this device on the
+            network&quot; on the device. Or pair a device by QR code. Devices already added are listed under Saved
+            devices, not here.
           </EmptyState>
         )}
 
@@ -1295,8 +1327,7 @@ export default function DevicesPage() {
               ? `USB: watching for devices (${usbStatus.watching === "polling+notifications" ? "plug-in notifications and a check every 2 seconds" : "a check every 2 seconds"}). `
               : ""
             : "USB detection needs the host backend. "}
-          {available?.network.message ??
-            "Devices on Wi-Fi are not found automatically yet. Add one by the address it shows."}
+          {available?.network.message ?? "Network discovery needs the host backend."}
         </p>
       </Card>
 
@@ -1331,7 +1362,14 @@ export default function DevicesPage() {
         {savedRows.length > 0 && (
           <ul className="device-list">
             {savedRows.map(({ item, leaving }) => (
-              <DeviceCard key={item.id} device={item} displays={displays} streamingTo={streamingTo} leaving={leaving} />
+              <DeviceCard
+                key={item.id}
+                device={item}
+                displays={displays}
+                streamingTo={streamingTo}
+                leaving={leaving}
+                paired={!!item.deviceUid && pairedIds.includes(item.deviceUid.toLowerCase())}
+              />
             ))}
           </ul>
         )}

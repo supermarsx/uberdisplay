@@ -37,6 +37,8 @@ export type KindCounters = {
   ignoredPalm: number;
   ignoredPenInUse: number;
   ignoredDryRun: number;
+  /** Touch or pen in a bar beside the picture on the device. */
+  ignoredOutsidePicture?: number;
   failed: number;
 };
 
@@ -141,6 +143,92 @@ export type EffectiveStream = {
   sizeSource: string;
   /** `auto`, `hardware` or `software`. */
   encoder: string;
+  /** The scaling mode asked for. */
+  scaling?: ScalingMode;
+  /** The mode in effect: fill and 1:1 run as fit until the stream can show a part of a display. */
+  scalingEffective?: ScalingMode;
+  allowUpscale?: boolean;
+  sourceDisplayId?: string | null;
+  sourceWidth?: number | null;
+  sourceHeight?: number | null;
+  /** The display saved for the device is not attached; this is its id. */
+  sourceMissing?: string | null;
+  viewWidth?: number;
+  viewHeight?: number;
+  /** What the device ends up showing, in words. */
+  shown?: string | null;
+  scalingNote?: string | null;
+};
+
+export type ScalingMode = "fit" | "fill" | "oneToOne" | "stretch";
+
+export const SCALING_LABELS: Record<ScalingMode, string> = {
+  fit: "Fit",
+  fill: "Fill",
+  oneToOne: "1:1",
+  stretch: "Stretch",
+};
+
+export const SCALING_HELP: Record<ScalingMode, string> = {
+  fit: "The whole display, in its own proportions. Bars where the device's screen has another shape.",
+  fill: "Fills the device's screen in the display's proportions; the edges of the display are cut off.",
+  oneToOne: "Display pixels unscaled: a part of a larger display, or a border around a smaller one.",
+  stretch: "Stretch to the device screen — distorts the picture.",
+};
+
+/** A rectangle as fractions (0 to 1) of something else. */
+export type UnitRect = { left: number; top: number; width: number; height: number };
+
+export type MappedPoint = {
+  kind: "touch" | "pen";
+  wireX: number;
+  wireY: number;
+  x: number | null;
+  y: number | null;
+  /** `mapped`, `clamped` or `outside`. */
+  outcome: string;
+  atMs: number;
+};
+
+/** `device_pointer_mapping`: where a device's touch and pen positions land. */
+export type PointerMappingView = {
+  displayId: string | null;
+  displayName: string | null;
+  /** `device`, `session`, `primary` or `stream`. */
+  displaySource: string;
+  missingDisplay: string | null;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  virtualOriginX: number;
+  virtualOriginY: number;
+  deviceWidth: number | null;
+  deviceHeight: number | null;
+  frameWidth: number | null;
+  frameHeight: number | null;
+  picture: UnitRect;
+  crop: UnitRect;
+  hasBars: boolean;
+  /** The device sends positions relative to its picture. */
+  pictureRelative?: boolean;
+  notes: string[];
+  recent: MappedPoint[];
+};
+
+/** `display_layout`: one display and its place on the desktop. */
+export type DisplayLayout = {
+  id: string;
+  name: string;
+  active: boolean;
+  primary: boolean;
+  isVirtual: boolean;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  refreshHz: number;
+  rotation: number;
 };
 
 /** One row of the device list (`DeviceView` in pc/src-tauri/src/devices.rs). */
@@ -205,8 +293,12 @@ export type DeviceView = {
   usbMode?: UsbMode;
   /** The mode saved for this device; null follows the host default. */
   usbModeSetting?: UsbMode | null;
-  /** This build can use `usbMode`. False for `accessory`. */
+  /** The concrete mode behind `usbMode`: what `auto` uses now. */
+  usbModeResolved?: UsbMode;
+  /** This build can use `usbMode` (for `auto`: the mode it resolves to). */
   usbModeAvailable?: boolean;
+  /** How that mode would reach this device, or what is missing. */
+  usbModeNote?: string;
   preferredRoute?: RoutePreference;
   /** The route in use, or the one a connect would take now. Null when it cannot be dialed. */
   route?: "usb" | "wifi" | null;
@@ -246,9 +338,27 @@ export type StreamOverrides = {
   height?: number | null;
   /** `hardware` or `software`; null is automatic. */
   encoder?: string | null;
+  /** How the display is fitted to the device's screen; null follows the host setting. */
+  scaling?: ScalingMode | null;
+  allowUpscale?: boolean | null;
 };
 
-export type UsbMode = "adb" | "accessory";
+export type UsbMode = "auto" | "adb" | "accessory" | "tether";
+
+export const USB_MODE_LABELS: Record<string, string> = {
+  auto: "Automatic",
+  adb: "USB debugging bridge",
+  accessory: "Direct USB accessory",
+  tether: "USB tethering",
+};
+
+/** "USB debugging bridge", or for the automatic mode "Automatic (using: debugging bridge)". */
+export const usbModeText = (mode?: string | null, resolved?: string | null): string => {
+  const name = mode ?? "auto";
+  if (name !== "auto") return USB_MODE_LABELS[name] ?? name;
+  const using = USB_MODE_LABELS[resolved ?? "adb"] ?? resolved ?? "";
+  return `Automatic (using: ${using.replace(/^(Direct )?USB /, "")})`;
+};
 export type RoutePreference = "auto" | "usb" | "wifi";
 
 /** One attached Android device (`UsbDeviceView` in pc/src-tauri/src/usb_discovery.rs). */
@@ -297,12 +407,14 @@ export type UsbStatus = {
 export type AvailableDevices = {
   devices: DeviceView[];
   usb: UsbStatus;
-  network: { state: string; message: string };
+  /** Network discovery; the full shape is `NetworkStatus` in lib/discovery.ts. */
+  network: { state: string; message: string; devices?: Array<{ id: string; savedId: string | null; usbSerial: string | null }> };
 };
 
 export const fallbackUsbModes: UsbModeInfo[] = [
   { mode: "adb", label: "USB debugging bridge", available: true, note: "Needs USB debugging on the device and adb on this PC." },
   { mode: "accessory", label: "Direct USB accessory", available: false, note: "Not available in this build." },
+  { mode: "tether", label: "USB tethering", available: false, note: "Not available in this build." },
 ];
 
 /** What the status snapshot carries per device: the first fields of `DeviceView`. */
@@ -326,6 +438,9 @@ export type HostSettings = {
   refreshCapHz: number;
   keyframeInterval: number;
   inputMode: string;
+  /** How a display is fitted to a device's screen. Fit unless set. */
+  scalingMode?: ScalingMode;
+  allowUpscale?: boolean;
 };
 
 export type AppStatus = {

@@ -8,7 +8,7 @@
 // used on the Input view for the host defaults, where there is nothing to reset to.
 
 import { useState, type ReactNode } from "react";
-import { Check, Metric, Metrics } from "./ui";
+import { Check, Metric, Metrics, NumberField, Select, type SelectOption } from "./ui";
 import {
   fallbackInputSettings,
   type DeviceView,
@@ -17,8 +17,13 @@ import {
   type DisplayModeSetting,
   type InputOverrides,
   type InputSettings,
+  type ScalingMode,
   type StreamOverrides,
+  SCALING_HELP,
+  SCALING_LABELS,
+  usbModeText,
 } from "../lib/types";
+import { useHost } from "../lib/host";
 
 const CODEC_NAMES: Record<number, string> = {
   1: "H.264",
@@ -84,38 +89,18 @@ function NumberInput({
   disabled?: boolean;
   onCommit: (value: number) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) {
-      return;
-    }
-    const parsed = Number(draft);
-    setDraft(null);
-    if (draft.trim() === "" || Number.isNaN(parsed)) {
-      return;
-    }
-    const clamped = Math.min(max, Math.max(min, parsed));
-    if (clamped !== value) {
-      onCommit(clamped);
-    }
-  };
   return (
     <label className="setting-row">
       <span>{label}</span>
-      <input
-        className="input"
-        type="number"
+      <NumberField
+        value={value}
         min={min}
         max={max}
         step={step ?? 1}
         disabled={disabled}
-        value={draft ?? String(value)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            commit();
+        onCommit={(next) => {
+          if (next !== null) {
+            onCommit(next);
           }
         }}
       />
@@ -266,16 +251,16 @@ export function InputSettingsEditor({
       <Row {...state("penBarrel", ((value: string) => BARREL_LABELS[value] ?? value) as (value: never) => string)}>
         <label className="setting-row">
           <span>Barrel button acts as</span>
-          <select
-            className="input"
+          <Select
             value={values.penBarrel}
             disabled={busy}
-            onChange={(event) => set("penBarrel", event.target.value as InputSettings["penBarrel"])}
-          >
-            <option value="barrel">Barrel button (right click in most apps)</option>
-            <option value="eraser">Eraser</option>
-            <option value="ignore">Ignored</option>
-          </select>
+            onChange={(next) => set("penBarrel", next)}
+            options={[
+              { value: "barrel", label: "Barrel button (right click in most apps)" },
+              { value: "eraser", label: "Eraser" },
+              { value: "ignore", label: "Ignored" },
+            ]}
+          />
         </label>
       </Row>
       {check(
@@ -302,14 +287,12 @@ export function InputSettingsEditor({
 
 // ---- Device specifics -------------------------------------------------------------------
 
-const USB_MODE_NAMES: Record<string, string> = { adb: "USB debugging bridge", accessory: "Direct USB accessory" };
-
 const routesText = (device: DeviceView): string => {
   const parts: string[] = [];
   if (device.routes?.usb ?? device.transport === "usb") {
     const attached = device.routes?.usbAttached;
     parts.push(
-      `USB (${USB_MODE_NAMES[device.usbMode ?? "adb"]}${attached === true ? ", attached" : attached === false ? ", not attached" : ""})`
+      `USB (${usbModeText(device.usbMode, device.usbModeResolved)}${attached === true ? ", attached" : attached === false ? ", not attached" : ""})`
     );
   }
   if (device.routes?.wifi ?? Boolean(device.address)) {
@@ -426,23 +409,23 @@ export function DisplaySection({
       >
         <label className="setting-row">
           <span>Display this device drives</span>
-          <select
-            className="input"
+          <Select
             value={displayId ?? ""}
             disabled={busy}
-            onChange={(event) => save(event.target.value || null, saved, "Display saved for this device.")}
-          >
-            <option value="">The session&apos;s display</option>
-            {displayId && !displays.some((display) => display.id === displayId) && (
-              <option value={displayId}>{displayId} (not detected)</option>
-            )}
-            {displays.map((display) => (
-              <option key={display.id} value={display.id}>
-                {display.name || display.id} ({display.width} × {display.height} at {display.refreshHz} Hz
-                {display.isVirtual ? ", virtual" : ""})
-              </option>
-            ))}
-          </select>
+            onChange={(next) => save(next || null, saved, "Display saved for this device.")}
+            options={[
+              { value: "", label: "The session's display" },
+              ...(displayId && !displays.some((display) => display.id === displayId)
+                ? [{ value: displayId, label: `${displayId} (not detected)` }]
+                : []),
+              ...displays.map((display) => ({
+                value: display.id,
+                label: `${display.name || display.id} (${display.width} × ${display.height} at ${display.refreshHz} Hz${
+                  display.isVirtual ? ", virtual" : ""
+                })`,
+              })),
+            ]}
+          />
         </label>
       </Row>
       {conflicts.length > 0 && (
@@ -462,12 +445,10 @@ export function DisplaySection({
       >
         <label className="setting-row">
           <span>Mode</span>
-          <select
-            className="input"
+          <Select
             value={custom ? "custom" : saved ? (savedIsListed ? modeKey(saved) : "custom") : ""}
             disabled={busy}
-            onChange={(event) => {
-              const value = event.target.value;
+            onChange={(value) => {
               if (value === "") {
                 setCustom(null);
                 save(displayId, null, "The mode follows what the device reports.");
@@ -485,17 +466,18 @@ export function DisplaySection({
                 }
               }
             }}
-          >
-            <option value="">As the device reports ({reported})</option>
-            {modes.map((mode) => (
-              <option key={modeKey(mode)} value={modeKey(mode)}>
-                {mode.width} × {mode.height} at {mode.refreshHz} Hz
-              </option>
-            ))}
-            <option value="custom">
-              {saved && !savedIsListed && !custom ? `${saved.width} × ${saved.height} at ${saved.refreshHz} Hz` : "Other size"}
-            </option>
-          </select>
+            options={[
+              { value: "", label: `As the device reports (${reported})` },
+              ...Array.from(new Map(modes.map((mode) => [modeKey(mode), mode])).values()).map((mode) => ({
+                value: modeKey(mode),
+                label: `${mode.width} × ${mode.height} at ${mode.refreshHz} Hz`,
+              })),
+              {
+                value: "custom",
+                label: saved && !savedIsListed && !custom ? `${saved.width} × ${saved.height} at ${saved.refreshHz} Hz` : "Other size",
+              },
+            ]}
+          />
         </label>
       </Row>
       {custom && (
@@ -553,6 +535,7 @@ const ENCODER_LABELS: Record<string, string> = {
 };
 
 const SIZE_SOURCES: Record<string, string> = {
+  scaling: "from the display and the scaling mode",
   stream: "set here",
   displayMode: "from the display mode saved for this device",
   device: "what the device reports",
@@ -560,6 +543,88 @@ const SIZE_SOURCES: Record<string, string> = {
 };
 
 const COMMON_RATES = [30, 60, 90, 120, 144, 165, 240, 360];
+
+/** The scaling modes, in the order they are offered. Fill and 1:1 say what they need. */
+export const SCALING_OPTIONS: SelectOption<ScalingMode>[] = [
+  { value: "fit", label: SCALING_LABELS.fit, description: SCALING_HELP.fit },
+  { value: "fill", label: SCALING_LABELS.fill, description: `${SCALING_HELP.fill} Runs as Fit for now.` },
+  { value: "oneToOne", label: SCALING_LABELS.oneToOne, description: `${SCALING_HELP.oneToOne} Runs as Fit for now.` },
+  { value: "stretch", label: SCALING_LABELS.stretch, description: SCALING_HELP.stretch },
+];
+
+/**
+ * How the display is fitted to one device's screen, with the result in words beside it.
+ * Unset follows the host default (Fit unless changed in Display).
+ */
+export function ScalingSetting({
+  device,
+  busy,
+  save,
+}: {
+  device: DeviceView;
+  busy: boolean;
+  save: (next: StreamOverrides, done: string) => void;
+}) {
+  const { status } = useHost();
+  const overrides = device.streamOverrides ?? {};
+  const effective = device.streamEffective;
+  const hostMode = status.settings.scalingMode ?? "fit";
+  const hostUpscale = status.settings.allowUpscale ?? false;
+  const mode = overrides.scaling ?? hostMode;
+  return (
+    <>
+      <Row
+        overridden={overrides.scaling != null}
+        defaultText={SCALING_LABELS[hostMode]}
+        onReset={() => save({ ...overrides, scaling: null }, "Scaling follows the default.")}
+        busy={busy}
+        hint={SCALING_HELP[mode]}
+      >
+        <label className="setting-row">
+          <span>Scaling</span>
+          <Select<ScalingMode | "">
+            value={overrides.scaling ?? ""}
+            disabled={busy}
+            onChange={(next) =>
+              save({ ...overrides, scaling: next || null }, next ? "Scaling saved for this device." : "Scaling follows the default.")
+            }
+            options={[{ value: "", label: `Default (${SCALING_LABELS[hostMode]})` }, ...SCALING_OPTIONS]}
+          />
+        </label>
+      </Row>
+      <Row
+        overridden={overrides.allowUpscale != null}
+        defaultText={hostUpscale ? "On" : "Off"}
+        onReset={() => save({ ...overrides, allowUpscale: null }, "Upscaling follows the default.")}
+        busy={busy}
+        hint="Off: a display smaller than the device's screen is sent at its own size and the device enlarges it."
+      >
+        <Check
+          checked={overrides.allowUpscale ?? hostUpscale}
+          disabled={busy}
+          onChange={(allowUpscale) => save({ ...overrides, allowUpscale }, allowUpscale ? "This PC enlarges the picture for this device." : "The device enlarges the picture.")}
+          label="Allow upscaling on this PC"
+        />
+      </Row>
+      {effective?.sourceWidth && effective.sourceHeight ? (
+        <p className="note">
+          Source {effective.sourceWidth} × {effective.sourceHeight} → stream {effective.width} × {effective.height} (
+          {SCALING_LABELS[effective.scalingEffective ?? "fit"].toLowerCase()})
+          {effective.shown ? `. On the device: ${effective.shown.split(" -> ")[1]?.replace(/(\d)x(\d)/g, "$1 × $2") ?? ""}` : ""}.
+        </p>
+      ) : (
+        <p className="note">The display this device shows is not known yet, so the result cannot be worked out.</p>
+      )}
+      {effective?.scalingNote && <p className="note">{effective.scalingNote}</p>}
+      {effective?.sourceMissing && (
+        <p className="note error">
+          The display chosen for this device ({effective.sourceMissing}) is not attached. {effective.sourceDisplayId ?? "The primary display"} is
+          shown instead.
+        </p>
+      )}
+    </>
+  );
+}
 
 const MAX_SOURCES: Record<string, string> = {
   display: "the highest refresh rate the device reported",
@@ -598,6 +663,16 @@ export function FrameRateSetting({
   const value = manual ? "manual" : auto ? "auto" : saved != null ? String(saved) : "";
   const overridden = manual || auto || saved != null;
   const boundedDefault = max ? Math.min(defaultHz, max) : defaultHz;
+  const rateOptions: SelectOption[] = [
+    { value: "", label: `Default (${defaultHz} Hz${max && defaultHz > max ? `, limited to ${max} by the device` : ""})` },
+    { value: "auto", label: `Automatic (${max ? `device maximum, ${max} Hz` : "device maximum once it is reported"})` },
+    ...rates.map((hz) => ({ value: String(hz), label: `${hz} Hz` })),
+    // A saved value that is not in the list stays visible.
+    ...(saved != null && !manual && !rates.includes(saved)
+      ? [{ value: String(saved), label: `${saved} Hz${max && saved > max ? ` (limited to ${max} by the device)` : ""}` }]
+      : []),
+    ...(manual ? [{ value: "manual", label: "Set manually" }] : []),
+  ];
 
   return (
     <div className="setting-rows">
@@ -609,12 +684,10 @@ export function FrameRateSetting({
       >
         <label className="setting-row">
           <span>Frame rate</span>
-          <select
-            className="input"
+          <Select
             value={value}
             disabled={busy || manual}
-            onChange={(event) => {
-              const choice = event.target.value;
+            onChange={(choice) => {
               if (choice === "") {
                 save({ ...overrides, refreshCapHz: null, refreshAuto: null, manualMaxFps: null }, "The frame rate follows the default.");
               } else if (choice === "auto") {
@@ -623,24 +696,8 @@ export function FrameRateSetting({
                 save({ ...overrides, refreshCapHz: Number(choice), refreshAuto: null, manualMaxFps: null }, "Frame rate saved for this device.");
               }
             }}
-          >
-            <option value="">
-              Default ({defaultHz} Hz{max && defaultHz > max ? `, limited to ${max} by the device` : ""})
-            </option>
-            <option value="auto">Automatic ({max ? `device maximum, ${max} Hz` : "device maximum once it is reported"})</option>
-            {rates.map((hz) => (
-              <option key={hz} value={hz}>
-                {hz} Hz
-              </option>
-            ))}
-            {/* A saved value that is not in the list stays visible. */}
-            {saved != null && !manual && !rates.includes(saved) && (
-              <option value={saved}>
-                {saved} Hz{max && saved > max ? ` (limited to ${max} by the device)` : ""}
-              </option>
-            )}
-            {manual && <option value="manual">Set manually</option>}
-          </select>
+            options={rateOptions}
+          />
         </label>
       </Row>
       <div className="setting-row">
@@ -762,6 +819,7 @@ export function StreamSizeSettings({
           )}
         </form>
       </Row>
+      <ScalingSetting device={device} busy={busy} save={save} />
       <Row
         overridden={overrides.encoder != null}
         defaultText="Automatic"
@@ -771,21 +829,18 @@ export function StreamSizeSettings({
       >
         <label className="setting-row">
           <span>Encoder</span>
-          <select
-            className="input"
+          <Select
             value={overrides.encoder ?? ""}
             disabled={busy}
-            onChange={(event) =>
-              save(
-                { ...overrides, encoder: event.target.value || null },
-                event.target.value ? "Encoder saved for this device." : "The encoder choice follows the default."
-              )
+            onChange={(next) =>
+              save({ ...overrides, encoder: next || null }, next ? "Encoder saved for this device." : "The encoder choice follows the default.")
             }
-          >
-            <option value="">Automatic</option>
-            <option value="hardware">Hardware only</option>
-            <option value="software">Software only</option>
-          </select>
+            options={[
+              { value: "", label: "Automatic" },
+              { value: "hardware", label: "Hardware only" },
+              { value: "software", label: "Software only" },
+            ]}
+          />
         </label>
       </Row>
       {effective && (
@@ -824,15 +879,15 @@ export function SyncModeSetting({
       <Row overridden={mode !== "shared"} defaultText="shared" onReset={() => onChange("shared")} busy={busy}>
         <label className="setting-row">
           <span>Settings profile</span>
-          <select
-            className="input"
+          <Select
             value={mode}
             disabled={busy || disabled}
-            onChange={(event) => onChange(event.target.value as "shared" | "separate")}
-          >
-            <option value="shared">Share settings with my other devices</option>
-            <option value="separate">Keep this device&apos;s settings separate</option>
-          </select>
+            onChange={onChange}
+            options={[
+              { value: "shared", label: "Share settings with my other devices" },
+              { value: "separate", label: "Keep this device's settings separate" },
+            ]}
+          />
         </label>
       </Row>
       <p className="note">

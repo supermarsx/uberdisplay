@@ -8,7 +8,7 @@ import { useCallback, useState } from "react";
 import { describeError, invoke } from "../lib/tauri";
 import type { ClientCodecs, ConnectParams, UsbDevice } from "../lib/types";
 import { useToast } from "./Toast";
-import { Check, Field, FieldGroup } from "./ui";
+import { Check, Field, FieldGroup, Select } from "./ui";
 
 /** Android devices adb sees over USB (`usb_list_devices`). */
 export function useUsbDevices() {
@@ -67,42 +67,39 @@ export default function ConnectionFields({ value, onChange, usbDevices, onTransp
     return (
       <>
         <Field label="Transport">
-          <select
-            className="input"
+          <Select
             value={value.transport}
-            onChange={(event) => {
-              const transport = event.target.value === "usb" ? "usb" : "wifi";
+            onChange={(transport) => {
               onChange({ ...value, transport });
               onTransportChange?.(transport);
             }}
-          >
-            <option value="wifi">Wi-Fi or Ethernet (TCP)</option>
-            <option value="usb">USB (adb)</option>
-          </select>
+            options={[
+              { value: "wifi", label: "Wi-Fi or Ethernet (TCP)" },
+              { value: "usb", label: "USB (adb)" },
+            ]}
+          />
         </Field>
         {value.transport === "usb" ? (
           <Field
             label="USB device"
             hint="Needs USB debugging on the device and adb on this PC. Forwards a local port to device port 1445."
           >
-            <select
-              className="input"
+            <Select
               value={value.usbSerial}
-              onChange={(event) => onChange({ ...value, usbSerial: event.target.value })}
-            >
-              <option value="">Auto (only attached device)</option>
-              {/* A saved serial stays selectable while the device is unplugged */}
-              {value.usbSerial && !usbDevices.some((device) => device.serial === value.usbSerial) && (
-                <option value={value.usbSerial}>{value.usbSerial} (not attached)</option>
-              )}
-              {usbDevices.map((device) => (
-                <option key={device.serial} value={device.serial} disabled={device.state !== "device"}>
-                  {device.model ? `${device.model} - ` : ""}
-                  {device.serial}
-                  {device.state !== "device" ? ` (${device.state})` : ""}
-                </option>
-              ))}
-            </select>
+              onChange={(usbSerial) => onChange({ ...value, usbSerial })}
+              options={[
+                { value: "", label: "Auto (only attached device)" },
+                // A saved serial stays selectable while the device is unplugged
+                ...(value.usbSerial && !usbDevices.some((device) => device.serial === value.usbSerial)
+                  ? [{ value: value.usbSerial, label: `${value.usbSerial} (not attached)` }]
+                  : []),
+                ...usbDevices.map((device) => ({
+                  value: device.serial,
+                  label: `${device.model ? `${device.model} - ` : ""}${device.serial}${device.state !== "device" ? ` (${device.state})` : ""}`,
+                  disabled: device.state !== "device",
+                })),
+              ]}
+            />
           </Field>
         ) : null}
         {value.transport === "usb" ? (

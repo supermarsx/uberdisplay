@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { InputSettingsEditor } from "../components/DeviceSettings";
 import { useToast } from "../components/Toast";
-import { Card, Metric, Metrics, PageHeader, Status } from "../components/ui";
+import { Card, Metric, Metrics, PageHeader, Select, Status } from "../components/ui";
 import { useHost } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
 import { fallbackInputSettings, type DeviceView, type InputOverrides, type InputSettings } from "../lib/types";
@@ -123,14 +123,14 @@ export default function InputPage() {
         >
           <label className="setting-row">
             <span>Edit</span>
-            <select className="input" value={device ? device.id : ""} onChange={(event) => setTarget(event.target.value)}>
-              <option value="">Defaults for all devices</option>
-              {saved.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={device ? device.id : ""}
+              onChange={setTarget}
+              options={[
+                { value: "", label: "Defaults for all devices" },
+                ...saved.map((candidate) => ({ value: candidate.id, label: candidate.name, group: "One device" })),
+              ]}
+            />
           </label>
           <p className="note">
             {device

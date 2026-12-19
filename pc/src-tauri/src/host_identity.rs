@@ -4,7 +4,6 @@
 //! changes; the name defaults to the computer's name. Both are sent to devices in `HostInfo`.
 
 use serde::{Deserialize, Serialize};
-use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -43,9 +42,19 @@ fn is_host_id(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// 32 random hexadecimal digits. The id only tells hosts apart, it is not a secret, so the
-/// randomness the standard library seeds its hash maps with is enough.
+/// 32 random hexadecimal digits, from the operating system's random number generator.
 fn new_host_id() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_ok() {
+        return bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    }
+    fallback_host_id()
+}
+
+/// Only for a system whose random number generator fails: the id tells hosts apart and is
+/// not a secret, so the randomness the standard library seeds its hash maps with will do.
+fn fallback_host_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
     let mut out = String::with_capacity(32);
     for round in 0..2u64 {
         let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
@@ -140,9 +149,16 @@ fn command_line(program: &str, args: &[&str]) -> Option<String> {
 /// Reads the identity in `dir`. A missing or unreadable file, an id of the wrong form or an
 /// empty name are replaced: a new id, the computer's name.
 pub fn load_from(dir: &Path) -> HostIdentity {
-    let saved: Option<HostIdentity> = std::fs::read_to_string(dir.join(IDENTITY_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok());
+    let path = dir.join(IDENTITY_FILE);
+    let saved: Option<HostIdentity> = match crate::store_io::read_json(&path) {
+        crate::store_io::Loaded::Value(saved) => Some(saved),
+        crate::store_io::Loaded::Missing => None,
+        crate::store_io::Loaded::Recovered { reason, backup } => {
+            // A new id means paired devices see this PC as a new host; the owner must know.
+            crate::store_io::note_recovered("This PC's identity", &path, &reason, backup.as_deref());
+            None
+        }
+    };
     let host_id = saved
         .as_ref()
         .map(|identity| identity.host_id.to_ascii_lowercase())
@@ -167,11 +183,7 @@ pub fn load_from(dir: &Path) -> HostIdentity {
 /// Writes the identity: to a temporary file first, then renamed over the old one.
 pub fn save_to(dir: &Path, identity: &HostIdentity) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|err| format!("Could not create {}: {err}", dir.display()))?;
-    let path = dir.join(IDENTITY_FILE);
-    let temp = dir.join(format!("{IDENTITY_FILE}.tmp"));
-    let text = serde_json::to_string_pretty(identity).map_err(|err| err.to_string())?;
-    std::fs::write(&temp, text).map_err(|err| format!("Could not write {}: {err}", temp.display()))?;
-    std::fs::rename(&temp, &path).map_err(|err| format!("Could not write {}: {err}", path.display()))
+    crate::store_io::save_json(&dir.join(IDENTITY_FILE), identity)
 }
 
 struct Store {

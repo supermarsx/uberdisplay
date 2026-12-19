@@ -5,7 +5,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useToast } from "../components/Toast";
-import { Card, Check, Field, FieldGroup, PageHeader } from "../components/ui";
+import { Card, Check, Field, FieldGroup, PageHeader, Select } from "../components/ui";
+import { NetworkDiscoveryCard } from "../components/NetworkDevices";
+import { openGuide } from "../lib/discovery";
 import { useHost } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
 import { useTheme, type ThemeChoice } from "../lib/theme";
@@ -158,21 +160,20 @@ function UsbCard() {
           </FieldGroup>
           <Field
             label="Default USB mode"
-            hint={`${modes.find((mode) => mode.mode === settings.defaultMode)?.note ?? ""} Each device can choose its own mode on the Devices view.`}
+            hint={`${modes.find((mode) => mode.mode === settings.defaultMode)?.note ?? "Automatic uses the best mode that is available when a device connects: direct accessory, then USB tethering, then the debugging bridge."} Each device can choose its own mode on the Devices view.`}
           >
-            <select
-              className="input"
-              value={settings.defaultMode}
+            <Select
+              value={settings.defaultMode as string}
               disabled={busy}
-              onChange={(event) => save({ ...settings, defaultMode: event.target.value === "accessory" ? "accessory" : "adb" })}
-            >
-              {modes.map((mode) => (
-                <option key={mode.mode} value={mode.mode} disabled={!mode.available && settings.defaultMode !== mode.mode}>
-                  {mode.label}
-                  {mode.available ? "" : " (not available in this build)"}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => save({ ...settings, defaultMode: next as UsbSettings["defaultMode"] })}
+              options={[
+                { value: "auto", label: "Automatic" },
+                ...modes.map((mode) => ({
+                  value: mode.mode as string,
+                  label: `${mode.label}${mode.available ? "" : " (not available now)"}`,
+                })),
+              ]}
+            />
           </Field>
         </div>
       )}
@@ -298,6 +299,15 @@ export default function SettingsPage() {
         </Card>
 
         <UsbCard />
+        <NetworkDiscoveryCard />
+        <Card className="span-12 wide-4" title="First-run guide" subtitle="What the app does, how devices connect, input and pairing">
+          <p className="note">The guide writes the same settings as this view. It can be shown as often as needed.</p>
+          <div className="actions">
+            <button className="button" type="button" onClick={openGuide}>
+              Show the guide again
+            </button>
+          </div>
+        </Card>
 
         <Card
           className="span-7 wide-4"
@@ -363,46 +373,38 @@ export default function SettingsPage() {
         >
           <div className="form-grid">
             <Field label="Palm rejection">
-              <select
-                className="input"
+              <Select
                 value={defaultsConfig.palmRejection ? "on" : "off"}
-                onChange={(event) => setDefaultsConfig({ ...defaultsConfig, palmRejection: event.target.value === "on" })}
-              >
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
+                onChange={(next) => setDefaultsConfig({ ...defaultsConfig, palmRejection: next === "on" })}
+                options={[
+                  { value: "on", label: "On" },
+                  { value: "off", label: "Off" },
+                ]}
+              />
             </Field>
             <Field label="Pressure smoothing">
-              <select
-                className="input"
-                value={defaultsConfig.pressureSmoothing}
-                onChange={(event) => setDefaultsConfig({ ...defaultsConfig, pressureSmoothing: event.target.value })}
-              >
-                <option value="Low">Low</option>
-                <option value="Medium">Medium</option>
-                <option value="High">High</option>
-              </select>
+              <Select
+                value={defaultsConfig.pressureSmoothing as string}
+                onChange={(next) => setDefaultsConfig({ ...defaultsConfig, pressureSmoothing: next })}
+                options={["Low", "Medium", "High"].map((value) => ({ value, label: value }))}
+              />
             </Field>
             <Field label="Auto reconnect">
-              <select
-                className="input"
+              <Select
                 value={defaultsConfig.autoReconnect ? "on" : "off"}
-                onChange={(event) => setDefaultsConfig({ ...defaultsConfig, autoReconnect: event.target.value === "on" })}
-              >
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
+                onChange={(next) => setDefaultsConfig({ ...defaultsConfig, autoReconnect: next === "on" })}
+                options={[
+                  { value: "on", label: "On" },
+                  { value: "off", label: "Off" },
+                ]}
+              />
             </Field>
             <Field label="USB priority">
-              <select
-                className="input"
-                value={defaultsConfig.usbPriority}
-                onChange={(event) => setDefaultsConfig({ ...defaultsConfig, usbPriority: event.target.value })}
-              >
-                <option value="Prefer USB">Prefer USB</option>
-                <option value="Prefer Wi-Fi">Prefer Wi-Fi</option>
-                <option value="Balanced">Balanced</option>
-              </select>
+              <Select
+                value={defaultsConfig.usbPriority as string}
+                onChange={(next) => setDefaultsConfig({ ...defaultsConfig, usbPriority: next })}
+                options={["Prefer USB", "Prefer Wi-Fi", "Balanced"].map((value) => ({ value, label: value }))}
+              />
             </Field>
           </div>
           <div className="actions">

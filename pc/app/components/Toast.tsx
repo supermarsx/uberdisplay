@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-export type ToastTone = "info" | "success" | "error";
+export type ToastTone = "info" | "success" | "warning" | "error";
 
 export type ToastState =
   | {
@@ -20,6 +20,7 @@ const ToastContext = createContext<PushToast | null>(null);
 const TONE_LABEL: Record<ToastTone, string> = {
   info: "Notice",
   success: "Done",
+  warning: "Warning",
   error: "Error",
 };
 
@@ -45,7 +46,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       setItems((prev) => [...prev.slice(-2), { id, message, tone: type }]);
       timers.current.set(
         id,
-        setTimeout(() => dismiss(id), type === "error" ? 6500 : 3800)
+        setTimeout(() => dismiss(id), type === "error" ? 6500 : type === "warning" ? 5200 : 3800)
       );
     },
     [dismiss]

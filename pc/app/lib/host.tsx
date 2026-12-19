@@ -5,7 +5,7 @@
 // stops each page polling on its own, and keeps the title bar's indicator current.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { invoke, isTauri } from "./tauri";
+import { describeError, invoke, isTauri } from "./tauri";
 import {
   codecMask,
   fallbackStats,
@@ -24,6 +24,13 @@ export type BackendState = "loading" | "online" | "offline";
 type HostContextValue = {
   /** loading until the first answer; offline when the backend cannot be reached. */
   backend: BackendState;
+  /** Why the host did not answer the last status read, in words. */
+  backendError: string | null;
+  /**
+   * Which parts could not be refreshed and still show their last good values: `status`,
+   * `devices`, `available`, `stats`, `input`. Empty when everything is current.
+   */
+  stale: ReadonlySet<HostPart>;
   status: AppStatus;
   stats: SessionStats;
   inputStatus: InputStatus | null;
@@ -58,6 +65,8 @@ type HostContextValue = {
   stopSession: () => Promise<void>;
 };
 
+export type HostPart = "status" | "devices" | "available" | "stats" | "input";
+
 const HostContext = createContext<HostContextValue | null>(null);
 
 export function HostProvider({ children }: { children: React.ReactNode }) {
@@ -71,72 +80,108 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const [available, setAvailable] = useState<AvailableDevices | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const alive = useRef(true);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [stale, setStale] = useState<ReadonlySet<HostPart>>(new Set());
+  // A failed refresh keeps the last good values and marks the part stale; a good one clears it.
+  const mark = useCallback((part: HostPart, failed: boolean) => {
+    setStale((previous) => {
+      if (previous.has(part) === failed) {
+        return previous;
+      }
+      const next = new Set(previous);
+      if (failed) {
+        next.add(part);
+      } else {
+        next.delete(part);
+      }
+      return next;
+    });
+  }, []);
+  // Each timed read runs once at a time: a slow host does not get a queue of the same question.
+  const reading = useRef(new Set<HostPart>());
 
   const refreshStatus = useCallback(async () => {
+    if (reading.current.has("status")) {
+      return;
+    }
+    reading.current.add("status");
     try {
       const data = await invoke<AppStatus>("app_status");
       if (alive.current) {
         setStatus(data);
         setBackend("online");
+        setBackendError(null);
+        mark("status", false);
       }
-    } catch (_error) {
+    } catch (error) {
       if (alive.current) {
-        setStatus(fallbackStatus);
+        // The last status stays on screen; the banner says the host does not answer.
         setBackend("offline");
+        setBackendError(describeError(error, "The host did not answer."));
+        mark("status", true);
       }
+    } finally {
+      reading.current.delete("status");
     }
-  }, []);
+  }, [mark]);
 
   const refreshDevices = useCallback(async () => {
     try {
       const list = await invoke<DeviceView[]>("list_devices");
       if (alive.current) {
         setDevices(list ?? []);
+        mark("devices", false);
       }
       return list ?? [];
     } catch (_error) {
+      if (alive.current) {
+        mark("devices", true);
+      }
       return null;
     }
-  }, []);
+  }, [mark]);
 
   const refreshAvailable = useCallback(async () => {
     try {
       const data = await invoke<AvailableDevices>("available_devices");
       if (alive.current) {
         setAvailable(data ?? null);
+        mark("available", false);
       }
     } catch (_error) {
       if (alive.current) {
-        setAvailable(null);
+        mark("available", true);
       }
     }
-  }, []);
+  }, [mark]);
 
   const refreshStats = useCallback(async () => {
     try {
       const data = await invoke<SessionStats>("session_stats_snapshot");
       if (alive.current) {
         setStats(data);
+        mark("stats", false);
       }
     } catch (_error) {
       if (alive.current) {
-        setStats(fallbackStats);
+        mark("stats", true);
       }
     }
-  }, []);
+  }, [mark]);
 
   const refreshInputStatus = useCallback(async () => {
     try {
       const data = await invoke<InputStatus>("input_status");
       if (alive.current) {
         setInputStatus(data);
+        mark("input", false);
       }
     } catch (_error) {
       if (alive.current) {
-        setInputStatus(null);
+        mark("input", true);
       }
     }
-  }, []);
+  }, [mark]);
 
   useEffect(() => {
     alive.current = true;
@@ -269,6 +314,8 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<HostContextValue>(
     () => ({
       backend,
+      backendError,
+      stale,
       status,
       stats,
       inputStatus,
@@ -293,6 +340,8 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       backend,
+      backendError,
+      stale,
       status,
       stats,
       inputStatus,

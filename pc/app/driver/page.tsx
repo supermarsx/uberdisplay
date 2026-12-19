@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "../components/Toast";
+import UsbDriverCard from "../components/UsbDriverCard";
 import { Card, Check, EmptyState, Field, Loading, Metric, Metrics, PageHeader, Status } from "../components/ui";
 import { useHost } from "../lib/host";
 import { invoke } from "../lib/tauri";
@@ -266,6 +267,8 @@ export default function DriverPage() {
             </div>
           </form>
         </Card>
+
+        <UsbDriverCard backend={backend === "online"} />
       </div>
     </>
   );

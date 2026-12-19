@@ -82,6 +82,13 @@ pub struct StreamOverrides {
     pub height: Option<u16>,
     /// Which encoder is used: `auto`, `hardware` or `software`. Unset is `auto`.
     pub encoder: Option<String>,
+    /// How the display is fitted to this device's screen: `fit`, `fill`, `oneToOne` or
+    /// `stretch`. Unset follows the host setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scaling: Option<String>,
+    /// Whether fit and fill may enlarge the picture on the host. Unset follows the host setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_upscale: Option<bool>,
 }
 
 /// The encoder names a device may be set to.
@@ -115,6 +122,11 @@ impl StreamOverrides {
                 .encoder
                 .map(|encoder| encoder.trim().to_ascii_lowercase())
                 .filter(|encoder| ENCODER_CHOICES.contains(&encoder.as_str()) && encoder != "auto"),
+            scaling: self
+                .scaling
+                .and_then(|name| crate::stream_geometry::ScalingMode::from_name(&name))
+                .map(|mode| mode.name().to_string()),
+            allow_upscale: self.allow_upscale,
         }
     }
 
@@ -131,6 +143,8 @@ impl StreamOverrides {
             refresh_cap_hz: self.refresh_cap_hz.unwrap_or(defaults.refresh_cap_hz),
             keyframe_interval: self.keyframe_interval.unwrap_or(defaults.keyframe_interval),
             input_mode: defaults.input_mode.clone(),
+            scaling_mode: self.scaling.clone().unwrap_or_else(|| defaults.scaling_mode.clone()),
+            allow_upscale: self.allow_upscale.unwrap_or(defaults.allow_upscale),
         }
     }
 }
@@ -472,14 +486,18 @@ impl Registry {
             path: Some(path.clone()),
             devices: Vec::new(),
         };
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Ok(file) = serde_json::from_str::<RegistryFile>(&text) {
+        match crate::store_io::read_json::<RegistryFile>(&path) {
+            crate::store_io::Loaded::Value(file) => {
                 registry.devices = file.devices;
                 registry.repair();
                 return registry;
             }
-            // Unreadable: keep the file for inspection instead of overwriting it silently.
-            let _ = fs::rename(&path, dir.join(format!("{REGISTRY_FILE}.corrupt")));
+            crate::store_io::Loaded::Missing => {}
+            // Unusable: the file is kept as devices.json.corrupt for inspection instead of
+            // being overwritten silently, and the owner is told the list starts empty.
+            crate::store_io::Loaded::Recovered { reason, backup } => {
+                crate::store_io::note_recovered("Saved devices", &path, &reason, backup.as_deref());
+            }
         }
         if let Ok(text) = fs::read_to_string(dir.join(LEGACY_REGISTRY_FILE)) {
             registry.devices = migrate_legacy(&text);
@@ -529,11 +547,8 @@ impl Registry {
             version: REGISTRY_VERSION,
             devices: self.devices.clone(),
         };
-        let payload = serde_json::to_string_pretty(&file).map_err(|err| err.to_string())?;
-        // Write beside the file and rename, so a crash cannot leave half a registry.
-        let temp = path.with_extension("json.tmp");
-        fs::write(&temp, payload).map_err(|err| err.to_string())?;
-        fs::rename(&temp, path).map_err(|err| err.to_string())
+        // Written beside the file, flushed and renamed, so a crash cannot leave half a registry.
+        crate::store_io::save_json(path, &file)
     }
 
     pub fn devices(&self) -> &[DeviceRecord] {
@@ -882,6 +897,7 @@ mod tests {
             refresh_cap_hz: 120,
             keyframe_interval: 60,
             input_mode: "Touch + Pen".into(),
+            ..HostSettings::default()
         };
         // No overrides: exactly the defaults.
         let none = StreamOverrides::default();
@@ -924,8 +940,14 @@ mod tests {
             encoder: Some(" Hardware ".into()),
             refresh_auto: Some(false),
             manual_max_fps: None,
+            scaling: Some(" Fill ".into()),
+            allow_upscale: Some(true),
         }
         .cleaned();
+        assert_eq!(cleaned.scaling.as_deref(), Some("fill"));
+        assert_eq!(cleaned.allow_upscale, Some(true));
+        let unknown = StreamOverrides { scaling: Some("zoom".into()), ..StreamOverrides::default() }.cleaned();
+        assert_eq!(unknown.scaling, None);
         assert_eq!(cleaned.size(), Some((1920, 1080)));
         assert_eq!(cleaned.encoder.as_deref(), Some("hardware"));
         // Half a size, a size that is too small and an unknown or automatic encoder are dropped.

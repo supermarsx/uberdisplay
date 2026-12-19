@@ -7,7 +7,8 @@ mod driver_manager;
 mod driver_ipc;
 mod linux_vdd;
 mod service_manager;
-use uberdisplay_pc::{device_store, devices, profile_sync, usb_discovery};
+use uberdisplay_pc::errors::CommandError;
+use uberdisplay_pc::{device_store, devices, net_discovery, pairing, profile_sync, usb_discovery};
 mod driver_probe;
 mod host_log;
 mod transport_probe;
@@ -95,15 +96,6 @@ fn open_device_app(app_handle: tauri::AppHandle, serial: String) -> Result<usb_d
     Ok(usb_discovery::status())
 }
 
-/// Whether tablets can be found on the local network.
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NetworkDiscoveryStatus {
-    /// `unavailable`: the tablet app does not announce itself, so nothing is searched for.
-    state: &'static str,
-    message: &'static str,
-}
-
 /// What `available_devices` answers.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,12 +103,14 @@ struct AvailableDevices {
     /// Detected devices that are not saved yet (the `discovered: true` rows of `list_devices`).
     devices: Vec<devices::DeviceView>,
     usb: usb_discovery::UsbStatus,
-    network: NetworkDiscoveryStatus,
+    /// Network discovery: its state and settings, and under `devices` every device found on
+    /// the network (the ones that are not saved are offered; saved ones carry `savedId`).
+    network: net_discovery::NetworkStatus,
 }
 
 /// The devices that are detected but not added yet, with where they were looked for. Tablets
-/// on USB come from USB detection. The local network is not searched: the tablet app does not
-/// announce itself yet, and the host does not scan address ranges.
+/// on USB come from USB detection; devices on the network from network discovery, which only
+/// runs while its setting is on. The host never scans address ranges.
 #[tauri::command]
 fn available_devices() -> AvailableDevices {
     AvailableDevices {
@@ -125,12 +119,71 @@ fn available_devices() -> AvailableDevices {
             .filter(|device| device.discovered)
             .collect(),
         usb: usb_discovery::status(),
-        network: NetworkDiscoveryStatus {
-            state: "unavailable",
-            message: "Tablets on Wi-Fi are not found automatically yet: the tablet app does not \
-                      announce itself on the network. Add one by the address it shows.",
-        },
+        network: net_discovery::status(),
     }
+}
+
+#[tauri::command]
+fn get_network_settings() -> net_discovery::NetworkSettings {
+    net_discovery::settings()
+}
+
+/// Switches network discovery on or off (off: no multicast traffic at all) and sets whether
+/// saved devices are connected when they are found.
+#[tauri::command]
+fn set_network_settings(
+    app_handle: tauri::AppHandle,
+    settings: net_discovery::NetworkSettings,
+) -> Result<net_discovery::NetworkSettings, String> {
+    let saved = net_discovery::set_settings(settings)?;
+    let on_off = |enabled: bool| if enabled { "on" } else { "off" };
+    let _ = host_log::append_log(
+        &app_handle,
+        format!("Network discovery {}, connect saved devices when found {}", on_off(saved.enabled), on_off(saved.auto_connect_saved)),
+    );
+    Ok(saved)
+}
+
+/// Saves a device found on the network (`id`: `net:<device id>`), and with `connect` dials it
+/// and waits for the first attempt. The device stays saved when the dial fails.
+#[tauri::command(async)]
+fn add_network_device(
+    app_handle: tauri::AppHandle,
+    id: String,
+    connect: Option<bool>,
+    auto_connect: Option<bool>,
+) -> Result<Vec<devices::DeviceView>, String> {
+    let record = net_discovery::add_device(&id, auto_connect)?;
+    let _ = host_log::append_log(&app_handle, format!("Added {} from the network list", record.name));
+    if connect.unwrap_or(false) {
+        devices::connect_device(&record.id)?;
+    }
+    Ok(devices::list_views())
+}
+
+/// Opens the pairing listener for the "Pair a device" dialog and returns the code to show.
+#[tauri::command]
+fn pairing_start() -> Result<pairing::PairingStatus, String> {
+    pairing::start()
+}
+
+/// The state of the pairing dialog's session. The dialog asks every second; a dialog that
+/// stops asking has its listener closed.
+#[tauri::command]
+fn pairing_status() -> Option<pairing::PairingStatus> {
+    pairing::status()
+}
+
+/// The dialog closed: the pairing listener is closed.
+#[tauri::command]
+fn pairing_stop() {
+    pairing::stop();
+}
+
+/// The device ids (32 hexadecimal digits) of the devices this host is paired with.
+#[tauri::command]
+fn paired_device_ids() -> Vec<String> {
+    pairing::paired_device_ids()
 }
 
 /// Saves a detected tablet without connecting it. `options` may carry a name, the tablet
@@ -224,6 +277,51 @@ fn set_device_stream_overrides(
         },
     );
     Ok(devices::list_views())
+}
+
+/// The Driver view's "USB driver" section: the filter driver and the accessory WinUSB driver,
+/// every attached Android device with its USB mode, the driver's settings when it answers,
+/// and the USB tethering adapters. Read-only.
+#[tauri::command(async)]
+fn usb_driver_status() -> uberdisplay_pc::usb_cable::UsbDriverStatus {
+    uberdisplay_pc::usb_cable::driver_status()
+}
+
+/// Saves the USB filter driver's settings. Fails with the reason when the driver is not
+/// installed or does not answer.
+#[tauri::command(async)]
+fn set_usb_driver_config(
+    app_handle: tauri::AppHandle,
+    config: uberdisplay_pc::usb_cable::DriverConfigView,
+) -> Result<uberdisplay_pc::usb_cable::DriverConfigView, String> {
+    let saved = uberdisplay_pc::usb_cable::set_driver_config(&config)?;
+    let _ = host_log::append_log(&app_handle, "Changed the USB filter driver settings");
+    Ok(saved)
+}
+
+/// Changes the USB mode of one attached device, on an explicit click only: into accessory
+/// mode (`accessory: true`) or back to normal mode (needs the filter driver).
+#[tauri::command(async)]
+fn usb_driver_switch(app_handle: tauri::AppHandle, serial: String, accessory: bool) -> Result<(), String> {
+    let serial = serial.trim().to_string();
+    if serial.is_empty() || serial.len() > 128 || serial.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("That is not a USB serial.".to_string());
+    }
+    let result = if accessory {
+        uberdisplay_pc::usb_cable::switch_to_accessory(&serial)
+    } else {
+        uberdisplay_pc::usb_cable::return_to_normal(&serial)
+    };
+    let _ = host_log::append_log(
+        &app_handle,
+        format!(
+            "USB mode of {serial} to {}: {}",
+            if accessory { "accessory" } else { "normal" },
+            if result.is_ok() { "done" } else { "failed" }
+        ),
+    );
+    usb_discovery::refresh_now();
+    result
 }
 
 #[tauri::command]
@@ -947,7 +1045,12 @@ fn record_event(severity: String, code: String, message: String, device_id: Opti
 /// addresses, device ids, device names and user folders by labels.
 #[tauri::command(async)]
 fn diagnostics_report(redact: Option<bool>) -> String {
-    diagnostics::report_text(&diagnostics::host_diagnostics(last_stream()), &device_values(), redact.unwrap_or(true))
+    let redact = redact.unwrap_or(true);
+    let mut report = diagnostics::report_text(&diagnostics::host_diagnostics(last_stream()), &device_values(), redact);
+    report.push('\n');
+    report.push_str(&net_discovery::report_section(redact));
+    report.push_str(&format!("Pairing listener: {}\n", if pairing::is_open() { "open" } else { "closed" }));
+    report
 }
 
 /// Writes the report into the app's data folder and returns the path of the file.
@@ -1012,7 +1115,7 @@ struct StreamStart {
 /// effective stream size (its stream override, else its saved display mode, else the size it
 /// reports) and starts streaming to it.
 #[tauri::command(async)]
-fn stream_to_device(app_handle: tauri::AppHandle, device_id: String) -> Result<StreamStart, String> {
+fn stream_to_device(app_handle: tauri::AppHandle, device_id: String) -> Result<StreamStart, CommandError> {
     let stream = devices::effective_stream_of(&device_id, &settings_registry::load_settings(&app_handle))
         .ok_or_else(|| format!("Unknown device {device_id}"))?;
     let (width, height) = (stream.width as i32, stream.height as i32);
@@ -1027,8 +1130,33 @@ fn stream_to_device(app_handle: tauri::AppHandle, device_id: String) -> Result<S
     })
 }
 
+/// Where a device's touch and pen positions land: the display, the mapping rectangle, the
+/// picture's place on the device and the last few mapped positions.
 #[tauri::command]
-fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
+fn device_pointer_mapping(device_id: String) -> Result<uberdisplay_pc::pointer_map::PointerMappingView, CommandError> {
+    devices::pointer_mapping_of(&device_id).ok_or_else(|| CommandError::classify(&format!("Unknown device {device_id}")))
+}
+
+/// The stores that could not be read at startup and were replaced with defaults.
+#[tauri::command]
+fn store_notices() -> Vec<uberdisplay_pc::store_io::StoreNotice> {
+    uberdisplay_pc::store_io::notices()
+}
+
+/// Forgets the store notices once the owner has read them.
+#[tauri::command]
+fn dismiss_store_notices() {
+    uberdisplay_pc::store_io::clear_notices();
+}
+
+/// Every display with its place on the desktop, for the screen picker and its diagram.
+#[tauri::command]
+fn display_layout() -> Vec<uberdisplay_pc::display_layout::DisplayLayout> {
+    uberdisplay_pc::display_layout::displays()
+}
+
+#[tauri::command]
+fn start_session(app_handle: tauri::AppHandle) -> Result<(), CommandError> {
     let state = session_state::snapshot();
     let codec_id = state.codec_id.ok_or_else(|| "No negotiated codec".to_string())?;
     let config = session_state::config_snapshot().ok_or_else(|| "No session config".to_string())?;
@@ -1041,11 +1169,34 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     let stream = active
         .as_ref()
         .map(|record| devices::effective_stream(record, &settings_registry::load_settings(&app_handle)));
-    let display_target_id = active
-        .as_ref()
-        .and_then(|record| record.target_display_id.clone())
-        .filter(|id| !id.trim().is_empty())
-        .or_else(|| state.display_target_id.clone());
+    // The same resolution pointer input uses, so the picture and the place touch and pen
+    // land cannot differ. A display that is no longer attached falls back instead of failing.
+    let target = uberdisplay_pc::display_layout::resolve_in(
+        &uberdisplay_pc::display_layout::displays(),
+        active.as_ref().and_then(|record| record.target_display_id.as_deref()),
+        state.display_target_id.as_deref(),
+    );
+    if let Some(missing) = &target.missing {
+        event_log::warning(
+            host_transport::active_device().as_deref(),
+            "stream.display.missing",
+            format!(
+                "The display chosen for this stream ({missing}) is not attached. Showing {} instead.",
+                target.display.as_ref().map_or("the primary display".to_string(), |display| display.id.clone())
+            ),
+        );
+    }
+    let display_target_id = target.capture_id.clone();
+    if let Some(device_id) = host_transport::active_device() {
+        uberdisplay_pc::pointer_map::bind_stream(uberdisplay_pc::pointer_map::StreamBinding {
+            device_id,
+            capture_id: target.capture_id.clone(),
+            // The plan applies only when the session runs at the size it gave.
+            plan: stream.as_ref().and_then(|stream| stream.plan).filter(|plan| {
+                (plan.frame_width as i32, plan.frame_height as i32) == (config.width, config.height)
+            }),
+        });
+    }
     let mut params = stream_loop::StreamParams::from_settings(
         codec_id,
         config.encoder_id,
@@ -1064,6 +1215,7 @@ fn start_session(app_handle: tauri::AppHandle) -> Result<(), String> {
         params.encoder_preference = preference;
     }
     let info = stream_loop::start_streaming(params).map_err(|err| {
+        uberdisplay_pc::pointer_map::unbind_stream();
         session_state::update_lifecycle(app_state::SessionLifecycle::Error);
         let _ = host_log::append_log(&app_handle, format!("Session start failed: {err}"));
         err
@@ -1513,6 +1665,7 @@ fn usb_list_devices() -> Result<Vec<adb_bridge::AdbDevice>, String> {
 #[tauri::command]
 fn stop_session(app_handle: tauri::AppHandle) -> Result<(), String> {
     stream_loop::stop_streaming();
+    uberdisplay_pc::pointer_map::unbind_stream();
     let lifecycle = if host_transport::is_connected() {
         app_state::SessionLifecycle::Configured
     } else {
@@ -1546,6 +1699,10 @@ fn main() {
             start_device_events(handle.clone());
             // Tablets on USB are looked for from here on, without the user asking.
             usb_discovery::start(&data_dir);
+            // Network discovery starts only when the owner switched it on; pairing only
+            // listens while its dialog is open.
+            pairing::init(&data_dir);
+            net_discovery::init(&data_dir);
             // Devices set to auto-connect are dialed in the background from here on. The dial
             // waits a moment for the first look at USB, so a tablet that is known both by
             // cable and by address starts on the cable when it is plugged in.
@@ -1597,8 +1754,22 @@ fn main() {
             set_device_display,
             set_device_sync_mode,
             stream_to_device,
+            device_pointer_mapping,
+            display_layout,
+            store_notices,
+            dismiss_store_notices,
             get_usb_settings,
             set_usb_settings,
+            get_network_settings,
+            set_network_settings,
+            add_network_device,
+            pairing_start,
+            pairing_status,
+            pairing_stop,
+            paired_device_ids,
+            usb_driver_status,
+            set_usb_driver_config,
+            usb_driver_switch,
             upsert_device,
             remove_device,
             connect_device,

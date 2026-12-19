@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import ConnectionFields, { useUsbDevices } from "../components/ConnectionFields";
 import { useToast } from "../components/Toast";
-import { Hourglass, Card, Metric, Metrics, PageHeader, Status, type Tone } from "../components/ui";
+import { Hourglass, Card, Metric, Metrics, PageHeader, Select, Status, type Tone } from "../components/ui";
 import { titleCase, useHost, useSessionSnapshot } from "../lib/host";
 import { describeError, invoke } from "../lib/tauri";
 import { defaultConnectParams, type CodecSelection, type ConnectParams, type DeviceView } from "../lib/types";
@@ -165,21 +165,17 @@ export default function SessionPage() {
           {connectedDevices.length > 0 && (
             <label className="field">
               <span className="field-label">Stream target</span>
-              <select
-                className="input"
+              <Select
                 value={activeDevice?.id ?? ""}
-                onChange={(event) => handleActiveChange(event.target.value)}
-              >
-                {!activeDevice && <option value="">None</option>}
-                {activeDevice && activeDevice.state !== "connected" && (
-                  <option value={activeDevice.id}>{activeDevice.name} (not connected)</option>
-                )}
-                {connectedDevices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="None"
+                onChange={handleActiveChange}
+                options={[
+                  ...(activeDevice && activeDevice.state !== "connected"
+                    ? [{ value: activeDevice.id, label: `${activeDevice.name} (not connected)` }]
+                    : []),
+                  ...connectedDevices.map((device) => ({ value: device.id, label: device.name })),
+                ]}
+              />
               <span className="field-hint">
                 The display streams to one device at a time. Changing this stops a stream to another device; the other
                 devices stay connected for keyboard, macro pad, touch and pen input.

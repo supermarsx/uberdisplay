@@ -5,7 +5,7 @@
 // (pc/scripts/third-party.mjs). Do not edit that file by hand.
 
 import { useEffect, useMemo, useState } from "react";
-import { Card, EmptyState, Field, Metric, Metrics, PageHeader } from "../components/ui";
+import { Card, EmptyState, Field, Metric, Metrics, PageHeader, Select } from "../components/ui";
 import { platformLabel, useHost } from "../lib/host";
 import { isTauri } from "../lib/tauri";
 import thirdParty from "./third-party.json";
@@ -287,14 +287,11 @@ export default function AboutPage() {
             />
           </Field>
           <Field label="Group">
-            <select className="input" value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)}>
-              <option value="all">All groups</option>
-              {GROUPS.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.title}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={groupFilter}
+              onChange={setGroupFilter}
+              options={[{ value: "all", label: "All groups" }, ...GROUPS.map((group) => ({ value: group.id, label: group.title }))]}
+            />
           </Field>
         </div>
         <p className="sr-only" role="status">

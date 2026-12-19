@@ -1,6 +1,9 @@
 // Small presentational pieces shared by every view. No state, no backend calls.
 
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { FieldLabelContext } from "./Select";
+
+export { Select, type SelectOption } from "./Select";
 
 export type Tone = "ok" | "warn" | "danger" | "busy" | "idle";
 
@@ -68,22 +71,30 @@ export function Card({
   );
 }
 
-/** A labelled control. The label wraps the control, so no ids are needed. */
+/**
+ * A labelled control. The label wraps the control, and its text has an id that a control
+ * which is not a native input (the Select) names itself by.
+ */
 export function Field({
   label,
   hint,
   wide,
+  className,
   children,
 }: {
   label: string;
   hint?: ReactNode;
   wide?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <label className={`field${wide ? " wide" : ""}`}>
-      <span className="field-label">{label}</span>
-      {children}
+    <label className={`field${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}>
+      <span className="field-label" id={labelId}>
+        {label}
+      </span>
+      <FieldLabelContext.Provider value={labelId}>{children}</FieldLabelContext.Provider>
       {hint && <span className="field-hint">{hint}</span>}
     </label>
   );
@@ -110,27 +121,287 @@ export function FieldGroup({
   );
 }
 
+/**
+ * The app's tick box: a real checkbox input (so it is focusable, labelled and announced as
+ * one) drawn as an engraved square with a tick that draws itself in. `indeterminate` shows a
+ * dash: some, not all.
+ */
 export function Check({
   label,
+  checked,
+  indeterminate,
+  disabled,
+  title,
+  onChange,
+}: {
+  label: ReactNode;
+  checked: boolean;
+  indeterminate?: boolean;
+  disabled?: boolean;
+  /** Why it is disabled, or what it does: shown on hover. */
+  title?: string;
+  onChange: (checked: boolean) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (input.current) {
+      input.current.indeterminate = Boolean(indeterminate) && !checked;
+    }
+  }, [indeterminate, checked]);
+  return (
+    <label className="check" title={title}>
+      <span className="check-box">
+        <input
+          ref={input}
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          aria-checked={indeterminate && !checked ? "mixed" : undefined}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path className="check-tick" d="M3.5 8.5l3 3 6-7" pathLength={1} />
+          <path className="check-dash" d="M4 8h8" pathLength={1} />
+        </svg>
+      </span>
+      <span className="check-label">{label}</span>
+    </label>
+  );
+}
+
+/** An on/off switch: a checkbox announced as a switch, drawn as a short engraved track. */
+export function Switch({
+  label,
+  checked,
+  disabled,
+  title,
+  onChange,
+}: {
+  label: ReactNode;
+  checked: boolean;
+  disabled?: boolean;
+  title?: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="switch" title={title}>
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span className="switch-track" aria-hidden="true">
+        <span className="switch-thumb" />
+      </span>
+      <span className="check-label">{label}</span>
+    </label>
+  );
+}
+
+/** One round radio button with its label. Use the same `name` for the buttons of a group. */
+export function Radio({
+  label,
+  name,
+  value,
   checked,
   disabled,
   onChange,
 }: {
-  label: string;
+  label: ReactNode;
+  name: string;
+  value: string;
   checked: boolean;
   disabled?: boolean;
-  onChange: (checked: boolean) => void;
+  onChange: (value: string) => void;
 }) {
   return (
-    <label className="check">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      {label}
+    <label className="radio">
+      <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={() => onChange(value)} />
+      <span className="radio-dot" aria-hidden="true" />
+      <span className="check-label">{label}</span>
     </label>
+  );
+}
+
+/** A choice of a few values drawn as joined plates. Radio buttons underneath. */
+export function Segmented<V extends string>({
+  name,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  value: V;
+  options: Array<{ value: V; label: string; disabled?: boolean; title?: string }>;
+  disabled?: boolean;
+  onChange: (value: V) => void;
+}) {
+  return (
+    <div className="segmented">
+      {options.map((option) => (
+        <label key={option.value} title={option.title}>
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={value === option.value}
+            disabled={disabled || option.disabled}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A range slider with the filled part drawn in gold. `onChange` follows the thumb;
+ * `onCommit` fires once when the thumb is let go (use it to save).
+ */
+export function Slider({
+  value,
+  min,
+  max,
+  step = 1,
+  disabled,
+  onChange,
+  onCommit,
+  "aria-label": ariaLabel,
+  valueText,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+  onCommit?: (value: number) => void;
+  "aria-label"?: string;
+  /** What a screen reader says for the value, such as "40 percent". */
+  valueText?: string;
+}) {
+  const fill = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+  return (
+    <input
+      className="slider"
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      aria-valuetext={valueText}
+      style={{ ["--fill" as string]: `${fill}%` }}
+      onChange={(event) => onChange(Number(event.target.value))}
+      onPointerUp={(event) => onCommit?.(Number((event.target as HTMLInputElement).value))}
+      onKeyUp={(event) => onCommit?.(Number((event.target as HTMLInputElement).value))}
+      onBlur={(event) => onCommit?.(Number(event.target.value))}
+    />
+  );
+}
+
+/**
+ * A number box with the app's own step buttons. Typing is free; the value is clamped and
+ * handed to `onCommit` on Enter, on leaving the box, or on a step. An empty or unreadable
+ * entry goes back to the last value.
+ */
+export function NumberField({
+  value,
+  min,
+  max,
+  step = 1,
+  disabled,
+  placeholder,
+  invalid,
+  onCommit,
+  "aria-label": ariaLabel,
+}: {
+  value: number | null;
+  min: number;
+  max: number;
+  step?: number;
+  disabled?: boolean;
+  placeholder?: string;
+  invalid?: boolean;
+  /** `null` only when the box was emptied and `value` may be null (a "follow the default" box). */
+  onCommit: (value: number | null) => void;
+  "aria-label"?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const decimals = (String(step).split(".")[1] ?? "").length;
+  const tidy = (next: number) => Number(Math.min(max, Math.max(min, next)).toFixed(decimals));
+  const commit = (text: string | null) => {
+    if (text === null) {
+      return;
+    }
+    setDraft(null);
+    if (text.trim() === "") {
+      if (value !== null && placeholder !== undefined) {
+        onCommit(null);
+      }
+      return;
+    }
+    const parsed = Number(text);
+    if (Number.isNaN(parsed)) {
+      return;
+    }
+    const next = tidy(parsed);
+    if (next !== value) {
+      onCommit(next);
+    }
+  };
+  const nudge = (direction: 1 | -1) => {
+    const from = draft !== null && draft.trim() !== "" && !Number.isNaN(Number(draft)) ? Number(draft) : value ?? min;
+    const next = tidy(from + direction * step);
+    setDraft(null);
+    if (next !== value) {
+      onCommit(next);
+    }
+  };
+  return (
+    <span className={`number-field${disabled ? " disabled" : ""}`}>
+      <input
+        className="input"
+        type="text"
+        inputMode="decimal"
+        role="spinbutton"
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value ?? undefined}
+        aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        placeholder={placeholder}
+        value={draft ?? (value === null ? "" : String(value))}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => commit(draft)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit(draft);
+          } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            nudge(event.key === "ArrowUp" ? 1 : -1);
+          } else if (event.key === "Escape" && draft !== null) {
+            event.stopPropagation();
+            setDraft(null);
+          }
+        }}
+      />
+      <span className="number-steps" aria-hidden="true">
+        <button type="button" tabIndex={-1} disabled={disabled || (value !== null && value >= max)} onClick={() => nudge(1)}>
+          <svg viewBox="0 0 10 6" width="10" height="6">
+            <path d="M1 5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <button type="button" tabIndex={-1} disabled={disabled || (value !== null && value <= min)} onClick={() => nudge(-1)}>
+          <svg viewBox="0 0 10 6" width="10" height="6">
+            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </span>
+    </span>
   );
 }
 

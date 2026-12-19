@@ -12,6 +12,7 @@
 //! are free of I/O apart from saving the store, so the exchange is unit-tested against an
 //! in-memory peer.
 
+#[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -89,11 +90,20 @@ impl ProfileStore {
 
     /// Loads the profile kept in `path`; the store writes back to the same file.
     pub fn load_file(path: PathBuf) -> Self {
-        let profile = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<StoredProfile>(&text).ok())
+        let profile = match crate::store_io::read_json::<StoredProfile>(&path) {
             // A file edited by hand must still match its checksum to be handed out.
-            .filter(|profile| crc32(profile.blob.as_bytes()) == profile.crc32);
+            crate::store_io::Loaded::Value(profile) if crc32(profile.blob.as_bytes()) == profile.crc32 => Some(profile),
+            crate::store_io::Loaded::Value(_) => {
+                let backup = crate::store_io::set_aside(&path);
+                crate::store_io::note_recovered("Synced settings profile", &path, "its checksum does not match its content", backup.as_deref());
+                None
+            }
+            crate::store_io::Loaded::Missing => None,
+            crate::store_io::Loaded::Recovered { reason, backup } => {
+                crate::store_io::note_recovered("Synced settings profile", &path, &reason, backup.as_deref());
+                None
+            }
+        };
         Self {
             last_revision: profile.as_ref().map_or(0, |profile| profile.revision),
             path: Some(path),
@@ -156,13 +166,8 @@ impl ProfileStore {
             blob,
         };
         if let Some(path) = &self.path {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-            }
-            let payload = serde_json::to_string(&profile).map_err(|err| err.to_string())?;
-            let temp = path.with_extension("json.tmp");
-            fs::write(&temp, payload).map_err(|err| err.to_string())?;
-            fs::rename(&temp, path).map_err(|err| err.to_string())?;
+            let payload = serde_json::to_vec(&profile).map_err(|err| err.to_string())?;
+            crate::store_io::write_atomic(path, &payload)?;
         }
         self.last_revision = profile.revision;
         Ok(self.profile.insert(profile))

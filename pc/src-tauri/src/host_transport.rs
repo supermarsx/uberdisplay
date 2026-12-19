@@ -200,6 +200,8 @@ pub struct KindCounters {
     pub ignored_pen_in_use: u64,
     /// Injection is off for the whole process (dry run).
     pub ignored_dry_run: u64,
+    /// Touch or pen in a bar beside the picture on the device.
+    pub ignored_outside_picture: u64,
     /// Windows refused the injection.
     pub failed: u64,
 }
@@ -223,6 +225,7 @@ struct KindAtomics {
     palm: AtomicU64,
     pen_in_use: AtomicU64,
     dry_run: AtomicU64,
+    outside_picture: AtomicU64,
     failed: AtomicU64,
 }
 
@@ -235,6 +238,7 @@ impl KindAtomics {
             ignored_palm: self.palm.load(Ordering::Relaxed),
             ignored_pen_in_use: self.pen_in_use.load(Ordering::Relaxed),
             ignored_dry_run: self.dry_run.load(Ordering::Relaxed),
+            ignored_outside_picture: self.outside_picture.load(Ordering::Relaxed),
             failed: self.failed.load(Ordering::Relaxed),
         }
     }
@@ -247,6 +251,7 @@ impl KindAtomics {
             &self.palm,
             &self.pen_in_use,
             &self.dry_run,
+            &self.outside_picture,
             &self.failed,
         ] {
             counter.store(0, Ordering::Relaxed);
@@ -264,6 +269,7 @@ impl KindAtomics {
                     IgnoreReason::NotAllowed => &self.not_allowed,
                     IgnoreReason::PalmRejection => &self.palm,
                     IgnoreReason::PenInUse => &self.pen_in_use,
+                    IgnoreReason::OutsidePicture => &self.outside_picture,
                 },
                 Some(*reason),
             ),
@@ -979,6 +985,28 @@ pub fn host_capabilities_packet() -> Vec<u8> {
 /// Dials the device once. On success the link is up, its reader and writer run, and the host
 /// capabilities (and the session configuration, after a reconnect) are on their way.
 fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
+    let usb_serial = match &conn.lock().endpoint {
+        Some(Endpoint::Usb { serial, .. }) => Some(serial.clone()),
+        _ => None,
+    };
+    let mode = conn.usb_mode();
+    let Some(usb_serial) = usb_serial.filter(|_| mode == UsbMode::Auto) else {
+        return dial_via(conn, epoch, mode);
+    };
+    // Automatic: the best available mode first, the next one when it does not connect.
+    usb_transport::connect_auto(
+        &conn.id,
+        usb_serial.as_deref(),
+        |mode| dial_via(conn, epoch, mode),
+        |error: &DialError| error.cancelled,
+        |error: &DialError| error.reason.clone(),
+        DialError::no_usb_route,
+    )
+    .map(|_| ())
+}
+
+/// `dial_once` with the USB mode a USB endpoint goes through (a concrete mode, not `Auto`).
+fn dial_via(conn: &Arc<Conn>, epoch: u64, usb_mode: UsbMode) -> Result<(), DialError> {
     let endpoint = conn
         .lock()
         .endpoint
@@ -991,7 +1019,7 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
             // The device's USB transport sets up the cable side and says where to dial. This
             // is the one place the connection manager touches USB: a second transport (the
             // accessory mode) plugs in behind `usb_transport::transport_for`.
-            let transport = usb_transport::transport_for(conn.usb_mode());
+            let transport = usb_transport::transport_for(usb_mode);
             let route = transport
                 .open(&conn.id, serial.as_deref(), *device_port)
                 .map_err(DialError::no_usb_route)?;
@@ -1017,7 +1045,7 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
     let timeout = if over_usb { LOCAL_CONNECT_TIMEOUT } else { TCP_CONNECT_TIMEOUT };
     let mut stream = open_socket(&host, port, timeout).map_err(|err| {
         DialError::new(if over_usb {
-            format!("Could not reach the USB route on 127.0.0.1:{port}: {err}")
+            format!("Could not reach the USB route on {host}:{port}: {err}")
         } else {
             format!("Could not connect to {host}:{port}: {err}")
         })
@@ -1120,7 +1148,7 @@ fn dial_once(conn: &Arc<Conn>, epoch: u64) -> Result<(), DialError> {
             Endpoint::Tcp { host, port } => format!("Connected over Wi-Fi or Ethernet to {host}:{port}"),
             Endpoint::Usb { serial, device_port } => format!(
                 "Connected over USB ({}) to {} port {device_port}",
-                conn.usb_mode().as_str(),
+                usb_mode.as_str(),
                 serial.as_deref().unwrap_or("the only attached device")
             ),
         },
@@ -1691,6 +1719,41 @@ fn on_link_closed(conn: &Arc<Conn>, link_id: u64) {
     notify_changed();
 }
 
+/// The screen size a device reported: the size in use from `DisplayCaps`, else the screen
+/// size from `DeviceInfo`.
+fn reported_view(state: &ConnState) -> Option<(u32, u32)> {
+    state
+        .display_caps
+        .as_ref()
+        .map(|caps| (caps.current_width as u32, caps.current_height as u32))
+        .filter(|(width, height)| *width > 0 && *height > 0)
+        .or_else(|| {
+            state
+                .device_info
+                .as_ref()
+                .map(|info| (info.screen_width as u32, info.screen_height as u32))
+                .filter(|(width, height)| *width > 0 && *height > 0)
+        })
+}
+
+/// Where this device's touch and pen positions land right now: the display its picture comes
+/// from, and the picture's place on its screen.
+fn pointer_mapping_of(conn: &Conn) -> crate::pointer_map::Resolved {
+    let (view, picture_relative) = {
+        let state = conn.lock();
+        (reported_view(&state), state.peer_flags & crate::protocol::device::DEVICE_FLAG_PICTURE_RECT != 0)
+    };
+    let target = conn.target_display();
+    crate::pointer_map::resolve(&conn.id, target.as_deref(), is_active(conn), view, picture_relative)
+}
+
+/// The "Pointer mapping" diagnostics of a connected device.
+pub fn pointer_mapping_view(id: &str) -> Option<crate::pointer_map::PointerMappingView> {
+    let conn = conn_of(id)?;
+    let has_video = is_active(&conn) && conn.lock().session_packets.is_some();
+    Some(crate::pointer_map::view_of(&pointer_mapping_of(&conn), Some(conn.source), has_video))
+}
+
 fn note_input(conn: &Conn, counter: &AtomicU64, counts: &KindAtomics) {
     counter.fetch_add(1, Ordering::Relaxed);
     counts.received.fetch_add(1, Ordering::Relaxed);
@@ -1706,6 +1769,7 @@ fn note_outcome(conn: &Conn, kind: &str, counts: &KindAtomics, outcome: Result<I
             IgnoreReason::NotAllowed => "that input is not allowed for this device",
             IgnoreReason::PalmRejection => "the device's pen is in range (palm rejection)",
             IgnoreReason::PenInUse => "another device's pen is in use",
+            IgnoreReason::OutsidePicture => "it is in a bar beside the picture on the device, not on the picture",
         };
         event_log::info(
             Some(&conn.id),
@@ -1807,13 +1871,8 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
             // The settings of the device the packet came from decide, including its own palm
             // rejection.
             let settings = conn.input_settings();
-            let target = conn.target_display();
-            let outcome = crate::pointer_inject::inject_touch_with(
-                conn.source,
-                &touch.points,
-                target.as_deref(),
-                &settings,
-            );
+            let mapping = pointer_mapping_of(conn).mapping;
+            let outcome = crate::pointer_inject::inject_touch_mapped(conn.source, &touch.points, &mapping, &settings);
             note_outcome(conn, "touch", &conn.touch_counts, outcome);
         }
         ClientPacket::Pen(pen) => {
@@ -1824,9 +1883,8 @@ fn handle_packet(conn: &Arc<Conn>, packet: ClientPacket) {
                 }
             }
             let settings = conn.input_settings();
-            let target = conn.target_display();
-            let outcome =
-                crate::pointer_inject::inject_pen_with(conn.source, &pen, target.as_deref(), &settings);
+            let mapping = pointer_mapping_of(conn).mapping;
+            let outcome = crate::pointer_inject::inject_pen_mapped(conn.source, &pen, &mapping, &settings);
             note_outcome(conn, "pen", &conn.pen_counts, outcome);
         }
         ClientPacket::Mouse(mouse) => {
@@ -2571,7 +2629,11 @@ mod tests {
             session.send(&touch_down());
         }
         for id in [&a, &b, &c] {
-            wait_for("the touch packet", || snapshot(id).unwrap().stats.input.touch.received == 1);
+            // Received and accounted for: the outcome is counted after the packet is handled.
+            wait_for("the touch packet", || {
+                let touch = snapshot(id).unwrap().stats.input.touch;
+                touch.received == 1 && touch.ignored_palm + touch.ignored_dry_run + touch.ignored_not_allowed == 1
+            });
         }
         let (stats_a, stats_b, stats_c) = (
             snapshot(&a).unwrap().stats.input,
@@ -2592,7 +2654,10 @@ mod tests {
         // Switching A's palm rejection off takes effect on its next packet.
         set_device_input(&a, InputOverrides { palm_rejection: Some(false), ..allowed });
         sessions[0].send(&touch_down());
-        wait_for("the second touch packet", || snapshot(&a).unwrap().stats.input.touch.received == 2);
+        wait_for("the second touch packet", || {
+            let touch = snapshot(&a).unwrap().stats.input.touch;
+            touch.received == 2 && touch.ignored_palm + touch.ignored_dry_run == 2
+        });
         let stats_a = snapshot(&a).unwrap().stats.input;
         assert_eq!((stats_a.touch.ignored_palm, stats_a.touch.ignored_dry_run), (1, 1), "{stats_a:?}");
         // The reasons were written to the event log, once each.
@@ -2778,31 +2843,28 @@ mod tests {
     }
 
     #[test]
-    fn accessory_mode_fails_plainly_and_is_not_retried() {
+    fn accessory_mode_says_what_is_missing_for_a_device_that_is_not_attached() {
+        // Read-only on this machine's USB bus: nothing has this serial, so nothing is switched.
         let id = unique_id("accessory");
         set_device_usb_mode(&id, UsbMode::Accessory);
         let endpoint = Endpoint::Usb {
             serial: Some("TEST-ACCESSORY".to_string()),
             device_port: 1445,
         };
-        // Even a device set to auto-connect is not left waiting for a mode that does not exist.
-        let options = ConnectOptions {
-            keep_trying: true,
-            ..no_input()
-        };
-        let error = connect_endpoint(&id, endpoint.clone(), options.clone()).unwrap_err();
-        assert!(error.contains("not available yet in this build"), "{error}");
+        let error = connect_endpoint(&id, endpoint.clone(), no_input()).unwrap_err();
+        assert!(error.contains("Direct USB accessory cannot be used"), "{error}");
+        assert!(error.contains("TEST-ACCESSORY"), "{error}");
         let link = snapshot(&id).unwrap();
         assert_eq!(link.state, LinkState::Error);
-        assert_eq!(link.reason_code, Some(REASON_USB_MODE_UNAVAILABLE));
+        assert_eq!(link.reason_code, Some(REASON_UNREACHABLE));
         assert_eq!(link.usb_mode, UsbMode::Accessory);
         assert!(link.forward.is_none());
         assert!(!is_device_wanted(&id));
 
         // The background path ends the same way.
-        connect_in_background(&id, endpoint, options);
+        connect_in_background(&id, endpoint, no_input());
         wait_for("the error", || snapshot(&id).unwrap().state == LinkState::Error);
-        assert_eq!(snapshot(&id).unwrap().reason_code, Some(REASON_USB_MODE_UNAVAILABLE));
+        assert_eq!(snapshot(&id).unwrap().reason_code, Some(REASON_UNREACHABLE));
         forget_device(&id);
     }
 

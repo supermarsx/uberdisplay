@@ -22,6 +22,7 @@ use crate::protocol::device::{
     DEVICE_CAP_PROFILE_SYNC, DEVICE_CAP_SET_NAME, DEVICE_CAP_TOUCH, DEVICE_CAP_VIDEO,
 };
 use crate::session_state;
+use crate::stream_geometry;
 use crate::usb_discovery::{self, UsbDeviceView, UsbMatch};
 use crate::usb_transport::{self, UsbMode};
 
@@ -270,12 +271,17 @@ pub struct DeviceView {
     /// The cable: what USB detection sees for this device's serial. `None` when it is not
     /// attached (or has no serial, or detection is not running).
     pub usb: Option<UsbDeviceView>,
-    /// The USB mode this device is dialed with: `adb` or `accessory`.
+    /// The USB mode this device is dialed with: `auto`, `adb`, `accessory` or `tether`.
     pub usb_mode: UsbMode,
+    /// The concrete mode behind `usb_mode`: the mode of the device's live USB route, else the
+    /// one a connect would start with now. Differs from `usb_mode` only when that is `auto`.
+    pub usb_mode_resolved: UsbMode,
     /// The mode saved for this device; `None` follows the host default.
     pub usb_mode_setting: Option<UsbMode>,
-    /// This build can use `usb_mode`. False for `accessory`.
+    /// `usb_mode` (for `auto`: the mode it resolves to) can be used for this device right now.
     pub usb_mode_available: bool,
+    /// How that mode would reach this device, or exactly what is missing.
+    pub usb_mode_note: String,
     /// `auto`, `usb` or `wifi`.
     pub preferred_route: RoutePreference,
     /// The route in use while the device is connected or being dialed, otherwise the one a
@@ -339,13 +345,52 @@ pub struct EffectiveStream {
     pub size_source: &'static str,
     /// `auto`, `hardware` or `software`.
     pub encoder: String,
+    /// The scaling mode asked for: `fit`, `fill`, `oneToOne` or `stretch`.
+    pub scaling: String,
+    /// The scaling mode in effect. Fill and 1:1 run as `fit` until the stream layer can take
+    /// a part of the display.
+    pub scaling_effective: String,
+    pub allow_upscale: bool,
+    /// The display the stream captures, when the displays could be listed.
+    pub source_display_id: Option<String>,
+    pub source_width: Option<u32>,
+    pub source_height: Option<u32>,
+    /// The display saved for the device is not attached; another one is used. Its id.
+    pub source_missing: Option<String>,
+    /// The device's screen size the picture is fitted to.
+    pub view_width: u16,
+    pub view_height: u16,
+    /// The frame and crop the scaling mode gives. `None` when the size is set by hand or the
+    /// source display is not known.
+    pub plan: Option<stream_geometry::Plan>,
+    /// What the device ends up showing, in words.
+    pub shown: Option<String>,
+    /// Why the mode in effect is not the one asked for.
+    pub scaling_note: Option<String>,
 }
+
+/// Whether the stream layer can capture a part of the display instead of all of it. Fill and
+/// 1:1 need it; until it can they run as fit.
+pub const STREAM_TAKES_SOURCE_CROP: bool = false;
 
 /// Stream size used when neither the user nor the device names one.
 pub const DEFAULT_STREAM_SIZE: (u16, u16) = (2560, 1600);
 
-/// Resolves the stream of a device record against the host settings.
+/// Resolves the stream of a device record against the host settings and the display the
+/// device drives right now.
 pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> EffectiveStream {
+    // Unit tests resolve without looking at the machine's displays.
+    let target = if cfg!(test) { None } else { Some(crate::display_layout::resolve_target(record.target_display_id.as_deref())) };
+    effective_stream_on(record, defaults, target.as_ref())
+}
+
+/// `effective_stream` for a given source display. Without one (`None`, or the displays cannot
+/// be listed) the frame is the size named for the device, as it is.
+pub fn effective_stream_on(
+    record: &DeviceRecord,
+    defaults: &HostSettings,
+    target: Option<&crate::display_layout::ResolvedTarget>,
+) -> EffectiveStream {
     let settings = record.stream.resolve(defaults);
     let reported = record
         .display_caps
@@ -359,7 +404,7 @@ pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> Effec
                 .map(|(width, height)| (width.min(u16::MAX as u32) as u16, height.min(u16::MAX as u32) as u16))
                 .filter(|(width, height)| *width > 0 && *height > 0)
         });
-    let (size, size_source) = if let Some(size) = record.stream.size() {
+    let (named, named_source) = if let Some(size) = record.stream.size() {
         (size, "stream")
     } else if let Some(mode) = record.display_mode {
         ((mode.width, mode.height), "displayMode")
@@ -368,6 +413,77 @@ pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> Effec
     } else {
         (DEFAULT_STREAM_SIZE, "default")
     };
+    let requested_mode = stream_geometry::ScalingMode::from_name(&settings.scaling_mode).unwrap_or_default();
+    // The source as the desktop sees it: a display turned to portrait is taller than wide.
+    let source = target
+        .and_then(|target| target.display.as_ref())
+        .map(|display| (display.width.max(0) as u32, display.height.max(0) as u32))
+        .filter(|(width, height)| *width > 0 && *height > 0);
+    // The screen the picture is fitted to: what the device reported, else the size named.
+    // A device reports its panel in its natural orientation (portrait for many tablets),
+    // which says nothing about how it is held, so the size is only a box: its long side goes
+    // along the source's long side. The picture's shape and orientation come from the source.
+    let view = reported.unwrap_or(named);
+    let view = match source {
+        Some((width, height)) => {
+            let (long, short) = (view.0.max(view.1), view.0.min(view.1));
+            if width >= height { (long, short) } else { (short, long) }
+        }
+        None => view,
+    };
+    // A size set by hand is used as it is. Otherwise the scaling mode decides it from the
+    // display and the device's screen, so the picture keeps its proportions.
+    let plan = source.filter(|_| named_source != "stream").map(|source| {
+        stream_geometry::plan(
+            source,
+            (view.0 as u32, view.1 as u32),
+            requested_mode,
+            settings.allow_upscale,
+            stream_geometry::Anchor::CENTER,
+            STREAM_TAKES_SOURCE_CROP,
+        )
+    });
+    let (size, size_source) = match &plan {
+        Some(plan) => (
+            (plan.frame_width.min(u16::MAX as u32 & !1) as u16, plan.frame_height.min(u16::MAX as u32 & !1) as u16),
+            "scaling",
+        ),
+        None => (named, named_source),
+    };
+    let other_shape = |a: (u32, u32), b: (u32, u32)| (a.0 as u64 * b.1 as u64).abs_diff(b.0 as u64 * a.1 as u64) * 100 > a.0 as u64 * b.1 as u64;
+    let mut notes: Vec<String> = Vec::new();
+    match &plan {
+        Some(plan) if plan.mode != plan.requested => notes.push(
+            "This mode needs the stream to show a part of the display, which it cannot do yet. Fit is used until it can.".to_string(),
+        ),
+        None if named_source == "stream" => {
+            notes.push("The stream size is set by hand, so the scaling mode is not used.".to_string());
+            if let Some(source) = source.filter(|source| other_shape(*source, (named.0 as u32, named.1 as u32))) {
+                notes.push(format!(
+                    "{}x{} has other proportions than the display ({}x{}): this distorts the picture.",
+                    named.0, named.1, source.0, source.1
+                ));
+            }
+        }
+        _ => {}
+    }
+    if let (Some(mode), Some(source)) = (record.display_mode, source) {
+        if other_shape(source, (mode.width as u32, mode.height as u32)) {
+            notes.push(if requested_mode == stream_geometry::ScalingMode::Stretch {
+                format!(
+                    "The display mode saved for this device ({}x{}) has other proportions than the display it shows ({}x{}).",
+                    mode.width, mode.height, source.0, source.1
+                )
+            } else {
+                format!(
+                    "The display mode saved for this device ({}x{}) has other proportions than the display it shows ({}x{}). \
+                     Using it as the stream size would distort the picture, so the stream follows the display.",
+                    mode.width, mode.height, source.0, source.1
+                )
+            });
+        }
+    }
+    let scaling_note = (!notes.is_empty()).then(|| notes.join(" "));
     let (device_max_hz, device_max_source) = device_max_fps(record, &settings.codec, size);
     let manual = record.stream.manual_max_fps == Some(true) && record.stream.refresh_cap_hz.is_some();
     let auto = !manual && record.stream.refresh_auto == Some(true);
@@ -396,6 +512,18 @@ pub fn effective_stream(record: &DeviceRecord, defaults: &HostSettings) -> Effec
         height: size.1,
         size_source,
         encoder: record.stream.encoder.clone().unwrap_or_else(|| "auto".to_string()),
+        scaling: requested_mode.name().to_string(),
+        scaling_effective: plan.as_ref().map_or(requested_mode, |plan| plan.mode).name().to_string(),
+        allow_upscale: settings.allow_upscale,
+        source_display_id: target.and_then(|target| target.display.as_ref()).map(|display| display.id.clone()),
+        source_width: source.map(|source| source.0),
+        source_height: source.map(|source| source.1),
+        source_missing: target.and_then(|target| target.missing.clone()),
+        view_width: view.0,
+        view_height: view.1,
+        shown: plan.as_ref().map(stream_geometry::describe),
+        plan,
+        scaling_note,
     }
 }
 
@@ -430,6 +558,23 @@ fn device_max_fps(record: &DeviceRecord, codec: &str, size: (u16, u16)) -> (Opti
 /// `effective_stream` for a saved device; `None` when the id is not in the registry.
 pub fn effective_stream_of(device_id: &str, defaults: &HostSettings) -> Option<EffectiveStream> {
     device_store::get(device_id).map(|record| effective_stream(&record, defaults))
+}
+
+/// The "Pointer mapping" diagnostics of a device: where its touch and pen positions land.
+/// For a device that is not connected it is what would apply when it connects.
+pub fn pointer_mapping_of(device_id: &str) -> Option<crate::pointer_map::PointerMappingView> {
+    if let Some(view) = host_transport::pointer_mapping_view(device_id) {
+        return Some(view);
+    }
+    let record = device_store::get(device_id)?;
+    let view = record
+        .display_caps
+        .as_ref()
+        .map(|caps| (caps.current_width as u32, caps.current_height as u32))
+        .filter(|(width, height)| *width > 0 && *height > 0)
+        .or_else(|| record.screen_width.zip(record.screen_height).filter(|(width, height)| *width > 0 && *height > 0));
+    let resolved = crate::pointer_map::resolve(device_id, record.target_display_id.as_deref(), false, view, false);
+    Some(crate::pointer_map::view_of(&resolved, None, false))
 }
 
 /// Says where a stream asks for more than the device reported it can show or decode. Sizes
@@ -624,6 +769,12 @@ fn view_of(
         None => "idle",
     };
     let usb_mode = effective_usb_mode(record);
+    let usb_mode_resolved = match usb_mode {
+        UsbMode::Auto => usb_transport::mode_in_use(&record.id)
+            .unwrap_or_else(|| usb_transport::resolve(usb_mode, record.adb_serial.as_deref())),
+        concrete => concrete,
+    };
+    let usb_mode_report = usb_transport::transport_for(usb_mode_resolved).availability(record.adb_serial.as_deref());
     let attached = usb_attached(record);
     // A link that is up or being dialed says which route it uses; otherwise the next one.
     let live_route = link
@@ -697,8 +848,10 @@ fn view_of(
         discovered: false,
         usb: None,
         usb_mode,
+        usb_mode_resolved,
         usb_mode_setting: record.usb_mode_setting(),
-        usb_mode_available: usb_transport::transport_for(usb_mode).info().available,
+        usb_mode_available: usb_mode_report.available,
+        usb_mode_note: usb_mode_report.note,
         preferred_route: record.route_preference(),
         route: live_route.or_else(|| route_of(record)),
         routes: RoutesView {
@@ -823,8 +976,8 @@ pub struct NewDevice {
     pub preferred_route: Option<String>,
 }
 
-/// Reads a USB mode argument: `adb`, `accessory`, or `default` / empty for "follow the host
-/// default".
+/// Reads a USB mode argument: `auto`, `adb`, `accessory`, `tether`, or `default` / empty for
+/// "follow the host default".
 fn parse_usb_mode_setting(name: &str) -> Result<Option<UsbMode>, String> {
     let name = name.trim();
     if name.is_empty() || name.eq_ignore_ascii_case("default") {
@@ -832,7 +985,7 @@ fn parse_usb_mode_setting(name: &str) -> Result<Option<UsbMode>, String> {
     }
     UsbMode::parse(name)
         .map(Some)
-        .ok_or_else(|| format!("Unknown USB mode \"{name}\". Use adb, accessory or default."))
+        .ok_or_else(|| format!("Unknown USB mode \"{name}\". Use auto, adb, accessory, tether or default."))
 }
 
 fn parse_route_preference(name: &str) -> Result<RoutePreference, String> {
@@ -1777,16 +1930,117 @@ mod tests {
         assert_eq!(json["routes"]["usb"], true);
         assert_eq!(json["routes"]["wifi"], false);
 
-        // Without a mode of its own a device follows the host default, which works.
+        assert_eq!(json["usbModeResolved"], "accessory");
+
+        // Without a mode of its own a device follows the host default: automatic, which
+        // resolves to the one mode this build can use.
         device.usb_mode = None;
         let json = serde_json::to_value(view_of(&device, None, None, 0)).unwrap();
-        assert_eq!(json["usbMode"], "adb");
+        assert_eq!(json["usbMode"], "auto");
+        assert_eq!(json["usbModeResolved"], "adb");
         assert_eq!(json["usbModeSetting"], serde_json::Value::Null);
         assert_eq!(json["usbModeAvailable"], true);
     }
 
     fn caps() -> DisplayCapsPacket {
         crate::protocol::client_sim::sample_display_caps()
+    }
+
+    fn showing(width: i32, height: i32, rotation: u16) -> crate::display_layout::ResolvedTarget {
+        crate::display_layout::ResolvedTarget {
+            capture_id: Some(r"\\.\DISPLAY4".to_string()),
+            display: Some(crate::display_layout::DisplayLayout {
+                id: r"\\.\DISPLAY4".to_string(),
+                name: "Test".to_string(),
+                active: true,
+                primary: false,
+                is_virtual: false,
+                left: 347,
+                top: -1080,
+                width,
+                height,
+                refresh_hz: 60,
+                rotation,
+            }),
+            source: "device",
+            missing: None,
+        }
+    }
+
+    fn sized(width: u32, height: u32) -> DeviceRecord {
+        let mut device = record("Shaped");
+        device.screen_width = Some(width);
+        device.screen_height = Some(height);
+        device
+    }
+
+    fn frame_of(device: &DeviceRecord, defaults: &HostSettings, source: (i32, i32)) -> (u16, u16) {
+        let stream = effective_stream_on(device, defaults, Some(&showing(source.0, source.1, 0)));
+        (stream.width, stream.height)
+    }
+
+    #[test]
+    fn the_frame_has_the_sources_shape_and_the_device_size_is_only_a_box() {
+        let defaults = HostSettings::default();
+        let upscaling = HostSettings { allow_upscale: true, ..HostSettings::default() };
+        // The reported case: a tablet whose panel is portrait by nature (1752x2800) showing a
+        // landscape 1920x1080 display. The frame was 1752x2800; it is the display's shape.
+        let tablet = sized(1752, 2800);
+        let stream = effective_stream_on(&tablet, &defaults, Some(&showing(1920, 1080, 0)));
+        assert_eq!((stream.width, stream.height, stream.size_source), (1920, 1080, "scaling"));
+        assert_eq!((stream.view_width, stream.view_height), (2800, 1752));
+        assert_eq!((stream.source_width, stream.source_height), (Some(1920), Some(1080)));
+        assert_eq!(stream.shown.as_deref(), Some("1920x1080 -> 2800x1575 on the device (sent as 1920x1080), bars top and bottom"));
+        assert_eq!(frame_of(&tablet, &upscaling, (1920, 1080)), (2800, 1574));
+        // The same device reporting itself landscape gives the same frames.
+        assert_eq!(frame_of(&sized(2800, 1752), &defaults, (1920, 1080)), (1920, 1080));
+        assert_eq!(frame_of(&sized(2800, 1752), &upscaling, (1920, 1080)), (2800, 1574));
+        // A device that is landscape by nature showing a display turned to portrait: the box
+        // is turned with the source, never the frame squeezed into the other orientation.
+        let rotated = effective_stream_on(&sized(2800, 1752), &defaults, Some(&showing(1080, 1920, 90)));
+        assert_eq!((rotated.width, rotated.height), (1080, 1920));
+        assert_eq!((rotated.view_width, rotated.view_height), (1752, 2800));
+        assert_eq!(frame_of(&sized(2800, 1752), &upscaling, (1080, 1920)), (1574, 2800));
+        // A larger source is scaled down into the box in its own shape.
+        assert_eq!(frame_of(&tablet, &defaults, (3840, 2160)), (2800, 1574));
+        assert_eq!(frame_of(&tablet, &defaults, (2560, 1440)), (2560, 1440));
+        // Square-ish: a square source on the tablet, and a wide source on a square device.
+        assert_eq!(frame_of(&tablet, &defaults, (1600, 1600)), (1600, 1600));
+        assert_eq!(frame_of(&tablet, &upscaling, (1600, 1600)), (1752, 1752));
+        assert_eq!(frame_of(&sized(1200, 1200), &defaults, (1920, 1080)), (1200, 674));
+        // Stretch is the only mode that takes the device's shape.
+        let stretch = HostSettings { scaling_mode: "stretch".into(), ..HostSettings::default() };
+        assert_eq!(frame_of(&tablet, &stretch, (1920, 1080)), (2800, 1752));
+        // Fill and 1:1 run as fit for now, and say so.
+        let mut filled = sized(1752, 2800);
+        filled.stream = StreamOverrides { scaling: Some("fill".into()), ..StreamOverrides::default() };
+        let stream = effective_stream_on(&filled, &defaults, Some(&showing(1920, 1080, 0)));
+        assert_eq!((stream.scaling.as_str(), stream.scaling_effective.as_str()), ("fill", "fit"));
+        assert_eq!((stream.width, stream.height), (1920, 1080));
+        assert!(stream.scaling_note.unwrap().contains("Fit is used"));
+    }
+
+    #[test]
+    fn a_hand_set_size_or_display_mode_of_another_shape_is_called_out() {
+        let defaults = HostSettings::default();
+        // A stream size set by hand is used as it is, and a distorting one is named.
+        let mut device = sized(1752, 2800);
+        device.stream = StreamOverrides { width: Some(1752), height: Some(2800), ..StreamOverrides::default() };
+        let stream = effective_stream_on(&device, &defaults, Some(&showing(1920, 1080, 0)));
+        assert_eq!((stream.width, stream.height, stream.size_source), (1752, 2800, "stream"));
+        assert!(stream.scaling_note.unwrap().contains("distorts the picture"));
+        // A saved display mode of another shape no longer sets the frame; the note says why.
+        let mut device = sized(1752, 2800);
+        device.display_mode = Some(DisplayModeSetting { width: 2800, height: 1752, refresh_hz: 60 });
+        let stream = effective_stream_on(&device, &defaults, Some(&showing(1920, 1080, 0)));
+        assert_eq!((stream.width, stream.height), (1920, 1080));
+        assert!(stream.scaling_note.unwrap().contains("would distort the picture"));
+        // The same shape: nothing to say.
+        device.display_mode = Some(DisplayModeSetting { width: 3840, height: 2160, refresh_hz: 60 });
+        assert_eq!(effective_stream_on(&device, &defaults, Some(&showing(1920, 1080, 0))).scaling_note, None);
+        // Without a known source the size named for the device is used as before.
+        let unknown = effective_stream_on(&sized(1752, 2800), &defaults, None);
+        assert_eq!((unknown.width, unknown.height, unknown.size_source), (1752, 2800, "device"));
     }
 
     #[test]
@@ -2019,13 +2273,14 @@ mod tests {
         )
         .is_err());
 
-        // Accessory mode is offered but does not exist yet: connecting says so and stops.
+        // Accessory mode for a device that is not on the bus: connecting says what is missing.
         let error = connect_device(&first.id).unwrap_err();
-        assert!(error.contains("not available yet in this build"), "{error}");
+        assert!(error.contains("Direct USB accessory cannot be used"), "{error}");
         let shown = view(&first.id).unwrap();
         assert_eq!(shown.state, LinkState::Error);
-        assert_eq!(shown.state_reason_code.as_deref(), Some("usbModeUnavailable"));
+        assert_eq!(shown.state_reason_code.as_deref(), Some("unreachable"));
         assert!(!shown.usb_mode_available);
+        assert!(!shown.usb_mode_note.is_empty());
         assert!(shown.usb_forward.is_none());
 
         // The mode and the route can be changed afterwards.

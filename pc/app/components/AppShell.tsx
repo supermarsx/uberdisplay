@@ -8,7 +8,11 @@ import { useEffect, useRef } from "react";
 import { HostProvider, platformLabel, titleCase, useHost } from "../lib/host";
 import TitleBar from "./TitleBar";
 import { ToastProvider } from "./Toast";
+import ErrorBoundary from "./ErrorBoundary";
+import { GlobalErrorHandlers, StoreNotices } from "./Failure";
 import { Status, type Tone } from "./ui";
+import FirstRun, { Splash } from "./FirstRun";
+import PairDialog from "./PairDialog";
 import {
   DevicesIcon,
   DiagnosticsIcon,
@@ -19,6 +23,7 @@ import {
   SettingsIcon,
   AboutIcon,
 } from "./icons";
+import HelpShortcuts, { HelpIcon } from "../help/HelpShortcuts";
 
 type NavItem = {
   href: string;
@@ -36,6 +41,7 @@ export const NAV: NavItem[] = [
   { href: "/settings", view: "settings", label: "Settings", icon: SettingsIcon },
   { href: "/diagnostics", view: "diagnostics", label: "Diagnostics", icon: DiagnosticsIcon },
   { href: "/about", view: "about", label: "About", icon: AboutIcon },
+  { href: "/help", view: "help", label: "Help", icon: HelpIcon },
 ];
 
 const normalise = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "").replace(/\.html$/, "") : path);
@@ -75,7 +81,7 @@ function StatusBar() {
 
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = normalise(usePathname() ?? "/");
-  const { refreshStatus, backend, platform } = useHost();
+  const { refreshStatus, backend, backendError, stale, platform } = useHost();
   // The driver view is Windows-only; it stays listed until the host says otherwise.
   const items = NAV.filter((item) => item.view !== "driver" || platform === "windows" || platform === "unknown");
   const scroller = useRef<HTMLDivElement>(null);
@@ -98,6 +104,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <TitleBar />
+      <HelpShortcuts />
       <div className="frame">
         <nav className="sidebar" aria-label="Views">
           <p className="sidebar-label">Host</p>
@@ -123,17 +130,32 @@ function Frame({ children }: { children: React.ReactNode }) {
               {backend === "offline" && (
                 <div className="banner error" role="alert">
                   <p>
-                    <strong>The host backend is not reachable.</strong> This window shows the interface only: values
-                    are empty and actions will fail until the host answers.
+                    <strong>The host backend is not reachable.</strong>{" "}
+                    {stale.has("status") && stale.size > 0
+                      ? "The values shown are the last ones that were read and may be out of date. Actions will fail until the host answers."
+                      : "This window shows the interface only: values are empty and actions will fail until the host answers."}
+                    {backendError ? ` Reason: ${backendError}` : ""}
                   </p>
                   <button className="button small" type="button" onClick={() => refreshStatus()}>
                     Try again
                   </button>
                 </div>
               )}
+              {backend === "online" && stale.size > 0 && (
+                <div className="banner warning" role="status">
+                  <p>
+                    <strong>Some values could not be refreshed.</strong> The last ones that were read are shown and may be out of
+                    date ({Array.from(stale).join(", ")}). They are read again every few seconds.
+                  </p>
+                </div>
+              )}
+              <StoreNotices />
               {/* Keyed by view, so each one fades and settles in (globals.css: view-in). */}
               <div className="view-transition" key={current.href}>
-                {children}
+                {/* A view that throws is replaced by its failure; the shell and the other views keep working. */}
+                <ErrorBoundary what={`The ${current.label} view`} resetKey={pathname}>
+                  {children}
+                </ErrorBoundary>
               </div>
             </main>
           </div>
@@ -149,10 +171,17 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <HostProvider>
-      <ToastProvider>
-        <Frame>{children}</Frame>
-      </ToastProvider>
-    </HostProvider>
+    // The outer boundary catches a failure in the shell itself; only reloading the window helps then.
+    <ErrorBoundary what="The app window" reloadLabel="Reload the window" onReload={() => window.location.reload()}>
+      <GlobalErrorHandlers />
+      <HostProvider>
+        <ToastProvider>
+          <Frame>{children}</Frame>
+          <PairDialog />
+          <FirstRun />
+          <Splash />
+        </ToastProvider>
+      </HostProvider>
+    </ErrorBoundary>
   );
 }

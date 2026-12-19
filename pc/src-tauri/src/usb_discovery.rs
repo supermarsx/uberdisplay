@@ -87,7 +87,8 @@ pub struct UsbSettings {
     /// Also save and connect tablets this host has never seen. Off by default.
     #[serde(default)]
     pub auto_connect_new: bool,
-    /// The USB mode of devices that have none of their own: `adb` or `accessory`.
+    /// The USB mode of devices that have none of their own: `auto` (the best available mode,
+    /// the default), `adb`, `accessory` or `tether`.
     #[serde(default)]
     pub default_mode: UsbMode,
 }
@@ -97,7 +98,7 @@ impl Default for UsbSettings {
         Self {
             auto_connect: true,
             auto_connect_new: false,
-            default_mode: UsbMode::Adb,
+            default_mode: UsbMode::Auto,
         }
     }
 }
@@ -130,11 +131,7 @@ pub fn set_settings(settings: UsbSettings) -> Result<UsbSettings, String> {
         state.path.clone()
     });
     if let Some(path) = path {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-        }
-        let payload = serde_json::to_string_pretty(&settings).map_err(|err| err.to_string())?;
-        std::fs::write(path, payload).map_err(|err| err.to_string())?;
+        crate::store_io::save_json(&path, &settings)?;
     }
     crate::host_transport::notify_changed();
     Ok(settings)
@@ -142,9 +139,14 @@ pub fn set_settings(settings: UsbSettings) -> Result<UsbSettings, String> {
 
 fn load_settings(dir: &Path) {
     let path = dir.join(SETTINGS_FILE);
-    let saved = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<UsbSettings>(&text).ok());
+    let saved = match crate::store_io::read_json::<UsbSettings>(&path) {
+        crate::store_io::Loaded::Value(saved) => Some(saved),
+        crate::store_io::Loaded::Missing => None,
+        crate::store_io::Loaded::Recovered { reason, backup } => {
+            crate::store_io::note_recovered("USB settings", &path, &reason, backup.as_deref());
+            None
+        }
+    };
     with_settings(|state| {
         if let Some(saved) = saved {
             state.settings = saved;
@@ -1046,7 +1048,7 @@ mod tests {
         let defaults = UsbSettings::default();
         assert!(defaults.auto_connect);
         assert!(!defaults.auto_connect_new);
-        assert_eq!(defaults.default_mode, UsbMode::Adb);
+        assert_eq!(defaults.default_mode, UsbMode::Auto);
         // Older or partial files load with the defaults for what they lack.
         let partial: UsbSettings = serde_json::from_str(r#"{"defaultMode":"accessory"}"#).unwrap();
         assert!(partial.auto_connect && !partial.auto_connect_new);
@@ -1054,7 +1056,10 @@ mod tests {
         let json = serde_json::to_value(&defaults).unwrap();
         assert_eq!(json["autoConnect"], true);
         assert_eq!(json["autoConnectNew"], false);
-        assert_eq!(json["defaultMode"], "adb");
+        assert_eq!(json["defaultMode"], "auto");
+        // A file that names a mode keeps it.
+        let explicit: UsbSettings = serde_json::from_str(r#"{"defaultMode":"adb"}"#).unwrap();
+        assert_eq!(explicit.default_mode, UsbMode::Adb);
     }
 
     #[test]

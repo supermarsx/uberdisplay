@@ -31,6 +31,10 @@ pub const CAP_FLAG_MOUSE_EVENT: u32 = 1 << 3;
 /// Bit 2 in the other direction means "the host wants `DisplayCaps`"; a device never sets
 /// that meaning, so the bit is free in its own packets.
 pub const DEVICE_FLAG_HOST_INFO: u32 = 1 << 2;
+/// In the device's flags: the `x`/`y` of its `Touch` and `Pen` packets are relative to the
+/// picture as it shows it, not to its whole screen. The host must not compensate for the
+/// device's bars itself.
+pub const DEVICE_FLAG_PICTURE_RECT: u32 = 1 << 3;
 pub const HOST_CAP_FLAGS: u32 =
     CAP_FLAG_DEVICE_INFO | CAP_FLAG_PROFILE_SYNC | CAP_FLAG_DISPLAY_CAPS | CAP_FLAG_MOUSE_EVENT;
 

@@ -203,6 +203,30 @@ code,
   scrollbar-color: var(--border) transparent;
 }
 
+/* The same scrollbar for engines that only read the prefixed parts. */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 5px;
+    background: var(--border);
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--hairline);
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1143,25 +1167,265 @@ fieldset.field > legend {
   font-variant-numeric: tabular-nums;
 }
 
-select.input {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: var(--s6);
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-2) 50%),
-    linear-gradient(135deg, var(--text-2) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
+/* Number boxes never show the browser's own step arrows; NumberField draws the app's. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
 }
 
-select.input option {
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+.number-field {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+}
+
+.setting-row .number-field {
+  width: 9rem;
+}
+
+.number-field .input {
+  width: 100%;
+  padding-right: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.number-steps {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: flex;
+  flex-direction: column;
+  width: 24px;
+  border-left: 1px solid var(--border);
+}
+
+.number-steps button {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: var(--raised);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.number-steps button:first-child {
+  border-bottom: 1px solid var(--border);
+  border-top-right-radius: 3px;
+}
+
+.number-steps button:last-child {
+  border-bottom-right-radius: 3px;
+}
+
+.number-steps button:hover:not(:disabled) {
+  background: var(--raised-high);
+  color: var(--gold);
+}
+
+.number-steps button:disabled {
+  color: var(--border);
+  cursor: not-allowed;
+}
+
+/* Dropdown (components/Select.tsx). The trigger is a plate like a button, with the value in
+   body type like an input; the list is a surface with a gold hairline. */
+.select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 var(--s3);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  font: 400 14px/1.2 var(--font);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.setting-row .select {
+  width: auto;
+  min-width: 9rem;
+  max-width: 100%;
+}
+
+.select:hover:not(:disabled),
+.select[data-open] {
+  background: var(--raised-high);
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.select:disabled {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+
+.select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-value.placeholder {
+  color: var(--text-2);
+}
+
+.select-chevron {
+  flex: none;
+  color: var(--gold);
+  transition: transform 120ms ease;
+}
+
+.select[data-open] .select-chevron {
+  transform: rotate(180deg);
+}
+
+.select:disabled .select-chevron {
+  color: var(--text-2);
+}
+
+.select-list {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: var(--s1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
+  box-shadow: var(--shadow);
+  font: 400 14px/1.3 var(--font);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+  transform-origin: top center;
+  animation: select-in 110ms ease-out;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* Checkbox: a small engraved square, not a pill switch */
-.check {
+.select-list.up {
+  transform-origin: bottom center;
+}
+
+@keyframes select-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.select-option {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-height: 32px;
+  padding: 7px var(--s3) 7px var(--s2);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.select-option[data-active] {
+  background: var(--raised-high);
+}
+
+.select-option[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.select-option[aria-disabled="true"] {
+  color: var(--text-2);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.select-tick {
+  flex: none;
+  margin-top: 2px;
+  color: var(--gold);
+}
+
+.select-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.select-option-text small {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.select-group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.select-group + .select-group,
+.select-option + .select-group {
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--border);
+}
+
+.select-group-label {
+  padding: 6px var(--s3) 4px var(--s2);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Tick box: a real checkbox drawn as an engraved square. The tick is an SVG stroke that
+   draws itself in; a dash stands for "some, not all". */
+.check,
+.radio,
+.switch {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -1171,58 +1435,230 @@ select.input option {
   cursor: pointer;
 }
 
-.check input {
+.check-box {
+  position: relative;
   flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.check-box input {
   appearance: none;
   -webkit-appearance: none;
-  display: inline-grid;
-  place-content: center;
+  position: absolute;
+  inset: 0;
   width: 18px;
   height: 18px;
   margin: 0;
   border: 1px solid var(--gold);
   border-radius: 3px;
-  background: var(--bg);
+  background: var(--raised-high);
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.check input::after {
-  content: "";
-  width: 9px;
-  height: 5px;
-  margin-top: -2px;
-  border-left: 2px solid var(--bg);
-  border-bottom: 2px solid var(--bg);
-  transform: rotate(-45deg) scale(0);
-  transition: transform 100ms ease;
+.check-box svg {
+  position: absolute;
+  inset: 1px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
 }
 
-.check input:checked {
-  border-color: var(--text);
-  background: var(--text);
+.check-tick,
+.check-dash {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 120ms ease-out;
 }
 
-.check input:checked::after {
-  transform: rotate(-45deg) scale(1);
+.check-box input:checked + svg .check-tick,
+.check-box input:indeterminate + svg .check-dash {
+  stroke-dashoffset: 0;
 }
 
-.check input:hover {
-  border-color: var(--text);
+.check-box input:indeterminate + svg .check-tick {
+  stroke-dashoffset: 1;
 }
 
-.check input:disabled {
+.check-box input:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px var(--gold);
+}
+
+.check-box input:checked:not(:disabled),
+.check-box input:indeterminate:not(:disabled) {
+  background: color-mix(in srgb, var(--gold) 22%, var(--raised-high));
+}
+
+.check-box input:focus-visible,
+.radio input:focus-visible + .radio-dot,
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.check-box input:disabled {
   border-color: var(--border);
+  background: var(--raised);
   cursor: not-allowed;
 }
 
-.check input:disabled:checked {
-  background: var(--text-2);
+.check-box input:disabled + svg .check-tick,
+.check-box input:disabled + svg .check-dash {
+  stroke: var(--text-2);
 }
 
-.check:has(input:disabled) {
+.check:has(input:disabled),
+.radio:has(input:disabled),
+.switch:has(input:disabled) {
   color: var(--text-2);
   cursor: not-allowed;
+}
+
+/* Radio: the input covers the drawn ring and is itself invisible. */
+.radio,
+.switch {
+  position: relative;
+}
+
+.radio input,
+.switch input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.radio-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  background: var(--raised-high) radial-gradient(circle, var(--text) 0 4px, transparent 4.5px) center / 0 0 no-repeat;
+  transition: background-size 120ms ease-out, box-shadow 120ms ease;
+}
+
+.radio input:checked + .radio-dot {
+  background-size: 100% 100%;
+}
+
+.radio:hover input:not(:disabled) + .radio-dot,
+.switch:hover input:not(:disabled) + .switch-track {
+  box-shadow: 0 0 0 1px var(--gold);
+}
+
+.radio input:disabled + .radio-dot,
+.switch input:disabled + .switch-track {
+  border-color: var(--border);
+  background-color: var(--raised);
+}
+
+.switch-track {
+  flex: none;
+  width: 34px;
+  height: 18px;
+  padding: 2px;
+  border: 1px solid var(--gold);
+  border-radius: 9px;
+  background: var(--raised-high);
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.switch-thumb {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform 120ms ease-out, background-color 120ms ease;
+}
+
+.switch input:checked + .switch-track {
+  background: color-mix(in srgb, var(--gold) 30%, var(--raised-high));
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  background: var(--text);
+  transform: translateX(16px);
+}
+
+/* Range slider: a hairline track filled in gold up to the thumb (--fill is set inline). */
+.slider {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 120px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.setting-row .slider {
+  width: 12rem;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--gold) 0 var(--fill, 0%), var(--raised-high) var(--fill, 0%) 100%);
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  background: var(--raised-high);
+  transition: box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.slider::-moz-range-track {
+  height: 4px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--gold) 0 var(--fill, 0%), var(--raised-high) var(--fill, 0%) 100%);
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  background: var(--raised-high);
+}
+
+.slider:hover:not(:disabled)::-webkit-slider-thumb,
+.slider:active:not(:disabled)::-webkit-slider-thumb {
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .checks {
@@ -1277,8 +1713,17 @@ select.input option {
 }
 
 .segmented label:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--gold);
   outline-offset: -4px;
+}
+
+.segmented label:has(input:disabled) {
+  color: var(--text-2);
+  cursor: not-allowed;
+}
+
+.segmented input:disabled {
+  cursor: not-allowed;
 }
 
 details.disclosure {
@@ -2105,4 +2550,160 @@ dialog.sheet form {
   .hourglass-sand-top { transform: translateY(3.5px); }
   .hourglass-sand-bottom { transform: translateY(3.5px); }
   .hourglass-stream { opacity: 0; }
+}
+
+/* Diagnostics: where a device's touch and pen positions land. */
+.pointer-mapping {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.pointer-mapping-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pointer-points {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pointer-points caption {
+  padding-bottom: 6px;
+  text-align: left;
+  color: var(--text-2);
+}
+
+.pointer-points th,
+.pointer-points td {
+  padding: 4px 10px 4px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pointer-points th {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Failure states: a view or card that could not be shown, inline errors, stale marks. */
+.failure {
+  display: grid;
+  gap: 10px;
+  max-width: 640px;
+  margin: 24px auto;
+  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+}
+
+.failure.compact {
+  margin: 0;
+  padding: 14px 16px;
+  box-shadow: none;
+}
+
+.failure-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.failure-reason {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.failure-details {
+  max-height: 220px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  user-select: text;
+}
+
+.inline-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-control);
+}
+
+.inline-error.warning {
+  border-color: var(--gold);
+}
+
+.inline-error-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.inline-error-hint {
+  color: var(--text-2);
+}
+
+.stale-mark {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.disabled-reason {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.disabled-reason-text {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.banner.warning {
+  border-color: var(--gold);
+}
+
+.banner-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.toast--warning .toast-dot {
+  background: var(--gold);
 }

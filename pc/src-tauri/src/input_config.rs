@@ -9,7 +9,6 @@
 //! Safe default: the master switch is on, but keyboard, touch and pen are off, so nothing a
 //! device sends is injected until the owner turns a kind on (for every device, or for one).
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -268,14 +267,11 @@ fn store() -> &'static Mutex<Store> {
     })
 }
 
-/// Reads the saved defaults from `dir`. A missing or unreadable file gives the safe defaults;
-/// fields an older file does not have take their default.
+/// Reads the saved defaults from `dir`. A missing file gives the safe defaults (remote input
+/// off); so does one that cannot be used, which is moved aside and reported. Fields an older
+/// file does not have take their default.
 pub fn load_from(dir: &Path) -> InputSettings {
-    fs::read_to_string(dir.join(SETTINGS_FILE))
-        .ok()
-        .and_then(|data| serde_json::from_str::<InputSettings>(&data).ok())
-        .unwrap_or_default()
-        .cleaned()
+    crate::store_io::load_json::<InputSettings>("Remote input defaults", &dir.join(SETTINGS_FILE)).cleaned()
 }
 
 /// Points the defaults at the app data folder and loads them. Until this runs they are the
@@ -300,11 +296,8 @@ pub fn set_defaults(settings: InputSettings) -> Result<InputSettings, String> {
     let settings = settings.cleaned();
     let mut guard = store().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(path) = &guard.path {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-        }
-        let payload = serde_json::to_string_pretty(&settings).map_err(|err| err.to_string())?;
-        fs::write(path, payload).map_err(|err| err.to_string())?;
+        // Saved first: when the save fails the settings in use stay what they were.
+        crate::store_io::save_json(path, &settings)?;
     }
     guard.settings = settings;
     Ok(settings)
@@ -319,6 +312,7 @@ pub fn set_defaults_unsaved(settings: InputSettings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const ALL_ON: InputSettings = InputSettings {
         enable_input: true,

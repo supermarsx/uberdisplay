@@ -473,6 +473,34 @@ pub fn app_probe(adb: &Path, serial: &str, package: &str) -> Result<AppProbe, St
     Ok(parse_app_probe(&output.stdout))
 }
 
+/// The device's IPv4 addresses on its own network interfaces (Wi-Fi, Ethernet), loopback
+/// left out. One read-only shell call. Used to tell that a device on the cable is the same
+/// one that announces itself on the network.
+pub fn device_ipv4_addresses(adb: &Path, serial: &str) -> Result<Vec<String>, String> {
+    let output = run_adb_within(adb, &["-s", serial, "shell", "ip -o -4 addr show 2>/dev/null"], ADB_PROBE_TIMEOUT)?;
+    Ok(parse_ipv4_addresses(&output.stdout))
+}
+
+/// Parses `ip -o -4 addr show`: one line per address, `N: name    inet A.B.C.D/len ...`.
+pub fn parse_ipv4_addresses(output: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in output.lines().take(64) {
+        let mut words = line.split_whitespace();
+        while let Some(word) = words.next() {
+            if word != "inet" {
+                continue;
+            }
+            let Some(address) = words.next().and_then(|text| text.split('/').next()) else { break };
+            let valid = address.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| !ip.is_loopback() && !ip.is_unspecified());
+            if valid && !found.iter().any(|known| known == address) {
+                found.push(address.to_string());
+            }
+            break;
+        }
+    }
+    found
+}
+
 /// Parses the output of the `app_probe` script: the pids of the app, a marker line, then the
 /// listening sockets as `ss -ltn` or `netstat -ltn` print them.
 pub fn parse_app_probe(output: &str) -> AppProbe {
@@ -635,11 +663,9 @@ fn save_ledger() {
     };
     let mut live = live_forwards();
     live.sort_by(|a, b| (&a.serial, a.local_port).cmp(&(&b.serial, b.local_port)));
-    if let Ok(payload) = serde_json::to_string_pretty(&live) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(path, payload);
+    if let Err(error) = crate::store_io::save_json(&path, &live) {
+        // Without the ledger a crash would leave these forwards behind; say so once per failure.
+        crate::event_log::warning(None, "adb.ledger.save", format!("The list of forwarded ports could not be saved: {error}"));
     }
 }
 
@@ -648,10 +674,7 @@ fn save_ledger() {
 /// Returns the ones that were removed. The command line tools never call this.
 pub fn init_ledger(dir: &Path) -> Vec<ForwardInfo> {
     let path = dir.join(LEDGER_FILE);
-    let earlier: Vec<ForwardInfo> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    let earlier: Vec<ForwardInfo> = crate::store_io::load_json("Forwarded ports list", &path);
     if let Ok(mut guard) = LEDGER_PATH.lock() {
         *guard = Some(path);
     }
