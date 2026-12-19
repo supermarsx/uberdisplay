@@ -4,7 +4,7 @@ import com.supermarsx.uberdisplay.input.touchpad.PointerAccel
 import com.supermarsx.uberdisplay.input.touchpad.TouchpadConfig
 
 /*
- * Touch gestures on the Second screen: what the gestures are, what each setting value means
+ * Touch gestures on the Second screen and on the Touchpad: what the gestures are, what each setting value means
  * and which gestures the device acts on in each touch input mode. Nothing in this file, the
  * recogniser or the dispatcher uses Android types, so all of it is unit-tested on the JVM.
  * Lengths are in dp and times in milliseconds, passed in by the caller.
@@ -49,18 +49,32 @@ enum class GestureKind { DISCRETE, MOTION, SCALAR }
 enum class Gesture(val key: String, val kind: GestureKind, val default: String) {
     TAP("gesture_tap", GestureKind.DISCRETE, "left_click"),
     DOUBLE_TAP("gesture_double_tap", GestureKind.DISCRETE, "double_click"),
+    TRIPLE_TAP("gesture_triple_tap", GestureKind.DISCRETE, "triple_click"),
+
+    /** Tap-and-a-half: a tap, then a touch that stays down and moves. */
+    TAP_DRAG("gesture_tap_drag", GestureKind.MOTION, "drag"),
     LONG_PRESS("gesture_long_press", GestureKind.DISCRETE, "right_click"),
     LONG_PRESS_DRAG("gesture_long_press_drag", GestureKind.MOTION, "drag"),
     TWO_TAP("gesture_two_tap", GestureKind.DISCRETE, "right_click"),
+
+    /** A two-finger tap, then two fingers that stay down and move. */
+    TWO_TAP_DRAG("gesture_two_tap_drag", GestureKind.MOTION, "drag_right"),
     TWO_DRAG("gesture_two_drag", GestureKind.MOTION, "scroll"),
     PINCH("gesture_pinch", GestureKind.SCALAR, "zoom"),
     ROTATE("gesture_rotate", GestureKind.SCALAR, "none"),
     THREE_TAP("gesture_three_tap", GestureKind.DISCRETE, "middle_click"),
+    THREE_DOUBLE_TAP("gesture_three_double_tap", GestureKind.DISCRETE, "none"),
+
+    /** The three-finger long press. */
     THREE_HOLD("gesture_three_hold", GestureKind.DISCRETE, "none"),
+
+    /** Three fingers moving together. While it has an action the three-finger swipes are off. */
+    THREE_DRAG("gesture_three_drag", GestureKind.MOTION, "none"),
     SWIPE3_UP("gesture_swipe3_up", GestureKind.DISCRETE, "task_view"),
     SWIPE3_DOWN("gesture_swipe3_down", GestureKind.DISCRETE, "show_desktop"),
     SWIPE3_LEFT("gesture_swipe3_left", GestureKind.DISCRETE, "switch_app"),
-    SWIPE3_RIGHT("gesture_swipe3_right", GestureKind.DISCRETE, "switch_app"),
+    SWIPE3_RIGHT("gesture_swipe3_right", GestureKind.DISCRETE, "switch_app_prev"),
+    FOUR_TAP("gesture_four_tap", GestureKind.DISCRETE, "action_center"),
     SWIPE4_UP("gesture_swipe4_up", GestureKind.DISCRETE, "task_view"),
     SWIPE4_DOWN("gesture_swipe4_down", GestureKind.DISCRETE, "show_desktop"),
     SWIPE4_LEFT("gesture_swipe4_left", GestureKind.DISCRETE, "desktop_next"),
@@ -79,8 +93,14 @@ enum class Gesture(val key: String, val kind: GestureKind, val default: String) 
         /** Windows makes these itself from real touch; the device only does on request. */
         val WINDOWS_NATIVE = setOf(LONG_PRESS, LONG_PRESS_DRAG, TWO_DRAG, PINCH, ROTATE)
 
-        /** One finger tapping is what Direct touch is: always sent as touch there. */
-        val ALWAYS_TOUCH = setOf(TAP, DOUBLE_TAP)
+        /** One finger tapping and dragging is what Direct touch is: always sent as touch there. */
+        val ALWAYS_TOUCH = setOf(TAP, DOUBLE_TAP, TRIPLE_TAP, TAP_DRAG)
+
+        /** The taps of one finger: any of them lets go of a locked drag. */
+        val ONE_TAPS = setOf(TAP, DOUBLE_TAP, TRIPLE_TAP)
+
+        /** Every gesture with the action it has until one is chosen. */
+        fun defaultActions(): Map<Gesture, GestureAction> = values().associateWith { GestureAction.parse(it.default) }
 
         fun ofKey(key: String?): Gesture? = values().firstOrNull { it.key == key }
     }
@@ -93,9 +113,13 @@ sealed class GestureAction(val value: String, val needsMouse: Boolean = false) {
     object RightClick : GestureAction("right_click", true)
     object MiddleClick : GestureAction("middle_click", true)
     object DoubleClick : GestureAction("double_click", true)
+    object TripleClick : GestureAction("triple_click", true)
 
     /** While the fingers move: the left button is held. Once: the left button is latched. */
     object Drag : GestureAction("drag", true)
+
+    /** The same with the right button. */
+    object DragRight : GestureAction("drag_right", true)
     object Scroll : GestureAction("scroll", true)
 
     /** Ctrl held on the PC plus the wheel. */
@@ -107,6 +131,13 @@ sealed class GestureAction(val value: String, val needsMouse: Boolean = false) {
     object TaskView : GestureAction("task_view")
     object ShowDesktop : GestureAction("show_desktop")
     object SwitchApp : GestureAction("switch_app")
+    object SwitchAppPrev : GestureAction("switch_app_prev")
+
+    /** Win+A: the Action Center of Windows 10, quick settings on Windows 11. */
+    object ActionCenter : GestureAction("action_center")
+
+    /** Win+N: the notification centre of Windows 11. */
+    object Notifications : GestureAction("notifications")
     object DesktopNext : GestureAction("desktop_next")
     object DesktopPrev : GestureAction("desktop_prev")
     object Keyboard : GestureAction("keyboard")
@@ -128,8 +159,9 @@ sealed class GestureAction(val value: String, val needsMouse: Boolean = false) {
 
         private val simple: List<GestureAction> by lazy {
             listOf(
-                None, LeftClick, RightClick, MiddleClick, DoubleClick, Drag, Scroll, Zoom, Back, Forward,
-                TaskView, ShowDesktop, SwitchApp, DesktopNext, DesktopPrev, Keyboard, Menu, ToggleTouch, TogglePen
+                None, LeftClick, RightClick, MiddleClick, DoubleClick, TripleClick, Drag, DragRight, Scroll, Zoom,
+                Back, Forward, TaskView, ShowDesktop, SwitchApp, SwitchAppPrev, ActionCenter, Notifications,
+                DesktopNext, DesktopPrev, Keyboard, Menu, ToggleTouch, TogglePen
             )
         }
 
@@ -162,6 +194,9 @@ sealed class GestureAction(val value: String, val needsMouse: Boolean = false) {
             TaskView -> "Win+Tab"
             ShowDesktop -> "Win+D"
             SwitchApp -> "Alt+Tab"
+            SwitchAppPrev -> "Alt+Shift+Tab"
+            ActionCenter -> "Win+A"
+            Notifications -> "Win+N"
             DesktopNext -> "Ctrl+Win+Right"
             DesktopPrev -> "Ctrl+Win+Left"
             else -> null
@@ -175,8 +210,10 @@ data class GestureConfig(
     val tapMs: Long = 300,
     /** A finger that travels further than this is moving, not tapping or holding. */
     val tapSlopDp: Float = 24f,
-    /** A second tap that starts within this time of the first makes a double-tap. */
+    /** A tap that starts within this time of the one before makes a double- or triple-tap. */
     val doubleTapMs: Long = 300,
+    /** A touch that starts within this time of a tap, and stays down, drags (tap-and-a-half). */
+    val tapDragMs: Long = 180,
     /** How long a finger rests before it is a long press; also the three-finger hold. */
     val longPressMs: Long = 500,
     /** Travel of two fingers together before they drag. */
@@ -200,14 +237,32 @@ data class GestureConfig(
      */
     val pointer: Boolean = false,
     /** Direct touch: how long a contact is held back to see whether more fingers follow. */
-    val gatherMs: Long = 80
+    val gatherMs: Long = 80,
+    /** How far one finger travels before it moves the pointer; taps of several fingers use [tapSlopDp]. */
+    val moveSlopDp: Float = tapSlopDp,
+    /**
+     * One-finger taps are reported as they happen (tap, then double-tap, then triple-tap)
+     * instead of a tap waiting to see whether another follows. Right when each is the click
+     * before plus one more; see [GestureSettings.eager].
+     */
+    val eager: Boolean = false
 )
 
 /** What the dispatcher reads from the settings. */
 data class GestureBindings(
     val actions: Map<Gesture, GestureAction> = emptyMap(),
-    /** The left button stays held after a long-press drag until the next tap. */
+    /** A drag's button stays held after the fingers lift, until the next tap. */
     val dragLock: Boolean = false,
+    /** A locked drag lets go by itself after this long without movement; 0 for never. */
+    val dragLockMs: Long = 0,
+    /** While a button is held and the finger is at the edge of the surface, the pointer keeps moving. */
+    val edgePush: Boolean = true,
+    /** Taps arrive as [GestureConfig.eager] says: a double-tap is then one more click, not two. */
+    val chained: Boolean = false,
+    /** How long a tap's button stays down so that a tap-and-a-half carries on with it. */
+    val tapHoldMs: Long = 180,
+    /** Sideways scrolling. */
+    val scrollHorizontal: Boolean = true,
     /** Natural: the content follows the fingers. */
     val naturalScroll: Boolean = true,
     /** Scroll speed, 1 = 100 %. */
@@ -250,6 +305,9 @@ class GestureSettings(
         const val KEY_TAP_MS = "gesture_tap_ms"
         const val KEY_TAP_SLOP = "gesture_tap_slop"
         const val KEY_DOUBLE_TAP_MS = "gesture_double_tap_ms"
+        const val KEY_TAP_DRAG_MS = "gesture_tap_drag_ms"
+        const val KEY_DRAG_LOCK_SECONDS = "gesture_drag_lock_seconds"
+        const val KEY_DRAG_EDGE = "gesture_drag_edge"
         const val KEY_LONG_PRESS_MS = "gesture_long_press_ms"
         const val KEY_SCROLL_SLOP = "gesture_scroll_slop"
         const val KEY_PINCH_SLOP = "gesture_pinch_slop"
@@ -296,15 +354,16 @@ class GestureSettings(
                 val keys = read(legacy).orEmpty().trim()
                 if (keys.isNotEmpty()) out[gesture.key] = GestureAction.KEYS_PREFIX + keys
             }
+            out.putAll(padMigration(read))
             return out
         }
 
         /**
-         * The gestures the device acts on. In Pointer mode every gesture with an action; a
-         * double-tap that is a double-click on top of a left-click tap is left to two taps, so
-         * a tap does not have to wait. In Direct touch one-finger taps are always touch, the
-         * gestures Windows makes itself are the device's only with [directOverride], and the
-         * rest are the device's when they have an action.
+         * The gestures the device acts on. In Pointer mode every gesture with an action. In
+         * Direct touch one finger tapping and dragging is always touch, the gestures Windows
+         * makes itself are the device's only with [directOverride], and the rest are the
+         * device's when they have an action. Three fingers either drag or swipe: while the
+         * three-finger drag has an action the three-finger swipes are left out.
          */
         fun claims(
             mode: TouchMode,
@@ -315,14 +374,58 @@ class GestureSettings(
             for (gesture in Gesture.values()) {
                 val action = actions[gesture] ?: GestureAction.None
                 if (action == GestureAction.None) continue
-                if (mode == TouchMode.POINTER) {
-                    val twoTaps = gesture == Gesture.DOUBLE_TAP && action == GestureAction.DoubleClick &&
-                        actions[Gesture.TAP] == GestureAction.LeftClick
-                    if (!twoTaps) out.add(gesture)
-                } else {
+                if (mode != TouchMode.POINTER) {
                     if (gesture in Gesture.ALWAYS_TOUCH) continue
                     if (gesture in Gesture.WINDOWS_NATIVE && !directOverride) continue
-                    out.add(gesture)
+                }
+                out.add(gesture)
+            }
+            if (Gesture.THREE_DRAG in out) out.removeAll(Gesture.SWIPES3)
+            return out
+        }
+
+        /**
+         * Whether one-finger taps can be acted on as they happen: a left-click tap whose
+         * double-tap is a double-click (or nothing) and whose triple-tap is a triple-click (or
+         * nothing). Each tap is then simply one more click and none has to wait for the next.
+         * With any other choice a tap waits for the multi-tap interval before it counts.
+         */
+        fun eager(actions: Map<Gesture, GestureAction>): Boolean {
+            val double = actions[Gesture.DOUBLE_TAP] ?: GestureAction.None
+            val triple = actions[Gesture.TRIPLE_TAP] ?: GestureAction.None
+            return actions[Gesture.TAP] == GestureAction.LeftClick &&
+                (double == GestureAction.None || double == GestureAction.DoubleClick) &&
+                (triple == GestureAction.None || triple == GestureAction.TripleClick)
+        }
+
+        /**
+         * The gesture settings the Touchpad had of its own before it used these: the action of
+         * each three- and four-finger swipe that has none stored here yet, with a custom
+         * action as its `touchpad_custom_*` key combination. Empty once done.
+         */
+        fun padMigration(read: (String) -> String?): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for (fingers in 3..4) {
+                for (direction in listOf("up", "down", "left", "right")) {
+                    val key = "gesture_swipe${fingers}_$direction"
+                    if (read(key) != null) continue
+                    val old = read("touchpad_swipe${fingers}_$direction") ?: continue
+                    val value = when (old) {
+                        "none", "task_view", "show_desktop", "switch_app", "desktop_next", "desktop_prev" -> old
+                        "custom_a", "custom_b", "custom_c" -> {
+                            val keys = read("touchpad_$old").orEmpty().trim()
+                            if (keys.isEmpty()) "none" else GestureAction.KEYS_PREFIX + keys
+                        }
+                        else -> continue
+                    }
+                    // The Touchpad's own default is not a choice anyone made.
+                    val wasDefault = old == when (direction) {
+                        "up" -> "task_view"
+                        "down" -> "show_desktop"
+                        "left" -> if (fingers == 4) "desktop_next" else "switch_app"
+                        else -> if (fingers == 4) "desktop_prev" else "switch_app"
+                    }
+                    if (!wasDefault) out[key] = value
                 }
             }
             return out
@@ -351,10 +454,13 @@ class GestureSettings(
             for (gesture in Gesture.values()) {
                 actions[gesture] = GestureAction.parse(actionValue(gesture) { reader.string(it) })
             }
+            val pointer = effective == TouchMode.POINTER
+            val tapSlop = reader.int(KEY_TAP_SLOP, 24).toFloat()
             val config = GestureConfig(
                 tapMs = reader.int(KEY_TAP_MS, 300).toLong(),
-                tapSlopDp = reader.int(KEY_TAP_SLOP, 24).toFloat(),
+                tapSlopDp = tapSlop,
                 doubleTapMs = reader.int(KEY_DOUBLE_TAP_MS, 300).toLong(),
+                tapDragMs = reader.int(KEY_TAP_DRAG_MS, 180).toLong(),
                 longPressMs = reader.int(KEY_LONG_PRESS_MS, 500).toLong(),
                 scrollSlopDp = reader.int(KEY_SCROLL_SLOP, 8).toFloat(),
                 pinchSlopDp = reader.int(KEY_PINCH_SLOP, 16).toFloat(),
@@ -364,11 +470,18 @@ class GestureSettings(
                 palm = reader.bool(KEY_PALM, false),
                 palmMajorDp = reader.int(KEY_PALM_DP, 100).toFloat(),
                 claimed = claims(effective, override, actions),
-                pointer = effective == TouchMode.POINTER
+                pointer = pointer,
+                // A pointer needs less travel to start moving than a tap may wander.
+                moveSlopDp = if (pointer) tapSlop / 2f else tapSlop,
+                eager = pointer && eager(actions)
             )
             val bindings = GestureBindings(
                 actions = actions,
                 dragLock = reader.bool(KEY_DRAG_LOCK, false),
+                dragLockMs = reader.int(KEY_DRAG_LOCK_SECONDS, 5) * 1000L,
+                edgePush = reader.bool(KEY_DRAG_EDGE, true),
+                chained = config.eager,
+                tapHoldMs = config.tapDragMs,
                 naturalScroll = reader.bool(KEY_SCROLL_NATURAL, true),
                 scrollSpeed = reader.int(KEY_SCROLL_SPEED, 100) / 100f,
                 inertiaMs = TouchpadConfig.inertiaMs(reader.string(KEY_SCROLL_INERTIA)),

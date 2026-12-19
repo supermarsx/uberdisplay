@@ -35,6 +35,12 @@
     <string name="gesture_two_drag">Two-finger drag</string>
     <string name="gesture_pinch">Pinch</string>
     <string name="gesture_rotate">Two-finger rotate</string>
+    <string name="gesture_triple_tap">Triple tap</string>
+    <string name="gesture_tap_drag">Double tap, then hold and drag</string>
+    <string name="gesture_two_tap_drag">Two-finger tap, then hold and drag</string>
+    <string name="gesture_three_double_tap">Three-finger double tap</string>
+    <string name="gesture_three_drag">Three-finger drag</string>
+    <string name="gesture_four_tap">Four-finger tap</string>
     <string name="gesture_three_tap">Three-finger tap</string>
     <string name="gesture_three_hold">Three-finger hold</string>
 

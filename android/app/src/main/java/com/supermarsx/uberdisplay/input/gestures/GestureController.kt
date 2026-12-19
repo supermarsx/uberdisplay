@@ -68,6 +68,9 @@ class GestureController(
         fun showHold(x: Float, y: Float, startAt: Long, fireAt: Long)
 
         fun clearHold()
+
+        /** A drag holds a mouse button ([held]) or has it locked with no finger down ([locked]). */
+        fun showDrag(held: Boolean, locked: Boolean) = Unit
     }
 
     var holdUi: HoldUi? = null
@@ -207,6 +210,7 @@ class GestureController(
                 if (points.isNotEmpty()) {
                     recognizer.move(now, points)
                     for (point in points) dropPalm(point.id, picture)
+                    pushAtEdge(now)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -216,11 +220,21 @@ class GestureController(
                     recognizer.up(now, id)
                     lifting = false
                     held.remove(id)
+                    if (recognizer.fingers == 0) dispatcher.edge(0f, 0f)
                 }
             }
             MotionEvent.ACTION_CANCEL -> cancel()
         }
         schedule()
+    }
+
+    /** A finger that holds a button at the edge of the screen keeps the pointer moving. */
+    private fun pushAtEdge(now: Long) {
+        if (dispatcher.holding && recognizer.moving) {
+            dispatcher.edgeAt(now, recognizer.x, recognizer.y, recognizer.width, recognizer.height)
+        } else {
+            dispatcher.edge(0f, 0f)
+        }
     }
 
     private fun isPen(event: MotionEvent, index: Int): Boolean {
@@ -277,6 +291,7 @@ class GestureController(
         forwarding = false
         deferUp = false
         holdUi?.clearHold()
+        holdUi?.showDrag(held = false, locked = false)
     }
 
     // endregion
@@ -306,6 +321,8 @@ class GestureController(
     override fun holdEnd() {
         holdUi?.clearHold()
     }
+
+    override fun follow(now: Long, active: Boolean) = dispatcher.follow(now, active)
 
     override fun release() {
         forwarding = true
@@ -384,6 +401,12 @@ class GestureController(
     }
 
     override fun fired(gesture: Gesture, action: GestureAction) = tick()
+
+    override fun drag(state: GestureDispatcher.Drag) {
+        holdUi?.showDrag(
+            held = state != GestureDispatcher.Drag.NONE, locked = state == GestureDispatcher.Drag.LOCKED
+        )
+    }
 
     override fun unavailable(gesture: Gesture, action: GestureAction) {
         // Said once in a while, not at every touch.

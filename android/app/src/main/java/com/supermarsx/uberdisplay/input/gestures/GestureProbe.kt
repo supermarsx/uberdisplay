@@ -21,6 +21,12 @@ object GestureLabels {
         Gesture.PINCH -> R.string.gesture_pinch
         Gesture.ROTATE -> R.string.gesture_rotate
         Gesture.THREE_TAP -> R.string.gesture_three_tap
+        Gesture.TRIPLE_TAP -> R.string.gesture_triple_tap
+        Gesture.TAP_DRAG -> R.string.gesture_tap_drag
+        Gesture.TWO_TAP_DRAG -> R.string.gesture_two_tap_drag
+        Gesture.THREE_DOUBLE_TAP -> R.string.gesture_three_double_tap
+        Gesture.THREE_DRAG -> R.string.gesture_three_drag
+        Gesture.FOUR_TAP -> R.string.gesture_four_tap
         Gesture.THREE_HOLD -> R.string.gesture_three_hold
         Gesture.SWIPE3_UP -> R.string.gesture_swipe3_up
         Gesture.SWIPE3_DOWN -> R.string.gesture_swipe3_down

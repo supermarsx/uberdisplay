@@ -12,7 +12,8 @@ import kotlin.math.hypot
  * after a scroll are the Touchpad's, so both feel the same.
  *
  * Call [tick] while [busy] or at [deadline]: clicks are a press and a release a moment apart,
- * and a scroll glides on after the fingers lift.
+ * a scroll glides on after the fingers lift, a locked drag lets go when its time is up and a
+ * drag at the edge of the surface keeps the pointer moving.
  */
 class GestureDispatcher(private val effects: Effects) {
     interface Effects {
@@ -42,7 +43,13 @@ class GestureDispatcher(private val effects: Effects) {
 
         /** [action] needs mouse input and the connected PC does not accept it. */
         fun unavailable(gesture: Gesture, action: GestureAction)
+
+        /** A drag holds a button, has it locked with no finger down, or neither any more. */
+        fun drag(state: Drag) = Unit
     }
+
+    /** What a drag is doing to a mouse button, for the mark on screen. */
+    enum class Drag { NONE, HELD, LOCKED }
 
     var bindings = GestureBindings()
 
@@ -55,7 +62,17 @@ class GestureDispatcher(private val effects: Effects) {
     /** Buttons held by a drag in progress or a latched drag. */
     private var held = 0
     private var latched = false
+    private var lockAt = 0L
     private var sent = 0
+    private var dragSent = Drag.NONE
+
+    /** The click of a tap is being kept down for the touch that followed it. */
+    private var suspended = false
+
+    // The pointer keeps moving while a held button's finger is at the edge of the surface.
+    private var pushX = 0f
+    private var pushY = 0f
+    private var pushAt = 0L
 
     private var fingerSpeed = 0f
     private var zooming = false
@@ -71,16 +88,26 @@ class GestureDispatcher(private val effects: Effects) {
     private var glideH = 0f
     private var glideAt = 0L
 
-    /** True while [tick] has to run every frame: a scroll is gliding. */
-    val busy: Boolean get() = gliding
+    /** True while [tick] has to run every frame: a scroll is gliding or a drag is at the edge. */
+    val busy: Boolean get() = gliding || pushing
 
-    /** When [tick] has to be called next for a click; null for never. */
-    val deadline: Long? get() = steps.firstOrNull()?.at
+    private val pushing: Boolean get() = held != 0 && bindings.edgePush && (pushX != 0f || pushY != 0f)
+
+    /** When [tick] has to be called next, for a click or a locked drag's time limit; null for never. */
+    val deadline: Long?
+        get() {
+            val step = steps.firstOrNull()?.at
+            val lock = if (latched && bindings.dragLockMs > 0) lockAt + bindings.dragLockMs else null
+            return if (step != null && lock != null) minOf(step, lock) else step ?: lock
+        }
+
+    /** True while a drag holds a button, with a finger down or locked. */
+    val holding: Boolean get() = held != 0
 
     /** The button state last reported. */
     val buttons: Int get() = sent
 
-    /** True while the left button is latched by a drag with no finger down. */
+    /** True while a button is latched by a drag with no finger down. */
     val dragLatched: Boolean get() = latched
 
     // region gestures
@@ -90,7 +117,7 @@ class GestureDispatcher(private val effects: Effects) {
         tick(now)
         gliding = false
         // A tap ends a latched drag; nothing else happens with it.
-        if (latched && gesture == Gesture.TAP) {
+        if (latched && gesture in Gesture.ONE_TAPS) {
             unlatch()
             effects.fired(gesture, GestureAction.Drag)
             return
@@ -98,27 +125,34 @@ class GestureDispatcher(private val effects: Effects) {
         once(now, gesture, bindings.actionFor(gesture))
     }
 
-    /** A long-press drag, two-finger drag, pinch or rotate began. */
+    /** A drag, pinch or rotate began. */
     fun begin(now: Long, gesture: Gesture) {
         tick(now)
         gliding = false
         fingerSpeed = 0f
         val action = bindings.actionFor(gesture)
         when (action) {
-            GestureAction.None -> Unit
-            GestureAction.Drag -> if (mouse(gesture, action)) {
+            GestureAction.None -> letGo()
+            GestureAction.Drag, GestureAction.DragRight -> if (mouse(gesture, action)) {
+                val bit = dragBit(action)
+                if (suspended && pulse == bit) {
+                    // Tap-and-a-half: the button of the tap never came up and now drags.
+                    suspended = false
+                    pulse = 0
+                } else {
+                    letGo()
+                }
                 latched = false
-                held = held or TouchpadEngine.BUTTON_LEFT
+                held = held or bit
                 sync()
                 effects.fired(gesture, action)
             }
             GestureAction.Scroll -> if (mouse(gesture, action)) {
-                scrolled = false
-                velV = 0f
-                velH = 0f
-                lastScrollAt = now
+                letGo()
+                scrollBegin(now)
             }
             GestureAction.Zoom -> if (mouse(gesture, action)) {
+                letGo()
                 zooming = true
                 zoomAcc = 0f
                 effects.zoom(true)
@@ -133,7 +167,10 @@ class GestureDispatcher(private val effects: Effects) {
         if (!bindings.mouse) return
         val dt = dtMs.coerceAtLeast(1f)
         when (bindings.actionFor(gesture)) {
-            GestureAction.Drag -> if (gesture.kind == GestureKind.MOTION) pointerMotion(dx, dy, dt)
+            GestureAction.Drag, GestureAction.DragRight -> if (gesture.kind == GestureKind.MOTION) {
+                lockAt = now
+                pointerMotion(dx, dy, dt)
+            }
             GestureAction.Scroll -> if (gesture.kind == GestureKind.MOTION) {
                 scrollBy(now, dx, dy, dt)
             } else {
@@ -158,9 +195,16 @@ class GestureDispatcher(private val effects: Effects) {
 
     fun end(now: Long, gesture: Gesture) {
         when (bindings.actionFor(gesture)) {
-            GestureAction.Drag -> if (held != 0) {
-                // With drag lock the button stays down until the next tap.
-                if (bindings.dragLock) latched = true else unlatch()
+            GestureAction.Drag, GestureAction.DragRight -> if (held != 0) {
+                edge(0f, 0f)
+                // With drag lock the button stays down until the next tap, or its time is up.
+                if (bindings.dragLock) {
+                    latched = true
+                    lockAt = now
+                    sync()
+                } else {
+                    unlatch()
+                }
             }
             GestureAction.Scroll -> startGlide(now)
             GestureAction.Zoom -> endZoom()
@@ -171,8 +215,64 @@ class GestureDispatcher(private val effects: Effects) {
     /** Pointer mode: one finger moved by ([dx], [dy]) dp. */
     fun pointer(now: Long, dx: Float, dy: Float, dtMs: Float) {
         gliding = false
+        letGo()
         if (!bindings.mouse) return
+        lockAt = now
         pointerMotion(dx, dy, dtMs.coerceAtLeast(1f))
+    }
+
+    /**
+     * A touch landed that may carry a tap on as a drag ([GestureRecognizer.Output.follow]):
+     * while [active], the tap's button stays down instead of coming up when its time is over.
+     */
+    fun follow(now: Long, active: Boolean) {
+        tick(now)
+        if (active) {
+            // Only the last press of a click is kept, when nothing but its release is left.
+            if (pulse != 0 && holdingOn && steps.size == 1) {
+                suspended = true
+                steps.clear()
+            }
+        } else {
+            letGo()
+        }
+    }
+
+    /**
+     * Where the finger of a held button is on a surface of [width] by [height] dp. Within
+     * [EDGE_PUSH_DP] of an edge the pointer keeps moving that way, so a drag does not end
+     * where the surface does. Call with every move; a size of 0 switches it off.
+     */
+    fun edgeAt(now: Long, x: Float, y: Float, width: Float, height: Float) {
+        if (width <= 0f || height <= 0f) return edge(0f, 0f)
+        val dx = if (x <= EDGE_PUSH_DP) -1f else if (x >= width - EDGE_PUSH_DP) 1f else 0f
+        val dy = if (y <= EDGE_PUSH_DP) -1f else if (y >= height - EDGE_PUSH_DP) 1f else 0f
+        if (!pushing) pushAt = now
+        edge(dx, dy)
+    }
+
+    /** The direction the pointer keeps moving in while a button is held; 0, 0 for none. */
+    fun edge(dx: Float, dy: Float) {
+        pushX = dx
+        pushY = dy
+    }
+
+    /** Scrolling that is not a gesture's: the scroll strip of the Touchpad. */
+    fun scrollBegin(now: Long) {
+        gliding = false
+        scrolled = false
+        velV = 0f
+        velH = 0f
+        lastScrollAt = now
+    }
+
+    fun scrollMove(now: Long, dxDp: Float, dyDp: Float, dtMs: Float) = scrollBy(now, dxDp, dyDp, dtMs.coerceAtLeast(1f))
+
+    fun scrollEnd(now: Long) = startGlide(now)
+
+    /** A touch landed: what was gliding stops. */
+    fun touch() {
+        gliding = false
     }
 
     /** The touches were taken away or the screen is left: everything held is let go. */
@@ -181,6 +281,9 @@ class GestureDispatcher(private val effects: Effects) {
         pulse = 0
         held = 0
         latched = false
+        suspended = false
+        holdingOn = false
+        edge(0f, 0f)
         gliding = false
         scrolled = false
         endZoom()
@@ -193,10 +296,14 @@ class GestureDispatcher(private val effects: Effects) {
         pulse = 0
         held = 0
         latched = false
+        suspended = false
+        holdingOn = false
+        edge(0f, 0f)
         gliding = false
         scrolled = false
         zooming = false
         sent = 0
+        reportDrag()
     }
 
     // endregion
@@ -207,15 +314,25 @@ class GestureDispatcher(private val effects: Effects) {
             GestureAction.LeftClick -> if (!click(now, gesture, action, TouchpadEngine.BUTTON_LEFT, 1)) return
             GestureAction.RightClick -> if (!click(now, gesture, action, TouchpadEngine.BUTTON_RIGHT, 1)) return
             GestureAction.MiddleClick -> if (!click(now, gesture, action, TouchpadEngine.BUTTON_MIDDLE, 1)) return
-            GestureAction.DoubleClick -> if (!click(now, gesture, action, TouchpadEngine.BUTTON_LEFT, 2)) return
-            GestureAction.Drag -> {
-                // Once: the left button is latched, and let go by doing it again or by a tap.
+            // Taps that are reported one by one: the clicks before this one have been made.
+            GestureAction.DoubleClick -> {
+                val count = if (bindings.chained && gesture == Gesture.DOUBLE_TAP) 1 else 2
+                if (!click(now, gesture, action, TouchpadEngine.BUTTON_LEFT, count)) return
+            }
+            GestureAction.TripleClick -> {
+                val count = if (bindings.chained && gesture == Gesture.TRIPLE_TAP) 1 else 3
+                if (!click(now, gesture, action, TouchpadEngine.BUTTON_LEFT, count)) return
+            }
+            GestureAction.Drag, GestureAction.DragRight -> {
+                // Once: the button is latched, and let go by doing it again or by a tap.
                 if (!mouse(gesture, action)) return
+                letGo()
                 if (latched) {
                     unlatch()
                 } else {
                     latched = true
-                    held = held or TouchpadEngine.BUTTON_LEFT
+                    lockAt = now
+                    held = held or dragBit(action)
                     sync()
                 }
             }
@@ -238,15 +355,32 @@ class GestureDispatcher(private val effects: Effects) {
         return false
     }
 
+    private fun dragBit(action: GestureAction): Int = when (action) {
+        GestureAction.Drag -> TouchpadEngine.BUTTON_LEFT
+        GestureAction.DragRight -> TouchpadEngine.BUTTON_RIGHT
+        else -> 0
+    }
+
+    /**
+     * How long the last press of a click on [gesture] stays down. A tap whose tap-and-a-half
+     * drags with the same button keeps it down for [GestureBindings.tapHoldMs], so that the
+     * drag carries on with one press instead of a click followed by a press, which the PC
+     * would read as a double-click.
+     */
+    private fun holdFor(gesture: Gesture, bit: Int): Long {
+        val drag = when {
+            gesture in Gesture.ONE_TAPS && bindings.chained -> Gesture.TAP_DRAG
+            gesture == Gesture.TWO_TAP -> Gesture.TWO_TAP_DRAG
+            else -> return CLICK_MS
+        }
+        return if (dragBit(bindings.actionFor(drag)) == bit) maxOf(bindings.tapHoldMs, CLICK_MS) else CLICK_MS
+    }
+
     /** [count] presses of [bit], each let go [CLICK_MS] later. */
     private fun click(now: Long, gesture: Gesture, action: GestureAction, bit: Int, count: Int): Boolean {
         if (!mouse(gesture, action)) return false
         // A click still in progress is finished first.
-        steps.clear()
-        if (pulse != 0) {
-            pulse = 0
-            sync()
-        }
+        letGo()
         var at = now
         for (index in 0 until count) {
             if (index == 0) {
@@ -255,24 +389,56 @@ class GestureDispatcher(private val effects: Effects) {
             } else {
                 steps.addLast(Step(at, bit))
             }
-            at += CLICK_MS
+            val last = index == count - 1
+            val hold = if (last) holdFor(gesture, bit) else CLICK_MS
+            holdingOn = last && hold > CLICK_MS
+            at += hold
             steps.addLast(Step(at, 0))
             at += CLICK_GAP_MS
         }
         return true
     }
 
+    /** True while the press in progress is one that a following touch may keep down. */
+    private var holdingOn = false
+
+    /** Ends a click in progress at once, also one kept down for a following touch. */
+    private fun letGo() {
+        suspended = false
+        holdingOn = false
+        if (steps.isEmpty() && pulse == 0) return
+        steps.clear()
+        if (pulse != 0) {
+            pulse = 0
+            sync()
+        }
+    }
+
     private fun unlatch() {
         latched = false
         held = 0
+        edge(0f, 0f)
         sync()
     }
 
     private fun sync() {
         val mask = held or pulse
-        if (mask == sent) return
-        sent = mask
-        effects.buttons(mask)
+        if (mask != sent) {
+            sent = mask
+            effects.buttons(mask)
+        }
+        reportDrag()
+    }
+
+    private fun reportDrag() {
+        val state = when {
+            held == 0 -> Drag.NONE
+            latched -> Drag.LOCKED
+            else -> Drag.HELD
+        }
+        if (state == dragSent) return
+        dragSent = state
+        effects.drag(state)
     }
 
     private fun pointerMotion(dx: Float, dy: Float, dt: Float) {
@@ -291,7 +457,7 @@ class GestureDispatcher(private val effects: Effects) {
         val unit = TouchpadEngine.NOTCH / TouchpadEngine.NOTCH_DP * bindings.scrollSpeed
         val sign = if (bindings.naturalScroll) 1f else -1f
         val v = dyDp * unit * sign
-        val h = -dxDp * unit * sign
+        val h = if (bindings.scrollHorizontal) -dxDp * unit * sign else 0f
         if (v == 0f && h == 0f) return
         effects.scroll(v, h, true)
         velV = (velV + v / dt) / 2f
@@ -327,7 +493,17 @@ class GestureDispatcher(private val effects: Effects) {
             if (step.at > now) break
             steps.removeFirst()
             pulse = step.mask
+            if (steps.isEmpty()) holdingOn = false
             sync()
+        }
+        if (latched && bindings.dragLockMs > 0 && now - lockAt >= bindings.dragLockMs) unlatch()
+        if (pushing) {
+            val dt = (now - pushAt).coerceIn(0L, 100L).toFloat()
+            pushAt = now
+            if (dt > 0f && bindings.mouse) {
+                val k = EDGE_PUSH_DP_PER_S * dt / 1000f * PointerCurve.COUNTS_PER_DP * bindings.speed
+                effects.move(pushX * k, pushY * k)
+            }
         }
         if (gliding) {
             val dt = (now - glideAt).toFloat()
@@ -346,6 +522,12 @@ class GestureDispatcher(private val effects: Effects) {
     }
 
     companion object {
+        /** How close to the edge of the surface a held button's finger keeps the pointer moving. */
+        const val EDGE_PUSH_DP = 12f
+
+        /** How fast it moves then, as finger travel per second. */
+        const val EDGE_PUSH_DP_PER_S = 320f
+
         const val BUTTON_BACK = 8
         const val BUTTON_FORWARD = 16
 

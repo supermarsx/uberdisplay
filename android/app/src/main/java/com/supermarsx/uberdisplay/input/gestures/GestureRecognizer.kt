@@ -5,8 +5,8 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 
 /**
- * Names what the fingers on the Second screen are doing: taps, long presses, drags, pinches,
- * turns, swipes, edge swipes and holds. No Android types: positions are in dp on the touch
+ * Names what the fingers on the Second screen or the Touchpad are doing: single, double and
+ * triple taps, long presses, drags, pinches, turns, swipes, edge swipes and holds. No Android types: positions are in dp on the touch
  * surface, times in milliseconds on one clock, and results go to [Output].
  *
  * One sequence runs from the first finger down until the last one lifts. In Pointer mode
@@ -23,7 +23,7 @@ class GestureRecognizer(private val out: Output) {
         /** A gesture that happens once. */
         fun gesture(now: Long, gesture: Gesture)
 
-        /** A long-press drag, two-finger drag, pinch or rotate began. */
+        /** A drag, pinch or rotate began. */
         fun begin(now: Long, gesture: Gesture)
 
         /**
@@ -49,10 +49,16 @@ class GestureRecognizer(private val out: Output) {
 
         /** Direct touch: this sequence is not a device gesture; send the contacts as touch. */
         fun release()
+
+        /**
+         * A touch landed so soon after a tap that it may carry on as a drag (tap-and-a-half):
+         * [active] until it either does, which [begin] says first, or turns out not to.
+         */
+        fun follow(now: Long, active: Boolean) = Unit
     }
 
     /** One finger contact in a move sample. [major] is the larger axis of the contact. */
-    class Point(val id: Int, val x: Float, val y: Float, val major: Float)
+    open class Point(val id: Int, val x: Float, val y: Float, val major: Float)
 
     var config = GestureConfig()
 
@@ -77,6 +83,11 @@ class GestureRecognizer(private val out: Output) {
         /** One finger has rested for the long-press time. */
         ARMED,
         LONG_DRAG,
+
+        /** Tap-and-a-half, with one finger and with two. */
+        TAP_DRAG,
+        TWO_TAP_DRAG,
+        THREE_DRAG,
 
         /** Pointer mode: one finger moving the pointer. */
         POINTER,
@@ -125,13 +136,25 @@ class GestureRecognizer(private val out: Output) {
     private var lastAngle = 0f
     private var lastMoveAt = 0L
 
-    /** When the tap that is waiting for a second one was made. */
-    private var pendingTapAt = NEVER
-    private var pendingTapX = 0f
-    private var pendingTapY = 0f
+    /** When the two fingers that are down landed as a pair. */
+    private var pairSince = 0L
 
-    /** This sequence began as the possible second tap of a double-tap. */
-    private var second = false
+    // The taps so far that the next one may add to: how many fingers, how many taps, when and where.
+    private var chainFingers = 0
+    private var chainCount = 0
+    private var chainAt = 0L
+    private var chainX = 0f
+    private var chainY = 0f
+
+    /** The taps of the chain have not been reported yet: they wait for the next one. */
+    private var chainPending = false
+
+    /** This sequence began soon enough after the chain to add to it. */
+    private var cont = false
+
+    /** ...and soon enough to carry on as a drag. */
+    private var canDrag = false
+    private var following = false
 
     /** True while the contacts of this sequence have been handed over as touch. */
     val released: Boolean get() = state == State.RELEASED
@@ -141,6 +164,13 @@ class GestureRecognizer(private val out: Output) {
 
     /** How many fingers are down, palms not counted. */
     val fingers: Int get() = touches.size
+
+    /** True while one finger moves the pointer or fingers drag: the pointer follows [x], [y]. */
+    val moving: Boolean get() = state == State.POINTER || state in DRAGS
+
+    /** The middle of the fingers at the last sample. */
+    val x: Float get() = lastCx
+    val y: Float get() = lastCy
 
     /** True for a contact left out as a palm. */
     fun ignores(id: Int): Boolean = id in ignored
@@ -152,8 +182,12 @@ class GestureRecognizer(private val out: Output) {
     val deadline: Long?
         get() {
             var at = Long.MAX_VALUE
-            if (pendingTapAt != NEVER && touches.isEmpty()) at = minOf(at, pendingTapAt + config.doubleTapMs)
-            if (state == State.ONE && !moved && holdClaimed()) at = minOf(at, seqStart + config.longPressMs)
+            if (chainFingers != 0 && chainPending && touches.isEmpty()) at = minOf(at, chainAt + config.doubleTapMs)
+            if (dragDue()) {
+                at = minOf(at, seqStart + config.tapMs + 1)
+            } else if (state == State.ONE && !moved && holdClaimed()) {
+                at = minOf(at, seqStart + config.longPressMs)
+            }
             if (state == State.MULTI && threeHoldPossible()) at = minOf(at, multiSince + config.longPressMs)
             if (!config.pointer && undecided()) {
                 val until = possibleUntil()
@@ -181,6 +215,7 @@ class GestureRecognizer(private val out: Output) {
             grow(now)
         }
         checkRelease(now)
+        checkFollow(now)
     }
 
     fun move(now: Long, points: List<Point>) {
@@ -201,6 +236,7 @@ class GestureRecognizer(private val out: Output) {
         }
         if (dropped) {
             if (touches.isEmpty()) allUp(now) else shrink(now)
+            checkFollow(now)
             return
         }
         if (touches.isEmpty()) return
@@ -215,34 +251,46 @@ class GestureRecognizer(private val out: Output) {
             moved = true
         }
         when (state) {
-            State.ONE -> if (moved) {
-                endHold()
-                spendSecond(now)
+            State.ONE -> {
                 val touch = touches.values.first()
-                edge = inwardEdge(touch)
-                if (edge != null) {
-                    state = State.EDGE
-                    edgeX = touch.startX
-                    edgeY = touch.startY
-                    edgeTravel(now, touch)
-                } else {
-                    startPointer(now)
+                val travel = hypot(touch.x - touch.startX, touch.y - touch.startY)
+                // A resting finger with nothing to wait for moves the pointer by any amount.
+                val rested = config.pointer && !holdClaimed() && !oneDrag() && now - seqStart > config.tapMs &&
+                    travel > 0f
+                if (travel > config.moveSlopDp || rested) {
+                    moved = true
+                    endHold()
+                    if (oneDrag()) {
+                        startDrag(now, Gesture.TAP_DRAG)
+                    } else {
+                        breakChain(now)
+                        edge = if (state == State.ONE) inwardEdge(touch) else null
+                        if (state != State.ONE) {
+                            // Handed over as touch while the waiting tap was delivered.
+                        } else if (edge != null) {
+                            state = State.EDGE
+                            edgeX = touch.startX
+                            edgeY = touch.startY
+                            edgeTravel(now, touch)
+                        } else {
+                            startPointer(now)
+                        }
+                    }
                 }
             }
             State.EDGE -> edgeTravel(now, touches.values.first())
             State.ARMED -> if (moved) {
                 endHold()
                 if (Gesture.LONG_PRESS_DRAG in config.claimed) {
-                    state = State.LONG_DRAG
-                    out.begin(now, Gesture.LONG_PRESS_DRAG)
+                    startDrag(now, Gesture.LONG_PRESS_DRAG)
                 } else {
                     startPointer(now)
                 }
             }
-            State.LONG_DRAG -> {
+            State.LONG_DRAG, State.TAP_DRAG, State.TWO_TAP_DRAG, State.THREE_DRAG -> {
                 val dx = cx - lastCx
                 val dy = cy - lastCy
-                if (dx != 0f || dy != 0f) out.change(now, Gesture.LONG_PRESS_DRAG, dx, dy, 0f, dt)
+                if (dx != 0f || dy != 0f) out.change(now, active() ?: return, dx, dy, 0f, dt)
             }
             State.POINTER -> {
                 val dx = cx - lastCx
@@ -251,7 +299,13 @@ class GestureRecognizer(private val out: Output) {
             }
             State.TWO -> {
                 if (moved && !wasMoved) endHold()
-                decideTwo(now, cx, cy, spread, angle)
+                if (twoDrag()) {
+                    if (moved || hypot(cx - baseCx, cy - baseCy) >= config.scrollSlopDp) {
+                        startDrag(now, Gesture.TWO_TAP_DRAG)
+                    }
+                } else {
+                    decideTwo(now, cx, cy, spread, angle)
+                }
             }
             State.TWO_DRAG -> {
                 val dx = cx - lastCx
@@ -270,8 +324,15 @@ class GestureRecognizer(private val out: Output) {
                 if (moved) endHold()
                 val dx = cx - baseCx
                 val dy = cy - baseCy
-                if (hypot(dx, dy) >= config.swipeDp) {
+                if (touches.size == 3 && Gesture.THREE_DRAG in config.claimed) {
+                    if (hypot(dx, dy) >= config.scrollSlopDp) {
+                        breakChain(now)
+                        startDrag(now, Gesture.THREE_DRAG)
+                    }
+                } else if (hypot(dx, dy) >= config.swipeDp) {
                     moved = true
+                    endHold()
+                    breakChain(now)
                     val swipes = if (touches.size >= 4) Gesture.SWIPES4 else Gesture.SWIPES3
                     val swipe = if (abs(dy) >= abs(dx)) {
                         if (dy < 0) swipes[0] else swipes[1]
@@ -282,7 +343,13 @@ class GestureRecognizer(private val out: Output) {
                     classify(now, swipe)
                 }
             }
-            State.IDLE, State.LIFTING, State.DONE, State.RELEASED -> Unit
+            State.LIFTING -> if (config.pointer && touches.size == 1 && (moved || now - seqStart > config.tapMs)) {
+                // No tap any more: the finger that is left moves the pointer.
+                breakChain(now)
+                moved = true
+                state = State.POINTER
+            }
+            State.IDLE, State.DONE, State.RELEASED -> Unit
         }
         lastCx = cx
         lastCy = cy
@@ -290,6 +357,7 @@ class GestureRecognizer(private val out: Output) {
         lastAngle = angle
         lastMoveAt = now
         checkRelease(now)
+        checkFollow(now)
     }
 
     fun up(now: Long, id: Int) {
@@ -297,6 +365,7 @@ class GestureRecognizer(private val out: Output) {
         if (ignored.remove(id)) return
         if (touches.remove(id) == null) return
         if (touches.isEmpty()) allUp(now) else shrink(now)
+        checkFollow(now)
     }
 
     /** The system took the touches away: nothing in progress counts. */
@@ -305,9 +374,12 @@ class GestureRecognizer(private val out: Output) {
         endHold()
         touches.clear()
         ignored.clear()
-        pendingTapAt = NEVER
-        second = false
+        chainFingers = 0
+        chainPending = false
+        cont = false
+        canDrag = false
         state = State.IDLE
+        checkFollow(now)
     }
 
     /** Forgets everything, for when the screen is left or the PC is gone. */
@@ -315,21 +387,24 @@ class GestureRecognizer(private val out: Output) {
 
     /** Runs what depends on time alone. Safe to call at any time. */
     fun tick(now: Long) {
-        if (pendingTapAt != NEVER && touches.isEmpty() && now - pendingTapAt >= config.doubleTapMs) {
-            pendingTapAt = NEVER
-            classify(now, Gesture.TAP)
+        if (chainFingers != 0 && touches.isEmpty() && now - chainAt >= config.doubleTapMs) flushChain(now)
+        if (dragDue() && now - seqStart > config.tapMs) {
+            // Still down when a tap would have lifted: the drag of a tap-and-a-half.
+            startDrag(now, if (state == State.ONE) Gesture.TAP_DRAG else Gesture.TWO_TAP_DRAG)
         }
-        if (state == State.ONE && !moved && holdClaimed() && now - seqStart >= config.longPressMs) {
+        if (state == State.ONE && !moved && holdClaimed() && !oneDrag() && now - seqStart >= config.longPressMs) {
             state = State.ARMED
-            spendSecond(now)
-            out.holdArmed(now)
+            breakChain(now)
+            if (state == State.ARMED) out.holdArmed(now)
         }
         if (state == State.MULTI && threeHoldPossible() && now - multiSince >= config.longPressMs) {
             endHold()
+            breakChain(now)
             state = State.DONE
             out.gesture(now, Gesture.THREE_HOLD)
         }
         checkRelease(now)
+        checkFollow(now)
     }
 
     // endregion
@@ -344,46 +419,66 @@ class GestureRecognizer(private val out: Output) {
         edge = null
         state = State.ONE
         rebase(now)
-        second = false
-        if (pendingTapAt != NEVER) {
-            val near = hypot(x - pendingTapX, y - pendingTapY) <= config.tapSlopDp * 2f
-            if (near && now - pendingTapAt <= config.doubleTapMs) {
-                second = true
+        cont = false
+        canDrag = false
+        if (chainFingers != 0) {
+            val near = chainFingers != 1 || hypot(x - chainX, y - chainY) <= config.tapSlopDp * 2f
+            if (near && now - chainAt <= config.doubleTapMs) {
+                cont = true
+                val drag = if (chainFingers == 1) Gesture.TAP_DRAG else Gesture.TWO_TAP_DRAG
+                canDrag = chainFingers <= 2 && drag in config.claimed && now - chainAt <= config.tapDragMs
+                if (canDrag) {
+                    following = true
+                    out.follow(now, true)
+                }
             } else {
-                // Somewhere else: the first tap stands on its own.
-                pendingTapAt = NEVER
-                classify(now, Gesture.TAP)
+                // Somewhere else: the taps before stand on their own.
+                flushChain(now)
                 // In Pointer mode nothing is released, so the new touch carries on.
                 if (state != State.ONE) return
             }
         }
-        if (holdClaimed()) showHold(x, y, now)
+        if (holdClaimed() && !oneDrag()) showHold(x, y, now)
     }
 
     /** Another finger landed. */
     private fun grow(now: Long) {
         endHold()
         maxFingers = maxOf(maxFingers, touches.size)
+        // More fingers than the taps before had: not another of them.
+        if (cont && touches.size > chainFingers) breakChain(now)
+        if (state == State.RELEASED) return
         when (state) {
-            State.ONE, State.ARMED, State.POINTER, State.TWO, State.MULTI -> {
-                spendSecond(now)
-                if (state == State.RELEASED) return
-                rebase(now)
-                when (touches.size) {
-                    2 -> state = State.TWO
-                    3, 4 -> {
-                        state = State.MULTI
-                        multiSince = now
-                        if (threeHoldPossible()) showHold(baseCx, baseCy, now)
-                    }
-                    else -> if (config.pointer) state = State.DONE else release()
-                }
+            State.ONE, State.ARMED, State.POINTER, State.TWO, State.MULTI -> regroup(now)
+            // A drag carries on with however many fingers are down.
+            State.LONG_DRAG, State.TAP_DRAG, State.TWO_TAP_DRAG, State.THREE_DRAG -> relast(now)
+            State.TWO_DRAG, State.PINCH, State.ROTATE -> {
+                val late = now - pairSince > config.gatherMs
+                endActive(now)
+                // Three fingers that landed a moment apart are three fingers, whatever two of
+                // them seemed to begin meanwhile.
+                if (!late && touches.size <= 4) regroup(now)
             }
             else -> {
-                // A finger joining a gesture in progress, or a tap already lifting, ends it.
-                endActive(now)
+                // A finger joining a tap that is already lifting ends it.
                 state = State.DONE
             }
+        }
+    }
+
+    private fun regroup(now: Long) {
+        rebase(now)
+        when (touches.size) {
+            2 -> {
+                state = State.TWO
+                pairSince = now
+            }
+            3, 4 -> {
+                state = State.MULTI
+                multiSince = now
+                if (threeHoldPossible()) showHold(baseCx, baseCy, now)
+            }
+            else -> if (config.pointer) state = State.DONE else release()
         }
     }
 
@@ -391,11 +486,24 @@ class GestureRecognizer(private val out: Output) {
     private fun shrink(now: Long) {
         endHold()
         when (state) {
-            State.TWO, State.MULTI, State.LIFTING -> state = State.LIFTING
+            State.TWO, State.MULTI, State.LIFTING -> {
+                state = State.LIFTING
+                relast(now)
+            }
+            State.LONG_DRAG, State.TAP_DRAG, State.TWO_TAP_DRAG, State.THREE_DRAG -> relast(now)
             State.DONE, State.RELEASED -> Unit
             else -> {
                 endActive(now)
-                state = State.DONE
+                breakChain(now)
+                if (state == State.RELEASED) return
+                if (config.pointer && touches.size == 1) {
+                    // The finger that is left moves the pointer; it is no tap any more.
+                    moved = true
+                    state = State.POINTER
+                    rebase(now)
+                } else {
+                    state = State.DONE
+                }
             }
         }
     }
@@ -407,52 +515,108 @@ class GestureRecognizer(private val out: Output) {
         state = State.IDLE
         val quick = !moved && now - seqStart <= config.tapMs
         when (was) {
-            State.ONE -> if (quick) tap(now) else {
-                spendSecond(now)
+            State.ONE -> if (quick) tapped(now, 1) else {
+                breakChain(now)
                 // Too slow for a tap and too short for a long press: Windows gets it as it was.
-                if (!config.pointer) release()
+                if (!config.pointer && state != State.RELEASED) release()
             }
             State.EDGE -> if (!config.pointer) release()
             State.ARMED -> classify(now, Gesture.LONG_PRESS)
-            State.TWO, State.MULTI, State.LIFTING -> if (quick) {
-                when (maxFingers) {
-                    2 -> classify(now, Gesture.TWO_TAP, handBack = false)
-                    3 -> classify(now, Gesture.THREE_TAP, handBack = false)
-                }
-            }
+            State.TWO, State.MULTI, State.LIFTING -> if (quick) tapped(now, maxFingers)
             else -> Unit
         }
+        // Whatever this was, it was not another tap of the chain.
+        breakChain(now)
         state = State.IDLE
     }
 
-    private fun tap(now: Long) {
-        val touchX = lastCx
-        val touchY = lastCy
-        when {
-            second -> {
-                second = false
-                pendingTapAt = NEVER
-                classify(now, Gesture.DOUBLE_TAP)
+    /**
+     * [fingers] fingers tapped. Taps of the same number of fingers that follow each other
+     * within the multi-tap interval count up: tap, double-tap, triple-tap with one finger,
+     * tap and double-tap with three.
+     */
+    private fun tapped(now: Long, fingers: Int) {
+        if (cont && chainFingers != fingers) breakChain(now)
+        val count = if (cont) chainCount + 1 else 1
+        cont = false
+        canDrag = false
+        chainFingers = 0
+        chainPending = false
+        val claimed = config.claimed
+        when (fingers) {
+            1 -> {
+                val most = when {
+                    Gesture.TRIPLE_TAP in claimed -> 3
+                    Gesture.DOUBLE_TAP in claimed -> 2
+                    else -> 1
+                }
+                val wait = most > 1 && !config.eager
+                if (!wait || count >= most) {
+                    classify(now, oneTap(count))
+                    // The next tap adds to these, or starts again after the last of a row; a
+                    // touch that stays down drags either way.
+                    if (state != State.RELEASED && (count < most || Gesture.TAP_DRAG in claimed)) {
+                        chain(now, 1, if (count >= most) 0 else count, pending = false)
+                    }
+                } else {
+                    chain(now, 1, count, pending = true)
+                }
             }
-            Gesture.DOUBLE_TAP in config.claimed -> {
-                pendingTapAt = now
-                pendingTapX = touchX
-                pendingTapY = touchY
+            2 -> {
+                classify(now, Gesture.TWO_TAP, handBack = false)
+                if (Gesture.TWO_TAP_DRAG in claimed) chain(now, 2, 1, pending = false)
             }
-            else -> classify(now, Gesture.TAP)
+            3 -> when {
+                Gesture.THREE_DOUBLE_TAP !in claimed -> classify(now, Gesture.THREE_TAP, handBack = false)
+                count >= 2 -> classify(now, Gesture.THREE_DOUBLE_TAP, handBack = false)
+                else -> chain(now, 3, 1, pending = true)
+            }
+            4 -> classify(now, Gesture.FOUR_TAP, handBack = false)
         }
     }
 
-    /**
-     * The touch that might have been a second tap became something else: the first tap is
-     * delivered now.
-     */
-    private fun spendSecond(now: Long) {
-        if (!second) return
-        second = false
-        pendingTapAt = NEVER
+    /** The gesture of the [count]th one-finger tap in a row; one without an action is a tap. */
+    private fun oneTap(count: Int): Gesture = when {
+        count == 2 && Gesture.DOUBLE_TAP in config.claimed -> Gesture.DOUBLE_TAP
+        count == 3 && Gesture.TRIPLE_TAP in config.claimed -> Gesture.TRIPLE_TAP
+        else -> Gesture.TAP
+    }
+
+    private fun chain(now: Long, fingers: Int, count: Int, pending: Boolean) {
+        chainFingers = fingers
+        chainCount = count
+        chainAt = now
+        chainX = lastCx
+        chainY = lastCy
+        chainPending = pending
+    }
+
+    /** No tap follows the ones that waited: they are reported now. */
+    private fun flushChain(now: Long) {
+        val fingers = chainFingers
+        val count = chainCount
+        val pending = chainPending
+        chainFingers = 0
+        chainPending = false
+        if (!pending) return
+        when (fingers) {
+            1 -> if (count == 2 && Gesture.DOUBLE_TAP !in config.claimed) {
+                classify(now, Gesture.TAP)
+                classify(now, Gesture.TAP)
+            } else {
+                classify(now, oneTap(count))
+            }
+            3 -> classify(now, Gesture.THREE_TAP, handBack = false)
+        }
+    }
+
+    /** The touch that might have been another tap became something else. */
+    private fun breakChain(now: Long) {
+        if (!cont) return
+        cont = false
+        canDrag = false
         val keep = state
-        classify(now, Gesture.TAP)
+        flushChain(now)
         if (state != State.RELEASED) state = keep
     }
 
@@ -484,16 +648,69 @@ class GestureRecognizer(private val out: Output) {
         }
     }
 
+    /** The gesture in progress that began and has to end, or null. */
+    private fun active(): Gesture? = when (state) {
+        State.LONG_DRAG -> Gesture.LONG_PRESS_DRAG
+        State.TAP_DRAG -> Gesture.TAP_DRAG
+        State.TWO_TAP_DRAG -> Gesture.TWO_TAP_DRAG
+        State.THREE_DRAG -> Gesture.THREE_DRAG
+        State.TWO_DRAG -> Gesture.TWO_DRAG
+        State.PINCH -> Gesture.PINCH
+        State.ROTATE -> Gesture.ROTATE
+        else -> null
+    }
+
     private fun endActive(now: Long) {
-        val gesture = when (state) {
-            State.LONG_DRAG -> Gesture.LONG_PRESS_DRAG
-            State.TWO_DRAG -> Gesture.TWO_DRAG
-            State.PINCH -> Gesture.PINCH
-            State.ROTATE -> Gesture.ROTATE
-            else -> return
-        }
+        val gesture = active() ?: return
         state = State.DONE
         out.end(now, gesture)
+    }
+
+    /** A drag begins: it lasts, with however many fingers, until the last one lifts. */
+    private fun startDrag(now: Long, gesture: Gesture) {
+        endHold()
+        if (gesture == Gesture.TAP_DRAG || gesture == Gesture.TWO_TAP_DRAG) {
+            // The taps before were the start of this drag, not taps of their own.
+            chainFingers = 0
+            chainPending = false
+            cont = false
+            canDrag = false
+        }
+        moved = true
+        state = when (gesture) {
+            Gesture.TAP_DRAG -> State.TAP_DRAG
+            Gesture.TWO_TAP_DRAG -> State.TWO_TAP_DRAG
+            Gesture.THREE_DRAG -> State.THREE_DRAG
+            else -> State.LONG_DRAG
+        }
+        relast(now)
+        out.begin(now, gesture)
+    }
+
+    /** One finger after a tap, soon enough to drag. */
+    private fun oneDrag(): Boolean = state == State.ONE && canDrag && chainFingers == 1
+
+    /** Two fingers after a two-finger tap, soon enough to drag. */
+    private fun twoDrag(): Boolean = state == State.TWO && canDrag && chainFingers == 2
+
+    /** The touch after a tap becomes a drag by itself when it is still down after the tap time. */
+    private fun dragDue(): Boolean = (oneDrag() || twoDrag()) && !moved
+
+    private fun checkFollow(now: Long) {
+        if (!following) return
+        val alive = canDrag && (state == State.ONE || (state == State.TWO && chainFingers == 2))
+        if (alive) return
+        following = false
+        out.follow(now, false)
+    }
+
+    /** The number of fingers changed during a drag: carry on from where they are now. */
+    private fun relast(now: Long) {
+        lastCx = centroidX()
+        lastCy = centroidY()
+        lastSpread = spread()
+        lastAngle = angle()
+        lastMoveAt = now
     }
 
     private fun showHold(x: Float, y: Float, now: Long) {
@@ -557,7 +774,7 @@ class GestureRecognizer(private val out: Output) {
 
         moved = true
         endHold()
-        spendSecond(now)
+        breakChain(now)
         if (state == State.RELEASED) return
         if (gesture in config.claimed) {
             state = when (gesture) {
@@ -613,6 +830,7 @@ class GestureRecognizer(private val out: Output) {
             else -> edgeY - touch.y
         }
         if (travel >= config.swipeDp) {
+            breakChain(now)
             state = State.DONE
             out.gesture(now, from)
         }
@@ -643,24 +861,25 @@ class GestureRecognizer(private val out: Output) {
                 if (holdClaimed()) until = Long.MAX_VALUE
                 val touch = touches.values.firstOrNull()
                 if (touch != null && edgesAt(touch.startX, touch.startY).isNotEmpty()) until = Long.MAX_VALUE
-                if (claimed.any { it in TWO_FINGER || it in THREE_FINGER || it in Gesture.SWIPES4 }) {
+                if (claimed.any { it in TWO_FINGER || it in THREE_FINGER || it in FOUR_FINGER }) {
                     until = maxOf(until, gatherBy)
                 }
             }
             State.TWO -> {
                 if (!moved && Gesture.TWO_TAP in claimed) until = maxOf(until, tapBy)
-                if (claimed.any { it in TWO_MOVING }) until = Long.MAX_VALUE
-                if (!moved && claimed.any { it in THREE_FINGER || it in Gesture.SWIPES4 }) {
+                if (claimed.any { it in TWO_MOVING } || twoDrag()) until = Long.MAX_VALUE
+                if (!moved && claimed.any { it in THREE_FINGER || it in FOUR_FINGER }) {
                     until = maxOf(until, gatherBy)
                 }
             }
             State.MULTI -> {
                 val four = touches.size >= 4
-                if (!four && !moved && Gesture.THREE_TAP in claimed) until = maxOf(until, tapBy)
+                val taps = if (four) FOUR_TAPS else THREE_TAPS
+                if (!moved && claimed.any { it in taps }) until = maxOf(until, tapBy)
                 if (threeHoldPossible()) until = Long.MAX_VALUE
-                val swipes = if (four) Gesture.SWIPES4 else Gesture.SWIPES3
-                if (claimed.any { it in swipes }) until = Long.MAX_VALUE
-                if (!four && !moved && claimed.any { it in Gesture.SWIPES4 }) until = maxOf(until, gatherBy)
+                val moving = if (four) Gesture.SWIPES4 else THREE_MOVING
+                if (claimed.any { it in moving }) until = Long.MAX_VALUE
+                if (!four && !moved && claimed.any { it in FOUR_FINGER }) until = maxOf(until, gatherBy)
             }
             else -> until = Long.MAX_VALUE
         }
@@ -705,9 +924,14 @@ class GestureRecognizer(private val out: Output) {
 
         private const val NEVER = Long.MIN_VALUE
 
+        private val DRAGS = setOf(State.LONG_DRAG, State.TAP_DRAG, State.TWO_TAP_DRAG, State.THREE_DRAG)
         private val TWO_MOVING = setOf(Gesture.TWO_DRAG, Gesture.PINCH, Gesture.ROTATE)
-        private val TWO_FINGER = TWO_MOVING + Gesture.TWO_TAP
-        private val THREE_FINGER = Gesture.SWIPES3 + Gesture.THREE_TAP + Gesture.THREE_HOLD
+        private val TWO_FINGER = TWO_MOVING + Gesture.TWO_TAP + Gesture.TWO_TAP_DRAG
+        private val THREE_TAPS = setOf(Gesture.THREE_TAP, Gesture.THREE_DOUBLE_TAP)
+        private val THREE_MOVING = Gesture.SWIPES3 + Gesture.THREE_DRAG
+        private val THREE_FINGER = THREE_MOVING + THREE_TAPS + Gesture.THREE_HOLD
+        private val FOUR_TAPS = setOf(Gesture.FOUR_TAP)
+        private val FOUR_FINGER = Gesture.SWIPES4 + Gesture.FOUR_TAP
 
         /** The turn from [from] to [to] in degrees, the short way round. */
         fun turn(to: Float, from: Float): Float {
