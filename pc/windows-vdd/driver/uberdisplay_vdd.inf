@@ -1,0 +1,91 @@
+; uberdisplay_vdd.inf
+;
+; UberDisplay virtual display driver: a UMDF 2 indirect display driver (IddCx)
+; on a root-enumerated device of class Display.
+;
+; Layout follows the Microsoft IddCx sample INF:
+;   - UpperFilters = IndirectKmd   (the kernel half of the indirect display stack)
+;   - UmdfExtensions = IddCx0102   (loads the IddCx class extension before the
+;                                   driver; the driver's stub then binds to the
+;                                   version it was built for, minimum 1.4)
+;   - UmdfKernelModeClientPolicy = AllowKernelModeClients (IndirectKmd talks to
+;                                   the driver)
+;   - one host process per device (ProcessSharingDisabled)
+; WUDFRd is pulled in with Include/Needs (wudfrd.inf), which needs Windows 10
+; version 2004 (build 19041); the models section is decorated accordingly.
+;
+; THIS PACKAGE HAS NOT BEEN INSTALLED OR LOADED. See README.md.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Display
+ClassGuid   = {4d36e968-e325-11ce-bfc1-08002be10318}
+ClassVer    = 2.0
+Provider    = %ProviderName%
+CatalogFile = uberdisplay_vdd.cat
+DriverVer   = 01/01/2026,0.26.1.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13 ; driver store (package-relative)
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+UberDisplayVdd.dll = 1,,
+
+[Manufacturer]
+%MfgName% = Standard,NTamd64.10.0...19041,NTarm64.10.0...19041
+
+[Standard.NTamd64.10.0...19041]
+%DeviceDesc% = Vdd_Install, Root\UberDisplayVdd
+
+[Standard.NTarm64.10.0...19041]
+%DeviceDesc% = Vdd_Install, Root\UberDisplayVdd
+
+[Vdd_Install.NT]
+CopyFiles = Vdd_CopyFiles
+Include   = wudfrd.inf
+Needs     = WUDFRD.NT
+
+[Vdd_CopyFiles]
+UberDisplayVdd.dll
+
+[Vdd_Install.NT.HW]
+AddReg  = Vdd_HardwareSettings
+Include = wudfrd.inf
+Needs   = WUDFRD.NT.HW
+
+[Vdd_HardwareSettings]
+; The kernel-mode half of the indirect display stack.
+HKR,,"UpperFilters",0x00010000,"IndirectKmd"
+HKR,"WUDF","DeviceGroupId",0x00000000,"UberDisplayVddGroup"
+; Who may open the control interface: SYSTEM and Administrators have full
+; access, interactively logged-on users may read and write (send IOCTLs).
+; Network and anonymous callers get nothing. To restrict control to elevated
+; callers only, remove the (A;;GRGW;;;IU) entry.
+HKR,,"Security",,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
+; FILE_DEVICE_SECURE_OPEN: the descriptor applies to every open of the device.
+HKR,,"DeviceCharacteristics",0x00010001,0x00000100
+
+[Vdd_Install.NT.Services]
+Include = wudfrd.inf
+Needs   = WUDFRD.NT.Services
+
+[Vdd_Install.NT.Wdf]
+UmdfService               = UberDisplayVdd, Vdd_UmdfService
+UmdfServiceOrder          = UberDisplayVdd
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+UmdfHostProcessSharing    = ProcessSharingDisabled
+
+[Vdd_UmdfService]
+UmdfLibraryVersion = 2.25.0
+ServiceBinary      = %13%\UberDisplayVdd.dll
+UmdfExtensions     = IddCx0102
+
+[Strings]
+ProviderName = "UberDisplay"
+MfgName      = "UberDisplay"
+DeviceDesc   = "UberDisplay Virtual Display"
+DiskName     = "UberDisplay Virtual Display Install Disk"
