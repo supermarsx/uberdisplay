@@ -1,0 +1,24 @@
+[package]
+name = "uberdisplay-ud-link"
+version = "0.26.1"
+edition = "2021"
+rust-version = "1.87"
+description = "UberDisplay's shared low-latency network link: QUIC endpoint, pairing-key authentication, channel mapping, datagram video with FEC and NACK, link feedback, adaptive bitrate and a lossy-link simulator"
+license-file = "../../license.md"
+publish = false
+
+[lib]
+name = "ud_link"
+
+[dependencies]
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
+ring = "0.17"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+reed-solomon-simd = "3"
+bytes = "1"
+socket2 = "0.6"
+
+[workspace]
