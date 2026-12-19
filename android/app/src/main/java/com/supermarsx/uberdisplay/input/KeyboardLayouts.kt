@@ -15,7 +15,11 @@ class KeySpec(
     val fnCode: Int = 0,
     val fnLabel: String? = null,
     /** How many rows tall the key is (numpad + and Enter are two). */
-    val rows: Int = 1
+    val rows: Int = 1,
+    /** The legends of the keyboard language in use, per level; null for keys it does not label. */
+    val legends: KeyLegends? = null,
+    /** The same for the key's Fn meaning. */
+    val fnLegends: KeyLegends? = null
 )
 
 /** The key arrangements [PcKeyboardView] can draw. */
