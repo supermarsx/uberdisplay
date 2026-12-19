@@ -1,0 +1,21 @@
+{
+  "name": "uberdisplay-ci-lint",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Lint and format tools for CI, kept apart from pc/package.json so the app's dependencies stay untouched.",
+  "type": "module",
+  "scripts": {
+    "eslint": "eslint --config eslint.config.mjs ../../pc/app ../../pc/scripts",
+    "prettier": "prettier --config ../../pc/.prettierrc.json --ignore-path ../../pc/.prettierignore --check \"../../pc/app/**/*.{ts,tsx,css}\" \"../../pc/scripts/**/*.mjs\"",
+    "prettier:write": "prettier --config ../../pc/.prettierrc.json --ignore-path ../../pc/.prettierignore --write \"../../pc/app/**/*.{ts,tsx,css}\" \"../../pc/scripts/**/*.mjs\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "typescript": "5.4.3",
+    "typescript-eslint": "8.76.0"
+  }
+}
