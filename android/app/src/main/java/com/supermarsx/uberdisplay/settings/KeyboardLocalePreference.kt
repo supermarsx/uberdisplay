@@ -105,14 +105,17 @@ object KeyboardLocaleUi {
     fun summary(context: Context, prefs: SharedPreferences?): String {
         val resolved = prefs?.let { KeyboardLocaleSet.current(context, it) } ?: return ""
         val name = nameWithBoard(context, resolved.layout)
+        // "Matches the PC: Portuguese (Portugal) (ISO)", or why it does not.
         val line = context.getString(
             when (resolved.origin) {
                 KeyboardLocaleSet.Origin.CHOSEN -> R.string.kbd_locale_summary_chosen
                 KeyboardLocaleSet.Origin.PC -> R.string.kbd_locale_summary_pc
+                KeyboardLocaleSet.Origin.PC_CLOSE -> R.string.kbd_locale_summary_pc_close
+                KeyboardLocaleSet.Origin.PC_UNMATCHED -> R.string.kbd_locale_summary_pc_unmatched
                 KeyboardLocaleSet.Origin.DEVICE_LANGUAGE -> R.string.kbd_locale_summary_device
                 KeyboardLocaleSet.Origin.DEFAULT -> R.string.kbd_locale_summary_default
             },
-            name
+            name, resolved.hostKlid.orEmpty().uppercase()
         )
         val note = imeNote(context, resolved.layout)
         return if (note == null) line else "$line $note"

@@ -54,14 +54,6 @@ class PcKeyboardView @JvmOverloads constructor(
         val rect = RectF()
     }
 
-    private class Held(val key: Key, val sentCode: Int) {
-        var usedAsChord = false
-
-        /** Space with "Swipe on Space" on: it is sent when the finger lifts, unless it swiped. */
-        var deferred = false
-        var startX = 0f
-    }
-
     var listener: Listener? = null
 
     /** The Keyboard feedback settings: vibration, sound and the key press visual. */
@@ -162,8 +154,17 @@ class PcKeyboardView @JvmOverloads constructor(
     private var rowWeights: FloatArray = FloatArray(0)
     private var compact = false
 
-    private val held = HashMap<Int, Held>()
-    private val latched = HashMap<Int, Key>()
+    /**
+     * Which finger holds which key on the PC, and the latched modifiers: every key-down is
+     * matched by one key-up whatever the fingers do (see [KeyPresses]).
+     */
+    private val presses = KeyPresses<Key>(object : KeyPresses.Out {
+        override fun key(code: Int, down: Boolean) = emit(code, down)
+
+        override fun repeat(code: Int) {
+            if (code == 0) stopRepeat() else startRepeat(code)
+        }
+    })
     private var fnLatched = false
 
     private val handler = Handler(Looper.getMainLooper())
@@ -179,11 +180,12 @@ class PcKeyboardView @JvmOverloads constructor(
             }
             if (repeatCode == 0) return
             keyFeedback(
-                held.values.firstOrNull { it.sentCode == repeatCode }?.key,
+                presses.entries().firstOrNull { it.code == repeatCode }?.key,
                 if (repeating) FeedbackEvent.REPEAT else FeedbackEvent.REPEAT_START
             )
             repeating = true
-            listener?.onKey(repeatCode, true)
+            // Through the same mapping as the first press, so the PC sees the same key.
+            emit(repeatCode, true)
             handler.postDelayed(this, repeatIntervalMs.coerceAtLeast(10L))
         }
     }
@@ -318,7 +320,7 @@ class PcKeyboardView @JvmOverloads constructor(
             for (key in row) {
                 if (key.kind == KeyKind.GAP) continue
                 val pressed = lit(key)
-                val isLatched = latched.containsKey(key.code) || (key.kind == KeyKind.FN && fnLatched) ||
+                val isLatched = presses.isLatched(key.code) || (key.kind == KeyKind.FN && fnLatched) ||
                     // A dead key waiting for the next key, when characters are composed here.
                     (key.legends != null && typing.pendingKey === key.legends)
                 fill.color = when {
@@ -406,22 +408,24 @@ class PcKeyboardView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // A new gesture: whatever an earlier one left held (its lift was lost) goes up.
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    handler.removeCallbacks(langLongPress)
+                    presses.gestureStarted()
+                }
                 val index = event.actionIndex
                 val key = keyAt(event.getX(index), event.getY(index)) ?: return true
                 pointerDown(event.getPointerId(index), key)
-                held[event.getPointerId(index)]?.startX = event.getX(index)
+                presses.entry(event.getPointerId(index))?.startX = event.getX(index)
             }
+            // A finger that slides keeps the key it landed on until it lifts.
             MotionEvent.ACTION_MOVE -> if (spaceSwipe) spaceSwiped(event)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
                 pointerUp(event.getPointerId(event.actionIndex))
             MotionEvent.ACTION_CANCEL -> {
                 // A cancelled touch is not a tap, so it must not latch a modifier.
-                stopRepeat()
                 handler.removeCallbacks(langLongPress)
-                for (entry in held.values) {
-                    if (entry.sentCode != 0) emit(entry.sentCode, false)
-                }
-                held.clear()
+                presses.cancel()
                 invalidate()
             }
         }
@@ -447,7 +451,7 @@ class PcKeyboardView @JvmOverloads constructor(
         keyFeedback(key, FeedbackEvent.KEY_DOWN)
         if (spaceSwipe && key.kind == KeyKind.NORMAL && key.code == KeyEvent.KEYCODE_SPACE) {
             // Sent when the finger lifts, so that a swipe along the bar changes the layout instead.
-            held[pointerId] = Held(key, 0).also { it.deferred = true }
+            presses.hold(pointerId, key, KeyPresses.Kind.KEY).deferred = true
             invalidate()
             return
         }
@@ -459,36 +463,24 @@ class PcKeyboardView @JvmOverloads constructor(
                 // A tap steps to the next layout, a long press opens the picker.
                 langLong = false
                 handler.postDelayed(langLongPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
-                held[pointerId] = Held(key, 0)
+                presses.hold(pointerId, key)
             }
-            KeyKind.MODIFIER -> {
-                if (latched.remove(key.code) != null) {
-                    // Second tap on a latched modifier lets go of it.
-                    emit(key.code, false)
-                    held[pointerId] = Held(key, 0)
-                } else {
-                    emit(key.code, true)
-                    held[pointerId] = Held(key, key.code)
-                }
-            }
+            // A second tap on a latched modifier lets go of it.
+            KeyKind.MODIFIER -> presses.pressModifier(pointerId, key, key.code)
             else -> {
                 val code = if (fnLatched && key.fnCode != 0) key.fnCode else key.code
-                for (other in held.values) {
-                    if (other.key.kind == KeyKind.MODIFIER) other.usedAsChord = true
-                }
+                presses.chord()
                 val typed = typing.type(
                     if (code == key.code) key.legends else key.fnLegends,
                     isShiftActive(), isAltGrActive(), commandModifierActive()
                 )
                 if (typed != null) {
                     // The character itself goes out; no key is held on the PC for it.
+                    presses.pressTyped(pointerId, key)
                     typeText(typed)
                     if (code != key.code) fnLatched = false
-                    held[pointerId] = Held(key, 0)
                 } else {
-                    emit(code, true)
-                    held[pointerId] = Held(key, code)
-                    startRepeat(code)
+                    presses.pressKey(pointerId, key, code, repeatEnabled)
                 }
             }
         }
@@ -496,52 +488,36 @@ class PcKeyboardView @JvmOverloads constructor(
     }
 
     private fun pointerUp(pointerId: Int) {
-        val entry = held.remove(pointerId) ?: return
+        val entry = presses.entry(pointerId) ?: return
         keyFeedback(entry.key, FeedbackEvent.KEY_UP)
         if (entry.deferred) {
+            presses.remove(pointerId)
             tapSpace(entry.key)
             invalidate()
             return
         }
-        when (entry.key.kind) {
-            KeyKind.FN -> Unit
-            KeyKind.LANG -> {
-                handler.removeCallbacks(langLongPress)
-                // With a single layout to switch between there is nothing to step to.
-                if (!langLong && !cycleLayout(1)) showLayoutPicker()
-            }
-            KeyKind.MODIFIER -> {
-                if (entry.sentCode != 0) {
-                    if (stickyModifiers && !entry.usedAsChord) {
-                        latched[entry.key.code] = entry.key
-                    } else {
-                        emit(entry.sentCode, false)
-                    }
-                }
-            }
-            else -> {
-                if (repeatCode == entry.sentCode) stopRepeat()
-                if (entry.sentCode != 0) emit(entry.sentCode, false)
-                // A latched modifier applies to exactly one key press.
-                for (key in latched.values.toList()) emit(key.code, false)
-                latched.clear()
-                // Fn is used up only by a key that actually sent its Fn meaning.
-                if (fnLatched && entry.key.fnCode != 0 && entry.sentCode == entry.key.fnCode) {
-                    fnLatched = false
-                }
-            }
+        if (entry.key.kind == KeyKind.LANG) {
+            presses.remove(pointerId)
+            handler.removeCallbacks(langLongPress)
+            // With a single layout to switch between there is nothing to step to.
+            if (!langLong && !cycleLayout(1)) showLayoutPicker()
+            invalidate()
+            return
+        }
+        presses.lift(pointerId)
+        // Fn is used up only by a key that actually sent its Fn meaning.
+        if (fnLatched && entry.kind == KeyPresses.Kind.KEY && entry.key.fnCode != 0 && entry.code == entry.key.fnCode) {
+            fnLatched = false
         }
         invalidate()
     }
 
     /** Lets go of every key the host still believes is held. */
     fun releaseAll() {
-        stopRepeat()
         handler.removeCallbacks(langLongPress)
         typing.clear()
-        for (code in KeyOutput.releaseOrder(held.values.map { it.sentCode }, latched.keys)) emit(code, false)
-        held.clear()
-        latched.clear()
+        presses.releaseAll()
+        stopRepeat()
         fnLatched = false
         afterglow.clear()
         invalidate()
@@ -552,23 +528,67 @@ class PcKeyboardView @JvmOverloads constructor(
      * touchpad calls this when a click on the pad has used them.
      */
     fun releaseLatched() {
-        if (latched.isEmpty()) return
-        for (key in latched.values.toList()) emit(key.code, false)
-        latched.clear()
+        if (presses.latchedCodes().isEmpty()) return
+        presses.releaseLatched()
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
+        HostKeyboardLayout.removeListener(hostLayoutChanged)
         releaseAll()
         super.onDetachedFromWindow()
     }
 
-    private fun isShiftActive(): Boolean {
-        val shiftHeld = held.values.any {
-            it.sentCode == KeyEvent.KEYCODE_SHIFT_LEFT || it.sentCode == KeyEvent.KEYCODE_SHIFT_RIGHT
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isInEditMode) HostKeyboardLayout.addListener(hostLayoutChanged)
+    }
+
+    // The screen went to the background or this view (or a parent) was hidden: nothing may
+    // stay held on the PC while no finger can be on the key.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) releaseAll()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) releaseAll()
+    }
+
+    /** The PC switched its layout: with "Match the PC", the legends follow at once. */
+    private val hostLayoutChanged: () -> Unit = { post { followHostLayout() } }
+
+    private fun followHostLayout() {
+        if (!isAttachedToWindow) return
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val resolved = KeyboardLocaleSet.current(context, prefs, localeMode) ?: return
+        val swap = KeyOutput.swaps(
+            BoardOptions.from(prefs, resolved.layout, layoutMode).style == KeyboardStyle.APPLE,
+            BoardOptions.hostIsMac(prefs.getString(BoardOptions.PREF_HOST_OS, BoardOptions.AUTO), HostKeyboardLayout.os),
+            prefs.getString(BoardOptions.PREF_COMMAND_AS, KeyOutput.COMMAND_AS_CTRL)
+        )
+        if (resolved.layout === keyboardLocale && swap == output.swapCommand) return
+        // Modifiers held for the old layout are let go before the legends change.
+        releaseAll()
+        val changed = resolved.layout !== keyboardLocale
+        keyboardLocale = resolved.layout
+        boardOptions = BoardOptions.from(prefs, resolved.layout, layoutMode)
+        output.swapCommand = swap
+        if (changed) {
+            spaceNote = resolved.layout.name
+            spaceNoteUntil = SystemClock.uptimeMillis() + SPACE_NOTE_MS
+            postInvalidateDelayed(SPACE_NOTE_MS + 16L)
         }
-        return shiftHeld || latched.containsKey(KeyEvent.KEYCODE_SHIFT_LEFT) ||
-            latched.containsKey(KeyEvent.KEYCODE_SHIFT_RIGHT)
+        invalidate()
+    }
+
+    private fun isShiftActive(): Boolean {
+        val shiftHeld = presses.entries().any {
+            it.code == KeyEvent.KEYCODE_SHIFT_LEFT || it.code == KeyEvent.KEYCODE_SHIFT_RIGHT
+        }
+        return shiftHeld || presses.isLatched(KeyEvent.KEYCODE_SHIFT_LEFT) ||
+            presses.isLatched(KeyEvent.KEYCODE_SHIFT_RIGHT)
     }
 
     /** The third-level key: the right Alt, and on a macOS layout either Option key. */
@@ -576,23 +596,23 @@ class PcKeyboardView @JvmOverloads constructor(
         (code == KeyEvent.KEYCODE_ALT_LEFT && keyboardLocale?.apple == true)
 
     private fun isAltGrActive(): Boolean =
-        held.values.any { isLevel3(it.sentCode) } || latched.keys.any { isLevel3(it) }
+        presses.entries().any { isLevel3(it.code) } || presses.latchedCodes().any { isLevel3(it) }
 
     private fun isLevelModifier(code: Int): Boolean = code == KeyEvent.KEYCODE_SHIFT_LEFT ||
         code == KeyEvent.KEYCODE_SHIFT_RIGHT || isLevel3(code)
 
     /** Ctrl, the left Alt or Win is down: the key is part of a shortcut and goes out by position. */
     private fun commandModifierActive(): Boolean =
-        held.values.any { it.key.kind == KeyKind.MODIFIER && it.sentCode != 0 && !isLevelModifier(it.sentCode) } ||
-            latched.keys.any { !isLevelModifier(it) }
+        presses.entries().any { it.modifier && it.code != 0 && !isLevelModifier(it.code) } ||
+            presses.latchedCodes().any { !isLevelModifier(it) }
 
     /**
      * Sends a character itself. Shift and AltGr only chose the character, so they are let go
      * on the PC around it and pressed again after, as they are still down here.
      */
     private fun sendTyped(text: String) {
-        val down = held.values.filter { it.key.kind == KeyKind.MODIFIER && isLevelModifier(it.sentCode) }
-            .map { it.sentCode } + latched.keys.filter { isLevelModifier(it) }
+        val down = presses.entries().filter { it.modifier && isLevelModifier(it.code) }
+            .map { it.code } + presses.latchedCodes().filter { isLevelModifier(it) }
         for (code in down) emit(code, false)
         typing.send(text)
         for (code in down) emit(code, true)
@@ -613,9 +633,7 @@ class PcKeyboardView @JvmOverloads constructor(
 
     /** Space let go without a swipe, with "Swipe on Space" on: the press and release go out now. */
     private fun tapSpace(key: Key) {
-        for (other in held.values) {
-            if (other.key.kind == KeyKind.MODIFIER) other.usedAsChord = true
-        }
+        presses.chord()
         val typed = typing.type(key.legends, isShiftActive(), isAltGrActive(), commandModifierActive())
         if (typed == null) {
             emit(key.code, true)
@@ -623,19 +641,18 @@ class PcKeyboardView @JvmOverloads constructor(
         } else if (typed.isNotEmpty()) {
             sendTyped(typed)
         }
-        for (latchedKey in latched.values.toList()) emit(latchedKey.code, false)
-        latched.clear()
+        presses.releaseLatched()
     }
 
     /** A swipe along Space: to the right for the next layout, to the left for the one before. */
     private fun spaceSwiped(event: MotionEvent) {
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
-            val entry = held[id] ?: continue
+            val entry = presses.entry(id) ?: continue
             if (!entry.deferred) continue
             val dx = event.getX(i) - entry.startX
             if (kotlin.math.abs(dx) < SPACE_SWIPE_DP * density) continue
-            held.remove(id)
+            presses.remove(id)
             if (!cycleLayout(if (dx > 0) 1 else -1)) invalidate()
             return
         }
@@ -712,7 +729,7 @@ class PcKeyboardView @JvmOverloads constructor(
 
     /** True while [key] is drawn pressed: held, or let go a moment ago. Never with the visual off. */
     private fun lit(key: Key): Boolean = feedbackSettings.visual != VisualKind.NONE &&
-        (held.values.any { it.key === key } || afterglow.lit(key, SystemClock.uptimeMillis()))
+        (presses.entries().any { it.key === key } || afterglow.lit(key, SystemClock.uptimeMillis()))
 
     /** Only character keys get a popup preview; the others are lit. */
     private fun previews(key: Key): Boolean = feedbackSettings.visual == VisualKind.POPUP &&
@@ -750,6 +767,7 @@ class PcKeyboardView @JvmOverloads constructor(
         feedbackSettings = KeyFeedback.settings(prefs)
         if (!isInEditMode) KeyFeedback.prepare(context, feedbackSettings)
         stickyModifiers = prefs.getBoolean("kbd_sticky_mods", true)
+        presses.sticky = stickyModifiers
         repeatEnabled = prefs.getBoolean("kbd_repeat", true)
         repeatDelayMs = prefs.getInt("kbd_repeat_delay", 420).toLong()
         repeatIntervalMs = prefs.getInt("kbd_repeat_interval", 45).toLong()

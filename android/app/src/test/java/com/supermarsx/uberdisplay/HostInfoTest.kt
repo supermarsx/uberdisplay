@@ -43,6 +43,42 @@ class HostInfoTest {
     }
 
     @Test
+    fun readsThePcsKeyboardFromTheTail() {
+        // What the host sends for Portuguese (Portugal) with US also installed.
+        val tail = byteArrayOf(8) + "00000816".toByteArray() + byteArrayOf(1, 5) + "pt-PT".toByteArray() +
+            byteArrayOf(2) + "0000081600000409".toByteArray()
+        val info = reader.read(packet("PC".toByteArray(), tail = tail)) as Packet.HostInfo
+        assertEquals("00000816", info.keyboardLayout)
+        assertEquals(1, info.os)
+        assertEquals("pt-PT", info.language)
+        assertEquals(listOf("00000816", "00000409"), info.installedLayouts)
+    }
+
+    @Test
+    fun anOlderHostInfoStillReads() {
+        // No tail at all (hosts before the keyboard report).
+        val none = reader.read(packet("PC".toByteArray())) as Packet.HostInfo
+        assertEquals("", none.keyboardLayout)
+        assertEquals(0, none.os)
+        assertEquals("", none.language)
+        assertTrue(none.installedLayouts.isEmpty())
+        // Only the layout and the OS (the first form of the tail).
+        val short = reader.read(packet("PC".toByteArray(), tail = byteArrayOf(8) + "0000040C".toByteArray() + byteArrayOf(1))) as Packet.HostInfo
+        assertEquals("0000040c", short.keyboardLayout)
+        assertEquals(1, short.os)
+        assertEquals("", short.language)
+        // An empty layout, and a list cut short: what is whole is kept.
+        val cut = reader.read(
+            packet(
+                "PC".toByteArray(),
+                tail = byteArrayOf(0, 1, 0, 3) + "00000409".toByteArray() + "0000".toByteArray()
+            )
+        ) as Packet.HostInfo
+        assertEquals("", cut.keyboardLayout)
+        assertEquals(listOf("00000409"), cut.installedLayouts)
+    }
+
+    @Test
     fun dropsPacketsCutShort() {
         assertNull(reader.read(byteArrayOf(26, 1) + idBytes))
         // Announces 9 name bytes, carries 3.

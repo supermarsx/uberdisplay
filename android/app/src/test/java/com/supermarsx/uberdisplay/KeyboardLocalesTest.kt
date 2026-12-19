@@ -227,8 +227,11 @@ class KeyboardLocalesTest {
         val device = set.resolve("auto", null, "de", "CH")
         assertEquals("de-ch", device.layout.id)
         assertEquals(KeyboardLocaleSet.Origin.DEVICE_LANGUAGE, device.origin)
-        // A report we do not know is no report.
-        assertEquals("de", set.resolve("auto", "0badf00d", "de").layout.id)
+        // A report we know nothing close to: the device language, and the summary says so.
+        val unmatched = set.resolve("auto", "0badf00d", "de")
+        assertEquals("de", unmatched.layout.id)
+        assertEquals(KeyboardLocaleSet.Origin.PC_UNMATCHED, unmatched.origin)
+        assertEquals("0badf00d", unmatched.hostKlid)
         // Neither: US.
         val fallback = set.resolve(null, null, "xx")
         assertEquals("us", fallback.layout.id)
@@ -238,6 +241,40 @@ class KeyboardLocalesTest {
         assertEquals("ru", chosen.layout.id)
         assertEquals(KeyboardLocaleSet.Origin.CHOSEN, chosen.origin)
         assertEquals("de", set.resolve("gone", null, "de").layout.id)
+    }
+
+    @Test
+    fun theLayoutsAPcReportsMapToTheClosestBundledOne() {
+        // KLID -> bundled layout. 00000416 is what Windows calls "Portuguese (Brazil ABNT)"; its
+        // ABNT2 layout is 00010416.
+        val table = mapOf(
+            "00000409" to "us",
+            "00020409" to "us-intl",
+            "00000809" to "gb",
+            "00000816" to "pt",
+            "00000416" to "pt-br-abnt",
+            "00010416" to "pt-br",
+            "00000407" to "de",
+            "0000040C" to "fr",
+            "00010409" to "us-dvorak",
+            "00000411" to "jp",
+            "00000412" to "kr"
+        )
+        for ((klid, id) in table) {
+            val resolved = set.resolve("auto", klid, "en", "US")
+            assertEquals(klid, id, resolved.layout.id)
+            assertEquals(klid, KeyboardLocaleSet.Origin.PC, resolved.origin)
+        }
+        // A variant we do not bundle: the usual layout of its language (German IBM -> German).
+        val close = set.resolve("auto", "00010407", "en", "US")
+        assertEquals("de", close.layout.id)
+        assertEquals(KeyboardLocaleSet.Origin.PC_CLOSE, close.origin)
+        // An id whose language we do not know either, with the PC's language tag: the tag decides.
+        val byTag = set.resolve("auto", "0badf00d", "en", "US", hostLanguage = "pt-PT")
+        assertEquals("pt", byTag.layout.id)
+        assertEquals(KeyboardLocaleSet.Origin.PC_CLOSE, byTag.origin)
+        assertEquals("pt", set.closeTo(null, "pt-PT")?.id)
+        assertNull(set.closeTo("0badf00d", "xx-YY"))
     }
 
     @Test
@@ -269,10 +306,15 @@ class KeyboardLocalesTest {
         assertTrue("accents are optional", "fr" in ids("francais"))
         assertTrue("case is ignored", "es-latam" in ids("LATIN"))
         assertTrue(ids("azerty").containsAll(listOf("fr", "fr-be", "be")))
-        assertEquals(listOf("us-dvorak", "us-dvorak-l", "us-dvorak-r"), ids("dvorak").sorted())
+        // Every Dvorak: the Windows three, Programmer Dvorak and the Apple one.
+        assertEquals(
+            listOf("mac-dvorak", "us-dvorak", "us-dvorak-l", "us-dvorak-r", "us-dvp"),
+            ids("dvorak").sorted()
+        )
         assertEquals(listOf("us-dvorak-l"), ids("dvorak left"))
-        assertEquals(listOf("pt-br"), ids("abnt"))
-        assertEquals(listOf("jp"), ids("jis"))
+        // The board's name finds the layouts drawn on it: ABNT2 and the older ABNT, PC and Apple JIS.
+        assertEquals(listOf("pt-br", "pt-br-abnt"), ids("abnt").sorted())
+        assertEquals(listOf("jp", "mac-jp"), ids("jis").sorted())
         assertTrue("fr-bepo" in ids("bepo"))
         assertTrue("non-Latin native names match", "ru" in ids("\u0440\u0443\u0441"))
         assertTrue("every word has to match", ids("german dvorak").isEmpty())

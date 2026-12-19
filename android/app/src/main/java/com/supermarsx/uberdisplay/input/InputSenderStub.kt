@@ -68,6 +68,11 @@ class InputSenderStub : InputSender {
         Log.d("InputSenderStub", "key code=$keyCode down=$down bytes=${bytes.size}")
     }
 
+    /** "[keyCode] is still held" (`Keyboard` with `down` = 2), for a host with `CAP_FLAG_KEY_KEEPALIVE`. */
+    fun sendKeyAlive(keyCode: Int) {
+        senderQueue.enqueue(writer.write(Packet.Keyboard(keyCode = keyCode, down = true, keepAlive = true)))
+    }
+
     private fun buildTouchPoints(
         event: MotionEvent,
         viewWidth: Int,

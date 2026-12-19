@@ -212,25 +212,62 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>, groupOrder: List<Stri
     }
 
     /** Where the layout in use came from. */
-    enum class Origin { CHOSEN, PC, DEVICE_LANGUAGE, DEFAULT }
+    enum class Origin {
+        CHOSEN,
 
-    class Resolved(val layout: KeyboardLocale, val origin: Origin)
+        /** The layout the PC reported, exactly. */
+        PC,
+
+        /** The closest layout to the PC's: its language's own layout, or by its language tag. */
+        PC_CLOSE,
+
+        /** The PC reported a layout this device has nothing close to; the device language's is shown. */
+        PC_UNMATCHED,
+        DEVICE_LANGUAGE,
+        DEFAULT
+    }
+
+    /** [hostKlid] is the layout id the PC reported, when it reported one. */
+    class Resolved(val layout: KeyboardLocale, val origin: Origin, val hostKlid: String? = null)
+
+    /**
+     * The bundled layout closest to a PC layout that has no exact match: the usual layout of
+     * the KLID's language (`00010407`, German IBM, gives `00000407`), else the one for the
+     * PC's language tag ([hostLanguage], BCP-47 such as `fr-CA`). Null when neither is known.
+     */
+    fun closeTo(hostKlid: String?, hostLanguage: String?): KeyboardLocale? {
+        val clean = hostKlid?.trim()?.lowercase().orEmpty()
+        if (clean.length >= 4) forKlid("0000" + clean.takeLast(4))?.let { return it }
+        val parts = hostLanguage.orEmpty().split('-', '_').filter { it.isNotEmpty() }
+        val lang = parts.firstOrNull() ?: return null
+        val script = parts.drop(1).firstOrNull { it.length == 4 }.orEmpty()
+        val region = parts.drop(1).firstOrNull { it.length == 2 || (it.length == 3 && it.all(Char::isDigit)) }.orEmpty()
+        return forLocale(lang, region, script)
+    }
 
     /**
      * The layout for a stored setting. A stored id is used as it is. "Match the PC" ([AUTO],
      * also an unknown id) takes the layout the PC reported ([hostKlid]) when it is one we
-     * know, else the usual layout of the device language, else US.
+     * know, else the closest one ([closeTo], with the PC's [hostLanguage]), else the usual
+     * layout of the device language, else US.
      */
     fun resolve(
         setting: String?,
         hostKlid: String?,
         language: String,
         country: String = "",
-        script: String = ""
+        script: String = "",
+        hostLanguage: String? = null
     ): Resolved {
         byId[setting]?.let { return Resolved(it, Origin.CHOSEN) }
-        forKlid(hostKlid)?.let { return Resolved(it, Origin.PC) }
-        forLocale(language, country, script)?.let { return Resolved(it, Origin.DEVICE_LANGUAGE) }
+        val reported = hostKlid?.trim()?.takeIf { it.isNotEmpty() }
+        forKlid(reported)?.let { return Resolved(it, Origin.PC, reported) }
+        if (reported != null || !hostLanguage.isNullOrEmpty()) {
+            closeTo(reported, hostLanguage)?.let { return Resolved(it, Origin.PC_CLOSE, reported) }
+        }
+        val fallback = forLocale(language, country, script)
+        if (reported != null) return Resolved(fallback ?: byId[DEFAULT_ID] ?: layouts.first(), Origin.PC_UNMATCHED, reported)
+        fallback?.let { return Resolved(it, Origin.DEVICE_LANGUAGE) }
         return Resolved(byId[DEFAULT_ID] ?: layouts.first(), Origin.DEFAULT)
     }
 
@@ -332,7 +369,7 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>, groupOrder: List<Stri
             val locale = context.resources.configuration.locales[0]
             return set.resolve(
                 KeyboardSwitcher.stored(prefs, mode), HostKeyboardLayout.klid,
-                locale.language, locale.country, locale.script
+                locale.language, locale.country, locale.script, HostKeyboardLayout.language
             )
         }
 
@@ -342,8 +379,9 @@ class KeyboardLocaleSet(val layouts: List<KeyboardLocale>, groupOrder: List<Stri
 }
 
 /**
- * The Windows layout id the connected PC reported in `HostInfo` (spec.md, `HostInfo`), or null.
- * No host sends it yet, so "Match the PC" falls through to the device language until one does.
+ * What the connected PC reported about its keyboard in `HostInfo` (spec.md, `HostInfo`): the
+ * Windows layout id of the layout active in its foreground window, or null. The host sends it
+ * again whenever that layout changes; listeners hear of every change, on the session's thread.
  */
 object HostKeyboardLayout {
     @Volatile
@@ -351,8 +389,57 @@ object HostKeyboardLayout {
 
     /**
      * What the connected PC runs, from the optional `os` byte of `HostInfo`: 0 not reported,
-     * 1 Windows, 2 macOS, 3 Linux. No host sends it yet.
+     * 1 Windows, 2 macOS, 3 Linux.
      */
     @Volatile
     var os: Int = 0
+
+    /** The language of the PC's layout as a BCP-47 tag (`pt-PT`); empty when not reported. */
+    @Volatile
+    var language: String = ""
+
+    /** The layouts installed on the PC, as lower-case KLIDs; empty when not reported. */
+    @Volatile
+    var installed: List<String> = emptyList()
+
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addListener(listener: () -> Unit) {
+        listeners.addIfAbsent(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    /**
+     * Takes a `HostInfo`'s report. Returns true, after telling the listeners, when the layout,
+     * its language or the OS changed.
+     */
+    fun report(klid: String?, os: Int, language: String, installed: List<String>): Boolean {
+        val next = klid?.takeIf { it.isNotEmpty() }
+        val changed = next != this.klid || os != this.os || language != this.language
+        this.klid = next
+        this.os = os
+        this.language = language
+        this.installed = installed
+        if (changed) {
+            for (listener in listeners) {
+                try {
+                    listener()
+                } catch (e: RuntimeException) {
+                    android.util.Log.e("HostKeyboardLayout", "listener failed", e)
+                }
+            }
+        }
+        return changed
+    }
+
+    /** The link ended. Nothing is told: the keyboard keeps its legends until it is next set up. */
+    fun forget() {
+        klid = null
+        os = 0
+        language = ""
+        installed = emptyList()
+    }
 }
